@@ -204,7 +204,8 @@ test('a request for a worked food place yields a producing kind: validated, buil
 // ---------------------------------------------------------------- 3. the resident sees its food plainly
 
 test('a household living away from the food sees food as a labour target with its yield, its hands on each target, and how short it will fall', () => {
-  const { world } = game('food-view');
+  // Profile v6: from v7 on, subsistence first (E31) puts hands on food before this plan; tests/settlement-w5-consistency.test.ts covers that.
+  const { world } = game('food-view', { id: 'default', version: String(wave4ProfileVersion) });
   const draft = structuredClone(world());
   // As in live check 3: food grows only by the river; Cato's household lives on the terrace and puts its hands on timber.
   draft.codexResources!.food = { ...draft.codexResources!.food, zones: ['river-meadow', 'riverbank'] };

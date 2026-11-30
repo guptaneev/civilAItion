@@ -129,7 +129,7 @@ export const allowed: Allow[] = [
   { file: 'settlement-economy.ts', match: "if (place.status === 'damaged' && place.condition >= wornBelowCondition)", row: 'W4', reason: 'a repaired place above the worn line is in use again' },
   { file: 'settlement-economy.ts', match: "record.verb !== 'repair') place.condition", row: 'A4', reason: 'verb dispatch' },
   { file: 'settlement-economy.ts', match: "const kindLine = record.verb === 'repair'", row: 'A4', reason: 'history wording by verb' },
-  { file: 'settlement-economy.ts', match: "(record.verb === 'repair' ? 'Repaired' : 'Built')", row: 'A4', reason: 'history wording by verb' },
+  { file: 'settlement-economy.ts', match: "(restored ? 'Restored from ruin' : record.verb === 'repair' ? 'Repaired' : 'Built')", row: 'A4', reason: 'history wording by verb' },
   { file: 'settlement-economy.ts', match: "} else if (record.verb === 'teach') {", row: 'A4', reason: 'verb dispatch' },
   { file: 'settlement-economy.ts', match: "item.status === 'stalled'", row: 'E19', reason: 'stalled builds' },
   { file: 'settlement-economy.ts', match: "['planned', 'building'].includes(draft.places![record.place].status)", row: 'E19', reason: 'an abandoned stalled build abandons its site' },
@@ -248,7 +248,6 @@ export const allowed: Allow[] = [
   { file: 'contracts/settlement.ts', match: 'export const seatIdPattern', row: 'G10', reason: 'seat id format', kind: 'literal' },
 
   // ---------------------------------------------------------------- additions after the wave-2 streams landed
-  { file: 'settlement-economy.ts', match: "'Stalled: the world could not rule on it'", row: 'E19', reason: 'a planned site whose ruling failed gets a stall line' },
   { file: 'settlement-economy.ts', match: "project.verb !== 'build' ? place?.kind : undefined", row: 'E22', reason: 'the treadmill monitor groups initiatives by verb and kind' },
   { file: 'settlement-economy.ts', match: "project.status === 'stalled' || (project.status === 'abandoned' && project.stall)", row: 'E22', reason: 'the treadmill monitor counts stalled builds by what they wait on' },
   { file: 'packages/sim/settlement.ts', match: "ruleSet: digest({ settlementVersions, versions }).slice(0, 12)", reason: 'a short digest of the rule versions (an id, decides nothing)' },

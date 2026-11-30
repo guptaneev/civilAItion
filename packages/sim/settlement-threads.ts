@@ -14,6 +14,7 @@ import {
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
+import { wave5Consistency } from './settlement-world.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
 // called this round. Residents decide what every turn says and does; this module only records it and decides when
@@ -200,6 +201,9 @@ function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?:
   if (succession && !['set_rule', 'change_rule'].includes(terms.verb)) return { problem: 'A succession rule is set with set_rule or change_rule.' };
   if (succession && terms.place) return { problem: 'A succession rule concerns the seats, not a place; leave the place empty.' };
   if (['repair', 'abandon', 'repurpose', 'set_rule', 'change_rule'].includes(terms.verb) && !terms.place && !succession) return { problem: 'Name the place this ' + terms.verb.replace('_', ' ') + ' concerns.' };
+  // PLUMBING E30 (profile v7): a repair needs a place that has stood; a planned site or one that never stood has nothing to repair.
+  if (terms.verb === 'repair' && terms.place && wave5Consistency(world) && (world.places![terms.place].built === null || world.places![terms.place].neverStood === true))
+    return { problem: world.places![terms.place].name + ' (' + terms.place + ') has never stood, so there is nothing there to repair yet.' };
   if (['set_rule', 'change_rule'].includes(terms.verb) && !terms.rule) return { problem: 'Give the rule terms (who may use it and how much: some, most or all).' };
   if (terms.verb === 'build' && !terms.zone) return { problem: 'Name a zone for the build.' };
   if (terms.verb === 'claim' && !terms.zone && !terms.place) return { problem: 'Name the zone (or the ownerless place) being claimed.' };

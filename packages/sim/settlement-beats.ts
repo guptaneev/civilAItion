@@ -204,8 +204,17 @@ function economy(ctx: Ctx): Beat[] {
   // Trade networks: agreed trade threads with more than one household, or more than one partner over time.
   const trades = ctx.threads.filter(thread => thread.status === 'agreed' && firstTerms(thread)?.verb === 'open_trade');
   const traders = new Set(trades.map(thread => householdOf(ctx, thread.proposer)).filter(Boolean));
-  if (trades.length > 1 && traders.size > 1)
-    out.push(beat('economy', 'trade_network', { year: Math.max(...trades.map(thread => thread.closed?.year ?? thread.opened.year)) }, trades.map(thread => thread.id), trades.map(thread => thread.proposer), trades.length + ' trade ventures by ' + traders.size + ' households.'));
+  // The network is dated (and named) by the trade that first made it one: the second venture, once two households trade.
+  // Later ventures join its records and its count but never move it along the timeline.
+  if (trades.length > 1 && traders.size > 1) {
+    const at = (thread: Thread) => thread.closed ?? thread.opened;
+    const ordered = [...trades].sort((a, b) => at(a).year - at(b).year || at(a).season - at(b).season || a.id.localeCompare(b.id));
+    const seen = new Set<string>();
+    const formed = ordered.findIndex((thread, index) => { const house = householdOf(ctx, thread.proposer); if (house) seen.add(house); return index >= 1 && seen.size > 1; });
+    const founding = ordered.slice(0, formed + 1);
+    const item = beat('economy', 'trade_network', at(ordered[formed]), trades.map(thread => thread.id), trades.map(thread => thread.proposer), trades.length + ' trade ventures by ' + traders.size + ' households.');
+    out.push({ ...item, id: 'trade_network:' + founding.map(thread => thread.id).sort().join(',') });
+  }
   return out;
 }
 function firstYearOfKind(ctx: Ctx, kind: string) {
@@ -220,6 +229,14 @@ export function gini(values: number[]) {
 
 // ---------------------------------------------------------------- culture
 
+/** Words that make a custom about a death (read-side only: they decide what a reader is shown, never an outcome). */
+const mourningWords = /\b(death|deaths|dead|die|dies|died|dying|mourn\w*|grief|griev(?:e|es|ed|ing)|funerals?|burials?|bury|buried|graves?|graveside|memorials?|remembrance|in memory|passed away|wake for|lament\w*)\b/i;
+const escapeName = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const namesPerson = (text: string, name: string) => !!name.trim() && new RegExp('(^|[^\\p{L}])' + escapeName(name.trim()) + '($|[^\\p{L}])', 'iu').test(text);
+/** Everything a custom says: its thread's topic, and the object and wording of each revision, and the rule it founded. */
+const customText = (ctx: Ctx, thread: Thread) => [thread.topic, ...thread.revisions.flatMap(revision => [revision.terms?.object ?? '', revision.terms?.wording ?? '']),
+  ...(thread.produced.rule ? [ctx.rules.find(rule => rule.id === thread.produced.rule)?.text ?? ''] : [])].join(' \n ');
+
 function culture(ctx: Ctx): Beat[] {
   const out: Beat[] = [];
   for (const rule of ctx.rules) {
@@ -231,12 +248,17 @@ function culture(ctx: Ctx): Beat[] {
       out.push(beat('culture', 'custom_outlives_founders', { year: lastDeath }, [rule.id], rule.parties, 'A ' + rule.kind + ' still stands after everyone who made it is gone.'));
     }
   }
-  // Rituals: customs founded in a year someone died or came of age.
+  // Rituals: customs founded in a year someone died or came of age. A custom is told as a ritual for a death only when it
+  // is about that death: its text names the dead or speaks of death or mourning, or it names the dead among its people
+  // (a yearly land check-in founded the season Lio died is not a ritual for Lio).
   const people = Object.values(ctx.people);
   for (const thread of ctx.threads) {
     if (thread.status !== 'agreed' || firstTerms(thread)?.verb !== 'found_custom') continue;
     const year = thread.opened.year;
-    const deaths = people.filter(person => person.died === year || person.died === year - 1);
+    const recent = people.filter(person => person.died === year || person.died === year - 1);
+    const text = customText(ctx, thread);
+    const named = recent.filter(person => namesPerson(text, person.name) || thread.revisions.some(revision => revision.terms?.people.includes(person.id)));
+    const deaths = named.length ? named : recent.length && mourningWords.test(text) ? recent : [];
     const comings = people.filter(person => person.born + adultAge === year);
     if (deaths.length) out.push(beat('culture', 'ritual_death', thread.opened, [thread.id], [...thread.parties, ...deaths.map(person => person.id)], 'A custom was founded as ' + deaths.map(person => person.name).join(', ') + ' died.'));
     else if (comings.length) out.push(beat('culture', 'ritual_coming_of_age', thread.opened, [thread.id], [...thread.parties, ...comings.map(person => person.id)], 'A custom was founded as ' + comings.map(person => person.name).join(', ') + ' came of age.'));

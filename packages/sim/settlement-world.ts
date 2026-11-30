@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -73,6 +73,8 @@ export function baselineYield(world: World) {
 
 /** Wave 4 (E29): runs recorded from profile v6 on get the wave-4 ruling rules and the repair-ready problem wording. */
 export const wave4Rulings = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave4ProfileVersion;
+/** Wave 5 (E30): runs recorded from profile v7 on keep projects, places and their histories in agreement. */
+export const wave5Consistency = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave5ProfileVersion;
 /** Wave 4: a problem line with the exact fix the validator accepts, for runs from profile v6 (older runs keep the old line). */
 const hinted = (world: World, text: string, hint: string) => wave4Rulings(world) ? text.slice(0, -1) + '; ' + hint : text;
 const knownResource = (world: World, extra: ResourceDraft[], id: string) => !!world.codexResources?.[id] || extra.some(item => item.id === id);

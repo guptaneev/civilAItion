@@ -4,7 +4,7 @@ import type {
   BeatCategory, CodexRevision, EraHighlight, EraSummary, KindEntry, RenderFamily, Resource, Technique, ForkOptions, HouseholdSummary, Moment, MomentKind, MomentLine, MomentMarker, MomentPerson, MomentPlace, PersonSummary, SeatSummary, SettlementRule, ThreadMessage,
 } from '../contracts/settlement.ts';
 import { eraOf, ownersHouseholds } from './settlement.ts';
-import { displayName, isFoundingPlace, neverStood, threadSignificance } from './settlement-history.ts';
+import { displayName, isFoundingPlace, neverStood, threadConsequence } from './settlement-history.ts';
 
 /** Founding seats first in their founding order, then granted seats by id. */
 const seatOrder = (a: string, b: string) => {
@@ -63,8 +63,9 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
       if (entry.kind === 'built' || entry.kind === 'partial') {
         counts.built++;
         const project = place.project ? world.settlementProjects?.[place.project] : undefined;
+        // Ranked by what it is (capacity) and how many households hold it, not by how many threads later touched it.
         items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ' built by ' + place.builders.map(id => nameOf(world, id)).join(' and '),
-          significance: 5 + Math.min(4, place.capacity / 20) + new Set(place.history.flatMap(line => line.threads)).size, decided: !!project });
+          significance: 5 + Math.min(4, place.capacity / 20) + Math.min(3, ownersHouseholds(place).length), decided: !!project });
       } else if (entry.kind === 'damaged') {
         counts.damaged++;
         items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ': ' + entry.text, significance: entry.event ? 3.5 : 2.5, decided: false });
@@ -74,19 +75,29 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
       }
     }
   }
-  for (const thread of Object.values(world.threads ?? {})) {
+  // Threads rank by consequence (threadConsequence), and the threads that produced the same rule, place or project are
+  // one story: only the most consequential of them is a highlight.
+  const best = new Map<string, EraHighlight>();
+  for (const thread of Object.values(world.threads ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
     if (!inEra(thread.opened.year, era)) continue;
     counts.threads++;
     if (thread.tier === 'routine' && !thread.produced.project && !thread.produced.rule) continue;
-    items.push({ record: thread.id, kind: 'thread', year: thread.opened.year, season: thread.opened.season, text: thread.topic + ' (' + thread.status + ', ' + thread.tier + ')',
-      significance: threadSignificance(world, thread), decided: true });
+    const item = { record: thread.id, kind: 'thread' as const, year: thread.opened.year, season: thread.opened.season, text: thread.topic + ' (' + thread.status + ', ' + thread.tier + ')',
+      significance: threadConsequence(world, thread), decided: true };
+    const story = thread.produced.rule ?? thread.produced.place ?? thread.produced.project ?? thread.id;
+    const kept = best.get(story);
+    if (!kept || item.significance > kept.significance) best.set(story, item);
   }
+  items.push(...best.values());
   for (const rule of Object.values(world.settlementRules ?? {})) {
-    for (const revision of rule.revisions) {
-      if (!inEra(revision.year, era) || (rule.engineDefault && revision.thread === null)) continue;
-      counts.rules++;
-      items.push({ record: rule.id, kind: 'rule', year: revision.year, season: revision.season, text: 'Rule: ' + revision.text, significance: 4 + Math.min(3, rule.revisions.length - 1), decided: !rule.engineDefault });
-    }
+    // A rule is one highlight per era (its latest wording there), ranked by what it does and how many households made it.
+    const revisions = rule.revisions.filter(revision => inEra(revision.year, era) && !(rule.engineDefault && revision.thread === null));
+    counts.rules += revisions.length;
+    const revision = revisions.at(-1);
+    if (!revision) continue;
+    const households = new Set(rule.parties.map(id => world.people?.[id]?.household).filter(Boolean)).size;
+    items.push({ record: rule.id, kind: 'rule', year: revision.year, season: revision.season, text: 'Rule: ' + revision.text,
+      significance: 4 + (rule.compiled?.effects.length ? 1 : 0) + Math.min(3, Math.max(0, households - 1)), decided: !rule.engineDefault });
   }
   for (const event of Object.values(world.settlementEvents ?? {})) {
     if (!inEra(event.year, era)) continue;

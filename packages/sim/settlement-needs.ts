@@ -1,8 +1,8 @@
 import type { World } from '../contracts/index.ts';
 import type { FoodBalance, LabourOption, ResourceAmount } from '../contracts/settlement.ts';
-import { demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, percent, percentScale, seasonsPerYear, shortfallSeverity, wornBelowCondition } from './settlement-laws.ts';
+import { demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, foodShortfall, percent, percentScale, seasonsPerYear, shortfallSeverity, wornBelowCondition } from './settlement-laws.ts';
 import { allocateLabour, gatherOrder, gatherRate, handsOf, isStanding, isWorkplace, kindOf, outputFactor, regrown, rotationFor, shelterCapacity } from './settlement-economy.ts';
-import { baselineYield, techTier } from './settlement-world.ts';
+import { baselineYield, techTier, wave5Consistency } from './settlement-world.ts';
 
 // settlement-v4 Stream A: physical needs and the codex digest. Read-side and pure: no model calls, no writes.
 // Shortfalls are physical facts only (no suggestions); the digest is a compact, view-sized summary of the codex.
@@ -40,12 +40,43 @@ export function householdShortfalls(world: World, householdId: string): Shortfal
   if (people > shelter) out.push({ kind: 'shelter', detail: people + ' people, shelter for ' + shelter + '.', severity: round2((people - shelter) / people) });
   const projects = Object.values(world.settlementProjects ?? {}).filter(project => project.status === 'stalled' && world.people?.[project.sponsor]?.household === householdId)
     .sort((a, b) => a.id.localeCompare(b.id));
+  if (wave5Consistency(world)) return aggregated(world, householdId, out, projects);
   for (const project of projects) out.push({ kind: 'materials', detail: '"' + project.object + '" is stalled, ' + (project.stall?.reason ?? 'waiting') + '.', severity: shortfallSeverity.stalled });
   const places = Object.values(world.places ?? {}).filter(place => isStanding(place) && owns(world, place.owners, householdId)).sort((a, b) => a.id.localeCompare(b.id));
   const lacking = world.settlement?.economy?.short ?? {};
   for (const place of places) if (lacking[place.id]?.length) out.push({ kind: 'materials', detail: place.name + ' lacked ' + lacking[place.id].join(' and ') + ' last season.', severity: shortfallSeverity.lacking });
   for (const place of places) if (place.condition < wornBelowCondition || place.status === 'damaged') out.push({ kind: 'wear', detail: place.name + ' is at ' + percent(place.condition) + '% condition.', severity: round2(1 - place.condition) });
   return out;
+}
+
+/**
+ * Wave 5 (profile v7): the same facts, one line per kind of shortfall with counts, so repeats ("Food store lacked timber
+ * and reed" for each of five stores, "stalled, waiting on reed" for each stalled build) no longer drown out the one food
+ * line. Food comes first when the household is short; the rest by severity. Facts only.
+ */
+function aggregated(world: World, householdId: string, head: Shortfall[], projects: { object: string; stall?: { reason: string } | null }[]): Shortfall[] {
+  const out = [...head];
+  const counted = (items: string[]) => {
+    const tally = new Map<string, number>();
+    for (const item of items) tally.set(item, (tally.get(item) ?? 0) + 1);
+    return [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  };
+  if (projects.length) {
+    const reasons = counted(projects.map(project => project.stall?.reason ?? 'waiting'));
+    out.push({ kind: 'materials', detail: projects.length + ' stalled project' + (projects.length === 1 ? '' : 's') + ': ' + reasons.map(([reason, count]) => count + ' ' + reason).join('; ') + '.', severity: shortfallSeverity.stalled });
+  }
+  const places = Object.values(world.places ?? {}).filter(place => isStanding(place) && owns(world, place.owners, householdId)).sort((a, b) => a.id.localeCompare(b.id));
+  const lacking = world.settlement?.economy?.short ?? {};
+  const short = places.filter(place => lacking[place.id]?.length);
+  if (short.length) {
+    const groups = counted(short.map(place => place.name + ' lacked ' + lacking[place.id].join(' and ')));
+    out.push({ kind: 'materials', detail: short.length + ' place' + (short.length === 1 ? '' : 's') + ' short last season: ' + groups.map(([text, count]) => count > 1 ? count + ' x ' + text : text).join('; ') + '.', severity: shortfallSeverity.lacking });
+  }
+  // LAW E31 (shortfall lines, profile v7): worn or damaged places are one wear line.
+  const worn = places.filter(place => place.condition < wornBelowCondition || place.status === 'damaged');
+  if (worn.length) out.push({ kind: 'wear', detail: worn.length + ' worn place' + (worn.length === 1 ? '' : 's') + ': ' + worn.map(place => place.name + ' at ' + percent(place.condition) + '%').join(', ') + '.',
+    severity: round2(Math.max(...worn.map(place => 1 - place.condition))) });
+  return out.map((item, index) => ({ item, index })).sort((a, b) => Number(b.item.kind === foodShortfall) - Number(a.item.kind === foodShortfall) || b.item.severity - a.item.severity || a.index - b.index).map(({ item }) => item);
 }
 
 /**

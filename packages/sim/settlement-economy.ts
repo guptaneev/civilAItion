@@ -1,7 +1,7 @@
 import type { World } from '../contracts/index.ts';
 import { momentKinds } from '../contracts/settlement.ts';
 import type {
-  CallResult, Correction, EconomyState, Household, KindDraft, KindEntry, MomentKind, Person, Place, Resource, ResourceDraft, Stocks, TerrainSpec, WorldRuling, WorldTurn,
+  CallResult, Correction, EconomyState, Household, KindDraft, KindEntry, MomentKind, Person, Place, Resource, ResourceDraft, SettlementProject, Stocks, TerrainSpec, WorldRuling, WorldTurn,
 } from '../contracts/settlement.ts';
 import { initialResources } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
@@ -11,13 +11,13 @@ import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
   labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
-  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion,
+  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -46,6 +46,42 @@ export function countFallbackOn(draft: World, row: string, fired = true) {
 
 export const kindOf = (world: World, place: Place): KindEntry | undefined => place.kind ? world.codexKinds?.[place.kind] : undefined;
 export const isStanding = (place: Place) => place.status === 'in_use' || place.status === 'damaged';
+
+// ---------------------------------------------------------------- E30: projects, places and histories agree (wave 5, profile v7)
+
+/** E30: the stall line a site carries: a planned site's own build says "Stalled", any other project names its verb. */
+const stallText = (draft: World, project: SettlementProject, reason: string) =>
+  // PLUMBING E30: a planned site is waiting on its own build; a standing place or ruin is waiting on the work named.
+  draft.places![project.place!].status === 'planned' ? 'Stalled: ' + reason : project.verb.charAt(0).toUpperCase() + project.verb.slice(1).replace(/_/g, ' ') + ' stalled: ' + reason;
+/** E30: whether a site's stall gets a history line (planned sites always; every site from profile v7). */
+// PLUMBING E30: older saves wrote stall lines on planned sites only.
+const linesStall = (draft: World, project: SettlementProject) => !!project.place && (draft.places![project.place].status === 'planned' || wave5Consistency(draft));
+/**
+ * E30: an open project that can no longer go ahead because its site was abandoned: one stalled (stalled work never resumes
+ * on an abandoned site), or one still awaiting its ruling on a site that never stood. A repair awaiting its ruling on a
+ * ruin stays open: if it succeeds it restores the ruin.
+ */
+// PLUMBING E30: which open projects close with an abandoned site.
+const closesWithSite = (project: SettlementProject, place: Place | undefined) => !!place && place.status === 'abandoned' &&
+  (project.status === 'stalled' || (project.status === 'awaiting_ruling' && (place.built === null || place.neverStood === true)));
+/** E30: closes the open projects on an abandoned site (status abandoned), each with a line on the site. */
+function closeOnSite(draft: World, placeId: string, except: string | null) {
+  const place = draft.places![placeId];
+  for (const project of Object.values(draft.settlementProjects ?? {}).filter(item => item.place === placeId && item.id !== except && closesWithSite(item, place)).sort((a, b) => a.id.localeCompare(b.id))) {
+    project.status = 'abandoned';
+    line(draft, placeId, { kind: 'failed', text: 'Closed with the site: "' + project.object + '" can no longer go ahead', threads: project.thread ? [project.thread] : [], project: project.id });
+  }
+}
+/** E30 (profile v7): every season, open projects on sites abandoned for any reason (ruin, decision, a disaster, a failed or infeasible build) are closed. */
+function closeOrphanedProjects(ctx: Ctx) {
+  if (!wave5Consistency(w(ctx))) return;
+  const world = w(ctx);
+  const sites = [...new Set(Object.values(world.settlementProjects ?? {}).filter(project => project.place && closesWithSite(project, world.places?.[project.place])).map(project => project.place!))].sort();
+  for (const site of sites) {
+    const projects = Object.values(world.settlementProjects ?? {}).filter(project => project.place === site && closesWithSite(project, world.places![site])).map(project => project.id).sort();
+    ctx.journal.emit({ category: 'work', title: 'Closed with an abandoned site: ' + world.places![site].name, detail: projects.join(', ') + ' can no longer go ahead.', subject: site, links: [site, ...projects] }, draft => closeOnSite(draft, site, null));
+  }
+}
 const living = (world: World, house: Household) => house.members.filter(id => world.people?.[id]?.alive);
 const amountOf = (stocks: Partial<Stocks>, id: string) => stocks[id] ?? 0;
 const add = (stocks: Partial<Stocks>, id: string, amount: number) => { stocks[id] = round2(amountOf(stocks, id) + amount); };
@@ -156,7 +192,7 @@ function startProject(ctx: Ctx, projectId: string, links: string[]) {
       const now = when(draft);
       record.status = 'stalled';
       record.stall = { reason, waitingOn: short, since: record.stall?.since ?? now, touched: now };
-      if (record.place && draft.places![record.place].status === 'planned') line(draft, record.place, { kind: 'stalled', text: 'Stalled: ' + reason, threads: record.thread ? [record.thread] : [], project: projectId });
+      if (linesStall(draft, record)) line(draft, record.place!, { kind: 'stalled', text: stallText(draft, record, reason), threads: record.thread ? [record.thread] : [], project: projectId });
       wake(draft, record.sponsor, '"' + record.object + '" is stalled, ' + reason + '.', projectId, null, 'stalled');
       for (const id of record.people) if (id !== record.sponsor) wake(draft, id, '"' + record.object + '" is stalled, ' + reason + '.', projectId, null, 'stalled');
     });
@@ -215,11 +251,13 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       const record = draft.settlementProjects![projectId];
       record.status = 'infeasible';
       record.ruling = { source, ruling: compact(ruling, kindId), adjusted: odds };
-      if (record.place && draft.places![record.place].status === 'planned') {
+      // PLUMBING E30 (profile v7): only the site's own build abandons a planned site; any other infeasible project leaves the site as it is, with a line.
+      const own = !wave5Consistency(draft) || (!!record.place && draft.places![record.place].project === projectId);
+      if (record.place && draft.places![record.place].status === 'planned' && own) {
         draft.places![record.place].status = 'abandoned';
         if (wave4Rulings(draft)) draft.places![record.place].neverStood = true;
         line(draft, record.place, { kind: 'failed', text: 'Ruled infeasible: ' + ruling.reason, threads: record.thread ? [record.thread] : [], project: projectId });
-      }
+      } else if (record.place && wave5Consistency(draft)) line(draft, record.place, { kind: 'failed', text: 'Ruled infeasible: ' + ruling.reason, threads: record.thread ? [record.thread] : [], project: projectId });
       for (const id of record.people) wake(draft, id, 'The world ruled "' + record.object + '" infeasible: ' + ruling.reason, projectId, null, 'infeasible');
     });
     return;
@@ -274,7 +312,7 @@ function rejectRuling(ctx: Ctx, project: { id: string; key: string }, title: str
       item.status = 'stalled';
       const why = wave4 && rejected ? ' (' + rejected.problems.join(' ').slice(0, stallReasonCap) + ')' : wave4 ? ' (' + detail.slice(0, stallReasonCap) + ')' : '';
       item.stall = { reason: 'the world could not rule on it' + why, waitingOn: [], since: when(draft), touched: when(draft) };
-      if (item.place && draft.places![item.place].status === 'planned') line(draft, item.place, { kind: 'stalled', text: 'Stalled: the world could not rule on it' + why, threads: item.thread ? [item.thread] : [], project: item.id });
+      if (linesStall(draft, item)) line(draft, item.place!, { kind: 'stalled', text: stallText(draft, item, 'the world could not rule on it' + why), threads: item.thread ? [item.thread] : [], project: item.id });
       wake(draft, item.sponsor, 'The world could not rule on "' + item.object + '".', item.id, null, 'ruling');
     }
     st(draft).counters.rejectedRulings++;
@@ -377,6 +415,7 @@ function finishProject(ctx: Ctx, projectId: string) {
       } else {
         // L3 (wave 2): the size of the offer no longer scales capacity; the kind's capacity is the world's.
         const factor = 1;
+        let restored = false;
         if (record.verb === 'build' || record.verb === 'repurpose') {
           place.capacity = Math.round((kind?.capacity ?? ruling.capacity) * factor * scale);
           place.condition = outcomeScale[outcome];
@@ -398,6 +437,11 @@ function finishProject(ctx: Ctx, projectId: string) {
           const restore = kind?.repair ?? (ruling.effects.find(effect => effect.kind === 'condition')?.amount ?? 0) / percentScale;
           place.condition = round2(clamp(place.condition + restore * (outcome === 'success' ? outcomeScale.success : partialRepair), 0, 1));
           if (place.status === 'damaged' && place.condition >= wornBelowCondition) place.status = 'in_use';
+          // PLUMBING E30 (profile v7): a repair that restores a ruin (a place that stood) brings it back into use, so state and condition agree.
+          else if (place.status === 'abandoned' && wave5Consistency(draft) && place.condition > 0 && place.built !== null && !place.neverStood) {
+            place.status = place.condition >= wornBelowCondition ? 'in_use' : 'damaged';
+            restored = true;
+          }
         }
         // Capacity and condition effects still apply on top of the kind; output, storage and stock live in the codex.
         for (const effect of ruling.effects) {
@@ -405,7 +449,7 @@ function finishProject(ctx: Ctx, projectId: string) {
           if (effect.kind === 'condition' && record.verb !== 'repair') place.condition = round2(clamp(place.condition + effectAmount(effect) * scale / percentScale, 0, 1));
         }
         const kindLine = record.verb === 'repair' ? 'repaired' as const : outcome === 'success' ? 'built' as const : 'partial' as const;
-        line(draft, record.place, { kind: kindLine, text: (record.verb === 'repair' ? 'Repaired' : 'Built') + ' by ' + record.people.map(id => draft.people![id].name).join(' and ') + ': ' + adjusted.success + '% success, rolled ' + outcome, threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
+        line(draft, record.place, { kind: kindLine, text: (restored ? 'Restored from ruin' : record.verb === 'repair' ? 'Repaired' : 'Built') + ' by ' + record.people.map(id => draft.people![id].name).join(' and ') + ': ' + adjusted.success + '% success, rolled ' + outcome, threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
       }
     // P9 (world): a teaching ruling's `skill` effect is the level a learner reaches (a partial outcome reaches part of it);
     // the Law caps it at the teacher's own level, and nobody loses a level they already hold.
@@ -443,21 +487,32 @@ function finishProject(ctx: Ctx, projectId: string) {
 /** Section 4: stalled sites untouched for the law's years are abandoned, with the reason on the site. */
 function abandonStale(ctx: Ctx) {
   const { year, season } = st(w(ctx)).clock;
+  const wave5 = wave5Consistency(w(ctx));
   for (const project of Object.values(w(ctx).settlementProjects ?? {}).filter(item => item.status === 'stalled').sort((a, b) => a.id.localeCompare(b.id))) {
+    // PLUMBING E30 (profile v7): a project closed with its site earlier this season is not abandoned (or told) again.
+    if (wave5 && w(ctx).settlementProjects![project.id].status !== 'stalled') continue;
     const touched = project.stall?.touched ?? project.started ?? { year: 0, season: 0 };
     if ((year - touched.year) * seasonsPerYear + season - touched.season < stallAbandonYears * seasonsPerYear) continue;
-    ctx.journal.emit({ category: 'work', title: 'Abandoned site: ' + project.object, detail: 'Untouched for ' + stallAbandonYears + ' years while ' + (project.stall?.reason ?? 'stalled') + '.', person: project.sponsor, subject: project.id,
-      links: [project.id, ...(project.place ? [project.place] : [])], ...(project.place ? { moment: { kind: 'abandon' as const, record: project.place } } : {}) }, draft => {
+    // PLUMBING E30 (profile v7): only work that leaves its site unbuilt abandons the site and makes an "abandoned site" moment;
+    // given-up work on a standing place or a ruin is told on that place, which stays as it is.
+    const leavesSite = !!project.place && ['planned', 'building'].includes(w(ctx).places![project.place].status);
+    const siteMoment = !!project.place && (!wave5 || leavesSite);
+    ctx.journal.emit({ category: 'work', title: (siteMoment ? 'Abandoned site: ' : 'Given up: ') + project.object, detail: 'Untouched for ' + stallAbandonYears + ' years while ' + (project.stall?.reason ?? 'stalled') + '.', person: project.sponsor, subject: project.id,
+      links: [project.id, ...(project.place ? [project.place] : [])], ...(siteMoment ? { moment: { kind: 'abandon' as const, record: project.place! } } : {}) }, draft => {
       const record = draft.settlementProjects![project.id];
       record.status = 'abandoned';
       if (record.place && ['planned', 'building'].includes(draft.places![record.place].status)) {
         if (wave4Rulings(draft) && draft.places![record.place].status === 'planned') draft.places![record.place].neverStood = true;
         draft.places![record.place].status = 'abandoned';
         line(draft, record.place, { kind: 'abandoned', text: 'Abandoned: untouched for ' + stallAbandonYears + ' years while ' + (record.stall?.reason ?? 'stalled'), threads: record.thread ? [record.thread] : [], project: project.id });
+        if (wave5) closeOnSite(draft, record.place, record.id);
+      } else if (record.place && wave5) {
+        line(draft, record.place, { kind: 'failed', text: record.verb.charAt(0).toUpperCase() + record.verb.slice(1).replace(/_/g, ' ') + ' given up: untouched for ' + stallAbandonYears + ' years while ' + (record.stall?.reason ?? 'stalled'), threads: record.thread ? [record.thread] : [], project: project.id });
       }
-      wake(draft, record.sponsor, 'The stalled site "' + record.object + '" was abandoned after ' + stallAbandonYears + ' untouched years.', project.id, null, 'abandoned');
+      wake(draft, record.sponsor, wave5 && !leavesSite ? '"' + record.object + '" was given up after ' + stallAbandonYears + ' untouched years.' : 'The stalled site "' + record.object + '" was abandoned after ' + stallAbandonYears + ' untouched years.', project.id, null, 'abandoned');
     });
   }
+  closeOrphanedProjects(ctx);
 }
 
 // ---------------------------------------------------------------- world turns and events (W1 to W6)
@@ -706,9 +761,44 @@ export function labourProblem(world: World, house: Household, target: string): s
  * store, a shelter, a made resource, an unknown id) go to the labelled day-0 default (Law E18, counted) instead, and a
  * plan with no usable entry is no plan: the places it runs get the workers their kind needs, the rest gather food.
  */
-export function allocateLabour(world: World, house: Household, hands: number) {
+export function allocateLabour(world: World, house: Household, hands: number): { planned: boolean; places: Record<string, number>; resources: Record<string, number>; idle: number; defaulted: number; subsistence?: number } {
   if (!wave3Economy(world)) return allocateLabourV4(world, house, hands);
+  const plain = allocateLabourV5(world, house, hands, null);
+  if (!wave5Consistency(world)) return plain;
+  // LAW E31 (profile v7): subsistence first. The household's best food target gets the hands that cover next season's
+  // eating (less the food it holds) before the plan places the rest, only when the plan alone would put fewer there.
+  const reserve = subsistenceReserve(world, house, hands);
+  if (!reserve) return plain;
+  const placed = (reserve.land ? plain.resources : plain.places)[reserve.target] ?? 0;
+  if (placed + tolerance >= reserve.hands) return plain;
+  return { ...allocateLabourV5(world, house, hands, reserve), subsistence: reserve.hands };
+}
+/** E31: the food target one worker of this household makes the most food at this season, and the hands that cover its eating. */
+export function subsistenceReserve(world: World, house: Household, hands: number): { target: string; land: boolean; hands: number } | null {
+  const need = round2(living(world, house).length * foodPerPerson * subsistenceSeasons - Math.max(0, amountOf(house.stocks, foodResource)));
+  if (need <= tolerance || hands <= 0) return null;
+  const options: { target: string; land: boolean; perWorker: number }[] = [];
+  const food = world.codexResources?.[foodResource];
+  if (food && isLand(world, foodResource)) {
+    const zone = gatherOrder(world, house.zone).find(id => food.zones.includes(id) && regrown(world, food, id) > tolerance);
+    if (zone) options.push({ target: foodResource, land: true, perWorker: gatherRate(world, food, zone) });
+  }
+  for (const place of Object.values(world.places ?? {}).filter(item => isWorkplace(world, item) && runnerOf(item) === house.id).sort((a, b) => a.id.localeCompare(b.id))) {
+    const kind = kindOf(world, place)!;
+    const made = kind.outputs.find(item => item.resource === foodResource);
+    const operators = kind.operators ?? 0;
+    if (!made || kind.holds.includes(foodResource) || operators <= 0) continue;
+    const inputs = Math.min(1, ...kind.inputs.map(item => (amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource)) / item.amount));
+    options.push({ target: place.id, land: false, perWorker: made.amount * inputs * outputFactor(world, place, kind, foodResource) / operators });
+  }
+  const best = options.filter(item => item.perWorker > tolerance).sort((a, b) => b.perWorker - a.perWorker || Number(b.land) - Number(a.land))[0];
+  if (!best) return null;
+  return { target: best.target, land: best.land, hands: round2(Math.min(hands, Math.ceil(need / best.perWorker * percentScale) / percentScale)) };
+}
+/** The wave-3 allocation (plan, then the counted day-0 default), after any E31 subsistence reserve. */
+function allocateLabourV5(world: World, house: Household, hands: number, reserve: { target: string; land: boolean; hands: number } | null) {
   const places: Record<string, number> = {}, resources: Record<string, number> = {};
+  if (reserve) { (reserve.land ? resources : places)[reserve.target] = reserve.hands; hands = round2(hands - reserve.hands); }
   const entries = house.labour ?? [];
   const usable = entries.filter(entry => !labourProblem(world, house, entry.target));
   let free = hands, spare = 0;
@@ -835,6 +925,8 @@ function advanceSeason(ctx: Ctx) {
     // H2: each household's hands go where its own labour plan says; only a household with no plan gets the day-0 default (Law E18, counted).
     const labour = new Map(houses.map(house => [house.id, allocateLabour(draft, house, workers.get(house.id) ?? 0)]));
     for (const house of houses) countFallbackOn(draft, labourDefaultRow, !labour.get(house.id)!.planned);
+    // E31 (profile v7): counted when subsistence first changed a household's allocation.
+    if (wave5Consistency(draft)) for (const house of houses) countFallbackOn(draft, 'E31', (labour.get(house.id)!.subsistence ?? 0) > 0);
     const tending = (placeId: string) => houses.reduce((sum, house) => sum + (labour.get(house.id)!.places[placeId] ?? 0), 0);
     // Places run (E3, E10, E13): every standing place applies its kind's inputs and outputs, tended by the hands households put on it.
     const shortInputs: Record<string, string[]> = {};

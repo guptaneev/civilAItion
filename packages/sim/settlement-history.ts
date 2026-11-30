@@ -13,6 +13,30 @@ export function threadSignificance(world: World, thread: Thread, place?: Place) 
   return Math.round((thread.rounds + thread.parties.length + tierWeight[thread.tier] + 2 * thread.reopenings.count + thread.charge * .25 +
     (producedHere ? 4 : 0) + (ruleHere ? 4 : 0) + (thread.status === 'agreed' ? 1 : 0)) * 100) / 100;
 }
+/**
+ * How much a thread changed the settlement, for ranking era highlights (read side; it decides nothing in the world). It
+ * counts consequences, not talk: a place that stood, a rule founded or reworded, a seat or a household moved, a repair
+ * or other work done, how many households took part, and how many of them opposed it. Rounds, messages and charge do
+ * not count, so a long run of routine trades no longer outranks the decisions that changed places, rules, seats or people.
+ */
+export function threadConsequence(world: World, thread: Thread) {
+  const terms = thread.revisions.at(-1)?.terms ?? null;
+  const agreed = thread.status === 'agreed';
+  let score = 0;
+  const place = thread.produced.place ? world.places?.[thread.produced.place] : undefined;
+  const project = thread.produced.project ? world.settlementProjects?.[thread.produced.project] : undefined;
+  const rule = thread.produced.rule ? world.settlementRules?.[thread.produced.rule] : undefined;
+  const done = project && ['succeeded', 'partial'].includes(project.status);
+  if (project?.verb === 'build' || project?.verb === 'repurpose') score += done && place && !neverStood(place) ? 6 : 1;
+  else if (project) score += done ? 2.5 : .5;
+  if (rule) score += (rule.thread === thread.id ? 4 : 2) + (rule.compiled?.effects.length ? 1 : 0);
+  if (agreed && terms && (['take_role', 'hand_over_role', 'refuse_role', 'move_household', 'claim', 'abandon'].includes(terms.verb) || terms.seat || terms.heir)) score += 5;
+  if (agreed && terms?.verb === 'open_trade' && !project) score += 1;
+  const households = new Set([thread.proposer, ...thread.parties].map(id => world.people?.[id]?.household).filter(Boolean)).size;
+  const opposed = Object.values(thread.responses).filter(kind => kind === 'decline' || kind === 'counter').length;
+  score += Math.min(3, Math.max(0, households - 1)) + 1.5 * Math.min(3, opposed) + (thread.tier === 'contested' ? 1 : 0);
+  return Math.round(score * 100) / 100;
+}
 export function threadRole(world: World, thread: Thread, place: Place): 'built' | 'rule' | 'claim' | 'other' {
   if (thread.produced.place === place.id || (thread.produced.project && world.settlementProjects?.[thread.produced.project]?.place === place.id)) return 'built';
   if (thread.produced.rule && (place.access === thread.produced.rule || world.settlementRules?.[thread.produced.rule]?.places.includes(place.id))) return 'rule';

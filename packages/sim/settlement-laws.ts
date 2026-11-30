@@ -233,6 +233,21 @@ export const wave3ProfileVersion = 5;
  */
 export const wave4ProfileVersion = 6;
 /**
+ * E30 (Plumbing): runs recorded from this behavior-profile version on keep projects, places and their histories in
+ * agreement (open projects close with an abandoned site, stalls are told on the site they concern, a repair that
+ * restores a ruin brings it back into use, only a site's own build can abandon a planned site, a repair needs a place
+ * that has stood, one "abandoned site" moment per site), so older saves replay unchanged.
+ */
+export const wave5ProfileVersion = 7;
+/**
+ * E31 (Law, wave 5; profile v7 on): subsistence first. Before a household's labour plan (or the day-0 default) places its
+ * hands, enough of them go to its best food target (wild food where it gathers, or a food-making place it runs) to cover
+ * what its members eat over the next `subsistenceSeasons` season(s), less the food it already holds; the plan places the
+ * rest. People feed their children before hauling reeds; every hand beyond that is still the residents' to place. Counted in
+ * `settlement.fallbacks.E31` when it changes an allocation (the plan alone would have put fewer hands on food).
+ */
+export const subsistenceSeasons = 1;
+/**
  * A15 (Plumbing, wave 3): a proposed agreement or custom whose parties are the same households as one in force and whose
  * words mostly match it (at least this share of content words in common, Jaccard) is recorded as reaffirming that one,
  * not as a new rule. Live wave-3 runs wrote the same two-household land agreement four to six times over (0.6 to 0.9).

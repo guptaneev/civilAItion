@@ -7,7 +7,7 @@ import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings } from './settlement-world.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency } from './settlement-world.ts';
 import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, shelterCapacity } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, severityCaps, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
@@ -114,6 +114,8 @@ export function residentView(world: World, request: TurnRequest) {
       labourNotWork: house.labourDropped ?? [],
       /** Wave 4: the household's workers this season (adults 1, the young and old less), and how many the plan in force puts on each target. */
       hands: round2(handsOf(world, house)),
+      /** Wave 5 (E31, profile v7): hands that go to food before the plan places the rest this season (enough to cover next season's eating, less the food held). */
+      ...(wave5Consistency(world) ? { handsToFoodFirst: plan.subsistence ?? 0 } : {}),
       labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name, perWorkerThisSeason: item.perWorker,
         handsNow: round2((plan.resources[item.target] ?? 0) + (plan.places[item.target] ?? 0)),
         ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows, zones: item.zones } : { workers: item.workers, takesPerSeason: item.takes }) })) },
