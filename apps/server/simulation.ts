@@ -14,6 +14,9 @@ import { Store, StoreError } from '../../packages/store/index.ts';
 import { validateReviewedProtection } from '../../packages/adjudication/protection-rules.ts';
 import { facilitationInstructions, groundKnownProposal, interpretationInstructions, proposalContext } from '../../packages/adjudication/emergent.ts';
 import type { Trial } from '../../packages/adjudication/index.ts';
+import { settlementSceneLimit } from '../../packages/contracts/settlement.ts';
+import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
+import { SettlementRunner } from './settlement.ts';
 
 export const emergentProtocol = digest({
   kernel: 'emergent-v1', ecology: 'renewable-v1', attention: 'batched-v2', collaboration: 'v2', journal: 'structured-assessment-v1', model,
@@ -32,6 +35,7 @@ export const riverbankName = 'Riverbank settlement';
 export class Simulation {
   store: Store;
   provider: Provider;
+  settlement: SettlementRunner;
   private recorded: Scene[];
   private tasks = new Map<string, Promise<unknown>>();
   private leases = new Map<string, Lease>();
@@ -42,6 +46,7 @@ export class Simulation {
 
   constructor(store: Store, provider: Provider, clock = Date.now, fixtures = true) {
     this.store = store; this.provider = provider; this.clock = clock;
+    this.settlement = new SettlementRunner(store, provider);
     this.recorded = fixtures ? openRecording() : [];
     if (fixtures && !this.store.run(settlementDemoId)) this.store.create({ label: riverbankName, seed: demoSeed, mode: 'recorded', variant: 'riverbank', policy: 'selective', rules: [], cap: 100 },
       this.recorded.slice(0, demoCheckpoint + 1), { id: settlementDemoId });
@@ -51,7 +56,12 @@ export class Simulation {
     if (!run) throw new StoreError('missing_save', 'This settlement is unavailable.');
     return run;
   }
-  create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup'>) {
+  create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup'> & { settlement?: SettlementSetup }) {
+    if (input.engine === 'settlement-v1' || input.settlement) {
+      if (input.engine !== 'settlement-v1' || !input.settlement || input.setup) throw new StoreError('invalid_setup', 'A settlement-v1 run needs a settlement setup with four founders.');
+      const { engine: _engine, setup: _setup, settlement, ...rest } = input;
+      return this.settlement.create({ ...rest, settlement });
+    }
     if (input.setup && !input.engine) throw new StoreError('invalid_setup', 'Resident editing requires the emergent profile.');
     const chronicle = input.setup?.chronicle;
     if (chronicle) {
@@ -157,6 +167,7 @@ export class Simulation {
     this.publish(id);
   }
   private completionReason(run: Run, scene: Scene): CompletionReason | null {
+    if (scene.state.engine === 'settlement-v1') return scene.minute >= scene.state.horizon ? 'horizon' : run.head >= settlementSceneLimit ? 'scene_limit' : null;
     if (scene.state.chronicle?.society && scene.state.chronicle.collapseYear !== null) return 'collapse';
     if (scene.minute >= scene.state.horizon) return 'horizon';
     if (run.head >= (scene.state.attention === 'batched-v2' ? maxSceneRevision : mechanics.maxScenes)) return 'scene_limit';
@@ -205,6 +216,11 @@ export class Simulation {
   }
   private async complete(run: Run, lease: Lease, routines: boolean) {
     const previous = this.store.scene(run.id, run.head)!.state, next = run.head + 1;
+    if (previous.engine === 'settlement-v1') {
+      const result = await this.settlement.step(run, () => this.allowed(run.id, lease), () => this.publish(run.id));
+      this.publish(run.id);
+      return result;
+    }
     if (run.mode !== 'live') {
       const scene = run.mode === 'recorded' ? this.recorded[next] : previous.engine
         ? runScene(previous, next, { decisions: [], rulings: {}, routines: true }).scene
@@ -353,7 +369,7 @@ export class Simulation {
     const run = this.run(id);
     if (run.head !== expected) throw new StoreError('stale_revision', 'The settlement revision changed.');
     if (run.mode === 'recorded') throw new StoreError('recorded', 'Fork the recording before injecting an event.');
-    if (this.store.scene(id, expected)!.state.chronicle) throw new StoreError('unsupported_event', 'Day-scale interventions are unavailable in generational runs.');
+    if (this.store.scene(id, expected)!.state.chronicle || run.engine === 'settlement-v1') throw new StoreError('unsupported_event', 'Day-scale interventions are unavailable in generational runs.');
     if (this.tasks.has(id) || this.activeLease(id) || this.store.frontier(id)) throw new StoreError('busy', 'Pause and complete the pending scene before injecting an event.');
     if (this.store.scene(id, expected)!.state.minute >= this.store.scene(id, expected)!.state.horizon) throw new StoreError('complete', 'The settlement horizon is complete.');
     const key = this.generationKey(id, viewer);
@@ -399,7 +415,8 @@ export class Simulation {
     return runs.map(({ run, head }) => {
       const cursor = this.store.sceneIndex(run.id, run.head).filter(scene => scene.minute <= through).at(-1)!;
       const status = this.status(run.id);
-      return { run, through, scene: cursor.number, metrics: metrics(this.store.scene(run.id, cursor.number)!.state),
+      const state = this.store.scene(run.id, cursor.number)!.state;
+      return { run, through, scene: cursor.number, metrics: state.engine === 'settlement-v1' ? this.settlement.metrics(state) as unknown as ReturnType<typeof metrics> : metrics(state),
         observation: { minute: head.minute, horizon: head.state.horizon, completionReason: status.completionReason,
           deferred: status.frontier?.deferred ?? null, playing: status.playing } };
     });

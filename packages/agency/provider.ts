@@ -111,7 +111,7 @@ export class Provider {
   private environmentKey: string | null;
   private generation = 0;
   private active = 0;
-  private queue: Array<() => void> = [];
+  private queue: Array<{ limit: number; resolve: () => void }> = [];
   private connector: Connector;
   private timeout: number;
   private concurrency: number;
@@ -165,8 +165,10 @@ export class Provider {
   }
   /** Concurrency is fixed per provider; settlement-v1 servers construct theirs with 4 (see apps/server). */
   get parallel() { return this.concurrency; }
+  /** Highest number of attempts that were in flight at once (for tests and the run report). */
+  peak = 0;
   async infer<T extends Inference>(kind: T, run: string | null, binding: string, instructions: string, view: unknown, permit: () => boolean, retry = true,
-    options: { model?: string; bucket?: string } = {}): Promise<Result<Shape<T>>> {
+    options: { model?: string; bucket?: string; parallel?: number } = {}): Promise<Result<Shape<T>>> {
     const generation = this.generation;
     const shape = shapeInfo(kind);
     const chosen = options.model ?? model;
@@ -179,7 +181,7 @@ export class Provider {
     const authorized = () => generation === this.generation && permit();
     const reserve = shape.purpose ? settlementReserve(Buffer.byteLength(body), shape.max, rate)
       : Math.ceil((Buffer.byteLength(body) + 1024) * rates.input + shape.max * rates.output);
-    const meta = { model: chosen, bucket: options.bucket };
+    const meta = { model: chosen, bucket: options.bucket, parallel: options.parallel ? Math.min(4, Math.max(1, options.parallel)) : undefined };
     const first = await this.attempt(kind, run, binding, body, authorized, reserve, meta);
     let result = first;
     if (!first.ok && retry && ['rate_limit', 'provider_unavailable'].includes(first.code)) {
@@ -196,21 +198,23 @@ export class Provider {
     return { ...result, value: result.value as Shape<T> };
   }
 
-  private async slot() {
-    if (this.active < this.concurrency) this.active++;
-    else await new Promise<void>(resolve => this.queue.push(resolve));
+  private async slot(limit = this.concurrency) {
+    if (this.active < limit) this.active++;
+    else await new Promise<void>(resolve => this.queue.push({ limit, resolve }));
   }
   private release() {
-    const next = this.queue.shift();
-    if (next) next(); else this.active--;
+    this.active--;
+    const index = this.queue.findIndex(item => this.active < item.limit);
+    if (index >= 0) { this.active++; this.queue.splice(index, 1)[0].resolve(); }
   }
   private async attempt(kind: Inference | 'metadata', run: string | null, binding: string, body: string | undefined, permit: () => boolean, reserve = 0,
-    meta: { model?: string; bucket?: string } = {}): Promise<Result<unknown>> {
+    meta: { model?: string; bucket?: string; parallel?: number } = {}): Promise<Result<unknown>> {
     const declared = kind === 'metadata' ? undefined : shapeInfo(kind).purpose;
     const purpose: Purpose = declared ?? (kind === 'smoke_inbox' || kind === 'emergent_resident' || kind === 'collaborative_resident' || kind === 'chronicle_resident' || kind === 'society_resident'
       ? 'resident' : kind === 'interpretation' ? 'referee' : kind as Purpose);
     const chosen = meta.model ?? model;
-    await this.slot();
+    await this.slot(meta.parallel);
+    this.peak = Math.max(this.peak, this.active);
     try {
       if (!permit()) return error('revoked');
       if (!this.allowance()) return error('request_budget', [], undefined, undefined, 'The explicit evaluation request limit is exhausted.');

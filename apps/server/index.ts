@@ -11,12 +11,17 @@ import { Store, StoreError } from '../../packages/store/index.ts';
 import { Provider } from '../../packages/agency/provider.ts';
 import { runProviderSmoke } from './smoke.ts';
 import { emergentProtocol, Simulation } from './simulation.ts';
+import { settlementSceneLimit, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
+import type { FoundersResponse } from '../../packages/contracts/settlement.ts';
+import { defaultFounders } from '../../packages/sim/settlement.ts';
 
 const api = '/api/v1';
 const command = z.strictObject({ commandId: z.uuid() });
 const viewer = command.extend({ viewer: z.uuid(), generation: z.number().int().nonnegative() });
 const uriParams = z.object({ id: z.string().regex(/^[a-z0-9-]{1,90}$/) });
-const revision = z.number().int().min(0).max(maxSceneRevision);
+const revision = z.number().int().min(0).max(Math.max(maxSceneRevision, settlementSceneLimit));
+const recordParams = z.object({ id: z.string().regex(/^[a-z0-9-]{1,90}$/), record: z.string().regex(/^[a-zA-Z0-9_:-]{1,90}$/) });
+const sceneQuery = z.object({ at: z.string().regex(/^\d{1,5}$/).optional(), year: z.string().regex(/^\d{1,4}$/).optional() });
 const serverOrigin = (host: string) => 'http://' + host;
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 const dist = fileURLToPath(new URL('../viewer/dist/', import.meta.url));
@@ -88,7 +93,7 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
   post('/saves', command.extend({
     label: z.string().trim().min(1).max(80), seed: z.string().trim().min(1).max(64),
     mode: z.enum(['scripted', 'live']), variant: z.enum(variants), policy: z.enum(['selective', 'rules-only']),
-    cap: z.number().int().min(1).max(requestLimits.run), engine: z.literal('emergent-v1').optional(), setup: emergentSetupSchema.optional(), rules: z.array(z.strictObject({ rule: z.unknown(), approval: z.strictObject({ reviewer: z.string().trim().min(1).max(100), ruleHash: z.string(), fixtureHash: z.string(), created: z.iso.datetime() }) })).max(1).optional(),
+    cap: z.number().int().min(1).max(requestLimits.run), engine: z.enum(['emergent-v1', 'settlement-v1']).optional(), setup: emergentSetupSchema.optional(), settlement: settlementSetupSchema.optional(), rules: z.array(z.strictObject({ rule: z.unknown(), approval: z.strictObject({ reviewer: z.string().trim().min(1).max(100), ruleHash: z.string(), fixtureHash: z.string(), created: z.iso.datetime() }) })).max(1).optional(),
   }), input => {
     requireLive(input.mode);
     return simulation.create({ ...input, rules: input.rules?.map(entry => {
@@ -100,9 +105,33 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
   }, true);
   app.get(api + '/saves/:id/snapshot', async request => {
     const id = uriParams.parse(request.params).id;
-    const { at } = z.object({ at: z.string().regex(/^\d{1,4}$/).optional() }).parse(request.query);
+    const { at } = z.object({ at: z.string().regex(/^\d{1,5}$/).optional() }).parse(request.query);
     return simulation.projection(id, at === undefined ? undefined : revision.parse(Number(at)));
   });
+  app.get(api + '/settlement/founders', async (): Promise<FoundersResponse> => ({ founders: defaultFounders }));
+  const settlementRun = (id: string) => {
+    const run = simulation.run(id);
+    if (run.engine !== 'settlement-v1') throw new StoreError('missing_settlement', 'This save is not a settlement-v1 run.');
+    return run;
+  };
+  const sceneOf = (query: unknown) => {
+    const { at, year } = sceneQuery.parse(query);
+    return { at: at === undefined ? undefined : revision.parse(Number(at)), year: year === undefined ? undefined : Number(year) };
+  };
+  app.get(api + '/saves/:id/places', async request => {
+    const { at, year } = sceneOf(request.query);
+    return simulation.settlement.places(settlementRun(uriParams.parse(request.params).id), at, year);
+  });
+  app.get(api + '/saves/:id/places/:record', async request => {
+    const { id, record } = recordParams.parse(request.params);
+    return simulation.settlement.place(settlementRun(id), record, sceneOf(request.query).at);
+  });
+  app.get(api + '/saves/:id/threads/:record', async request => {
+    const { id, record } = recordParams.parse(request.params);
+    return simulation.settlement.thread(settlementRun(id), record, sceneOf(request.query).at);
+  });
+  post('/saves/:id/spend-cap', command.extend({ spendCap: z.number().int().min(10_000).max(requestLimits.maxSpend) }),
+    (input, id) => store.raiseRunSpendCap(id, input.spendCap), true);
   app.get(api + '/saves/:id/status', async request => simulation.status(uriParams.parse(request.params).id));
   app.get(api + '/saves/:id/stream', async (request, reply) => {
     const id = uriParams.parse(request.params).id;
