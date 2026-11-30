@@ -239,8 +239,10 @@ export type SettlementEventRecord = {
 export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provider' | 'scripted'; year: number; uses: number };
 export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null };
 export type SettlementClock = { year: number; season: number };
+export type SettlementSettings = { years: number; hazard: HazardLevel; voices: boolean; script: SettlementSetup['script'] | null };
+export type Modifier = { kind: EventKind; zone: string | null; factor: number; until: number; event: string };
 export type SettlementState = {
-  setup: SettlementSetup; versions: typeof settlementVersions;
+  settings: SettlementSettings; versions: typeof settlementVersions; modifiers: Modifier[];
   clock: SettlementClock; seats: Record<SeatId, Seat>; zones: Record<string, Zone>;
   wakes: Wake[]; lastReview: number; lastWorldTurn: number;
   events: { budget: number; used: number };
