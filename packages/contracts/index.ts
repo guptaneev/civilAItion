@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { residents } from './residents.ts';
-import type { HistoryLine as _HistoryLine, Household, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, ForkChange, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
+import type { HistoryLine as _HistoryLine, Household, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, ForkChange, MomentKind, PauseReason, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
 export { residents } from './residents.ts';
 export const materials = ['food', 'water', 'wood', 'reeds', 'clay'] as const;
 export const operations = ['observe', 'move', 'transfer', 'work', 'remove', 'communicate', 'commit', 'propose'] as const;
@@ -341,6 +341,8 @@ export type WorldEvent = {
   actor?: Resident; audience?: Resident[]; subject?: string; causes: string[]; change: Change;
   assessment?: WorldInterpretationRecord;
   snapshot?: { kind: 'build' | 'work' | 'exchange' | 'archive'; year: number; practice: string; to?: Resident; quantity?: number };
+  /** settlement-v1: marks an event a replay moment can animate, and the record it is about. */
+  moment?: { kind: MomentKind; record: string; people?: { id: string; part: 'speaker' | 'party' | 'builder' | 'owner' | 'heir' | 'outgoing' | 'newcomer' | 'subject' }[] };
 };
 export type Turn = {
   actor: Resident; id: string; digest: string; unread: string[]; reasons: string[]; deadline: boolean;
@@ -379,6 +381,8 @@ export type Frontier = {
   interpretations?: Record<string, WorldInterpretationRecord>;
   scene: number; stage: 'world-applied' | 'decisions-pending' | 'decisions-accepted' | 'effects-committed';
   minute: number; turns: Turn[]; rulings: Record<string, RulingResult>; deferred?: string;
+  /** settlement-v1: why the run paused (null or absent while it is not paused). */
+  pause?: PauseReason | null;
 };
 export type CompletionReason = 'horizon' | 'scene_limit' | 'recording_end' | 'collapse';
 export type Projection = {

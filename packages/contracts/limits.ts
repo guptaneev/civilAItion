@@ -8,3 +8,5 @@ export const chronicleYearMinutes = 365 * 1440;
 export const nonResidentPurposes = ['referee', 'event', 'rule', 'audit', 'world', 'narrator'] as const;
 /** Default settlement-v1 hard stop per run, in microdollars ($25). Envelopes allocate $18, leaving $7 of headroom. */
 export const settlementSpendCap = 25_000_000;
+/** Default hard stop for a horizon: $25 a century, scaled up for extended (up to 300-year) runs, within the installation maximum. */
+export const defaultSettlementSpendCap = (years: number) => Math.min(requestLimits.maxSpend, Math.round(settlementSpendCap * Math.max(1, years / 100)));

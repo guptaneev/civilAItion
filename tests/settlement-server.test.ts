@@ -92,7 +92,7 @@ test('a live settlement run through the fake provider matches the offline story,
     const buckets = store.bucketSpend(store.run(run.id)!.lineage);
     assert.ok(buckets['era-0'].calls > 20);
     const attempts = store.attemptsForRun(run.id);
-    assert.ok(attempts.every(attempt => attempt.reasoning === 300 && attempt.bucket === 'era-0'));
+    assert.ok(attempts.every(attempt => attempt.reasoning === 300 && ['era-0', 'exempt'].includes(String(attempt.bucket))), 'era spend, plus the exempt pool for coming of age and handovers');
     assert.equal(store.usage(null).purposes.world, attempts.filter(attempt => attempt.purpose === 'world').length);
   } finally { await app.close(); }
 });

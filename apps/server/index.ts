@@ -11,8 +11,9 @@ import { Store, StoreError } from '../../packages/store/index.ts';
 import { Provider } from '../../packages/agency/provider.ts';
 import { runProviderSmoke } from './smoke.ts';
 import { emergentProtocol, Simulation } from './simulation.ts';
-import { settlementSceneLimit, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
-import type { FoundersResponse } from '../../packages/contracts/settlement.ts';
+import { forkChangeSchema, settlementSceneLimit, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
+import type { FoundersResponse, ScenariosResponse } from '../../packages/contracts/settlement.ts';
+import { scenarios } from '../../packages/scenarios/settlement-scenarios.ts';
 import { defaultFounders } from '../../packages/sim/settlement.ts';
 
 const api = '/api/v1';
@@ -109,6 +110,7 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
     return simulation.projection(id, at === undefined ? undefined : revision.parse(Number(at)));
   });
   app.get(api + '/settlement/founders', async (): Promise<FoundersResponse> => ({ founders: defaultFounders }));
+  app.get(api + '/settlement/scenarios', async (): Promise<ScenariosResponse> => ({ scenarios }));
   const settlementRun = (id: string) => {
     const run = simulation.run(id);
     if (run.engine !== 'settlement-v1') throw new StoreError('missing_settlement', 'This save is not a settlement-v1 run.');
@@ -130,6 +132,24 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
     const { id, record } = recordParams.parse(request.params);
     return simulation.settlement.thread(settlementRun(id), record, sceneOf(request.query).at);
   });
+  app.get(api + '/saves/:id/people', async request => {
+    const { at, year } = sceneOf(request.query);
+    return simulation.settlement.people(settlementRun(uriParams.parse(request.params).id), at, year);
+  });
+  app.get(api + '/saves/:id/eras', async request => simulation.settlement.eras(settlementRun(uriParams.parse(request.params).id), sceneOf(request.query).at));
+  app.get(api + '/saves/:id/moments/index', async request => simulation.settlement.momentIndex(settlementRun(uriParams.parse(request.params).id), sceneOf(request.query).at));
+  app.get(api + '/saves/:id/moments', async request => {
+    const { at, year } = sceneOf(request.query);
+    const { record } = z.object({ record: z.string().regex(/^[a-zA-Z0-9_:-]{1,90}$/).optional() }).parse(request.query);
+    return simulation.settlement.moments(settlementRun(uriParams.parse(request.params).id), { at, year, record });
+  });
+  app.get(api + '/saves/:id/fork-options', async request => simulation.settlement.forkOptions(settlementRun(uriParams.parse(request.params).id), sceneOf(request.query).at));
+  post('/saves/:id/forks/settlement', command.extend({ at: revision, label: z.string().trim().min(1).max(80), mode: z.enum(['scripted', 'live']), change: forkChangeSchema }),
+    (input, id) => {
+      requireLive(input.mode);
+      const run = settlementRun(id);
+      return simulation.settlement.fork(run, input.at, input.label, input.mode, input.change);
+    }, true);
   post('/saves/:id/spend-cap', command.extend({ spendCap: z.number().int().min(10_000).max(requestLimits.maxSpend) }),
     (input, id) => store.raiseRunSpendCap(id, input.spendCap), true);
   app.get(api + '/saves/:id/status', async request => simulation.status(uriParams.parse(request.params).id));

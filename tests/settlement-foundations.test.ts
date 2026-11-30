@@ -8,7 +8,7 @@ import { Journal, reduce, worldHash } from '../packages/sim/journal.ts';
 import { Store, StoreError } from '../packages/store/index.ts';
 import { sentinel } from './fixtures/responses.ts';
 
-const emptyTurn = { replies: [], initiative: null, messages: [], social: null, note: null };
+const emptyTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
 function reply(value: unknown, reasoning = 400) {
   return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }],
     usage: { input_tokens: 6000, input_tokens_details: { cached_tokens: 2000 }, output_tokens: 1500, output_tokens_details: { reasoning_tokens: reasoning } } },

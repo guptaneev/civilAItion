@@ -110,7 +110,7 @@ export class Store {
     this.write('INSERT INTO scenes(run,number,minute,hash,data) VALUES (?,?,?,?,?)', id, scene.number, scene.minute, scene.hash, JSON.stringify(record));
     for (const [index, event] of scene.events.entries()) this.write('INSERT INTO journal VALUES (?,?,?,?)', id, scene.number, index, JSON.stringify(event));
   }
-  create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup' | 'protocol' | 'settlement' | 'spendCap' | 'models'>, scenes: Scene[], options: { id?: string; lineage?: string } = {}): Run {
+  create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup' | 'protocol' | 'settlement' | 'spendCap' | 'models'> & Partial<Pick<Run, 'fork'>>, scenes: Scene[], options: { id?: string; lineage?: string } = {}): Run {
     const id = options.id ?? randomUUID();
     const run: Run = { ...input, id, model, lineage: options.lineage ?? id, created: new Date().toISOString(), head: scenes.at(-1)!.number, first: scenes[0].number };
     this.transaction(() => {
@@ -119,11 +119,13 @@ export class Store {
     });
     return run;
   }
-  fork(id: string, number: number, label: string, mode: Run['mode']): Run {
+  fork(id: string, number: number, label: string, mode: Run['mode'], patch: Partial<Pick<Run, 'settlement' | 'fork'>> = {}): Run {
     const parent = this.run(id);
     if (!parent || !this.scene(id, number)) throw new StoreError('missing_scene', 'That revision is unavailable.');
     const history = this.history(id, number);
-    return this.create({ ...parent, label, mode }, history, { lineage: parent.lineage });
+    // A plain fork copies history only; a settlement fork-from-here passes its change in the patch.
+    const { fork: _fork, ...rest } = parent;
+    return this.create({ ...rest, label, mode, ...patch }, history, { lineage: parent.lineage });
   }
   raiseRunLimit(id: string, cap: number) {
     const run = this.run(id);

@@ -88,7 +88,7 @@ Stepping, playback, forks, export and replay use the existing routes (`/saves/:i
                "parents": [], "children": ["ari-2"], "heirTo": [] }],
   "seats": [{ "id": "seat-1", "holder": "ari-2", "holderName": "Sef", "heir": null, "heirName": null,
               "history": [{ "holder": "ari", "from": 0, "to": 47, "reason": "founder" }, { "holder": "ari-2", "from": 47, "to": null, "reason": "named heir" }] }],
-  "households": [{ "id": "h-ari", "name": "Ari's household", "zone": "clearing", "members": ["ari", "tam", "ari-2"], "living": 2, "seat": "seat-1", "food": 6.5, "short": false }],
+  "households": [{ "id": "h-ari", "name": "Ari's household", "zone": "clearing", "home": "place:14:1", "members": ["ari", "tam", "ari-2"], "living": 2, "seat": "seat-1", "food": 6.5, "short": false }],
   "defaults": [SettlementRule] }
 ```
 
@@ -98,6 +98,8 @@ Stepping, playback, forks, export and replay use the existing routes (`/saves/:i
 - `skills[].teacher` is the person who taught it (null for founding skills); `teacherName` saves a lookup.
 - `heirTo` lists the seats that currently name this person as heir. Heirs are chosen by residents (naming an heir is
   a role action), never by the engine.
+- `households[].home` is the household's home at that year: its recorded home place, else the first standing dwelling it
+  owns, else `null`.
 - `defaults` are the world facts the engine applies when residents have not decided otherwise (today: who holds a
   seat when its holder dies with no named heir). Residents can change them with a rule action; a changed default
   carries the deciding thread in `thread`.
@@ -144,6 +146,10 @@ event, project or person). Returns `MomentsResponse`: everything a 3 to 8 second
 - `places[].before` / `after` are the place's status and condition in the scene before and after the moment (null when
   the place did not exist yet or no longer exists).
 - `scene` is the scene the moment happened in. To fork just before it, fork at `scene - 1`.
+- With neither `year` nor `record`, the route returns the latest 200 moments up to the scene (`?at=`, default head).
+
+`GET /saves/:id/moments/index?at=<scene>` returns `MomentIndexResponse` `{ revision, markers }`: every moment up to the scene
+as a lightweight `MomentMarker` (`id`, `kind`, `record`, `scene`, `year`, `season`, `title`) for slider markers.
 
 ## Fork from here
 
@@ -175,6 +181,36 @@ Returns `{ disposition, result: Run }`. The change is recorded in the fork's fir
 and journaled as a "Fork change" event, so the fork verifies with `/replay` like any run. `Run.fork` holds
 `{ parent, at, change }`. A change that does not apply at that scene returns 409 `invalid_fork`.
 
+The plain `POST /saves/:id/forks` works for settlement-v1 runs too: it copies history up to `at` with no change (and
+drops any pending `Run.fork` of the parent). A scripted fork continues with the parent's script; a live fork calls the
+provider.
+
+## Starter scenarios
+
+`GET /settlement/scenarios` returns `ScenariosResponse` `{ scenarios: Scenario[] }`, each
+`{ id, title, description, variant, setup: SettlementSetup }`. Ids: `riverbank`, `terraced-bank`, `divided-founders`.
+They are starting conditions only (founders, terrain, hazard, horizon): nothing is pre-built, no rule is pre-set and
+no outcome is scripted. Create a run with `POST /saves` and `settlement: scenario.setup` (edit founders first for a
+change-one-founder variant). `setup.scenario` records which starter it came from.
+
+## Settings (`SettlementSetup`)
+
+- `years`: 1 to 300. 100 is a century (four 25-year eras); above 100 is "extended" and the default hard stop scales
+  ($25 per century, so $75 for 300 years, capped at the installation maximum of $100).
+- `hazard`: `calm`, `normal` or `harsh`.
+- `terrain`: a zone set, `river-bend` (default), `terraced-bank` or `open-plain`.
+- `models`: `{ resident?, world?, narrator? }`, the model per purpose.
+- `spendCap`: the per-run hard stop in microdollars.
+- `voices` (default true): extra voices for adults named in consequential threads, capped at 100 calls a century.
+- `narrator` (default false): one era narrator call per completed era from the exempt pool.
+
+## Pause reasons
+
+When a live run pauses, `frontier.deferred` holds the message and `frontier.pause` the reason code (`PauseReason`):
+`spend_cap` (the run's dollar hard stop), `envelope` (the era envelope, borrowing and reserve are spent; raising the cap
+resumes), `request_cap` (the installation or run request allowance), `provider` (the connection), or `viewer`
+(playback was stopped). It is `null` while the run is not paused.
+
 ## Shared types and settled points
 
 The response types live in `packages/contracts/settlement.ts`: `PlaceSummary`, `PlacesResponse`, `Maintenance`,
@@ -191,7 +227,7 @@ and shapes match the ones the viewer defined in `apps/viewer/api.ts`, so the vie
 3. **Coordinates and seasons.** `Place.position` and `Zone.center` are `[x, z]` on the existing terrain ground plane.
    They use the same coordinates as the legacy sites, roughly -20 to 20. Seasons are 0-based (0 spring, 1 summer,
    2 autumn, 3 winter). `world.minute` counts seasons: `year * 4 + season`.
-4. **Places list.** `threads` is a count. `purpose`, `exposure` and `builders` are left out of the list; fetch the
+4. **Places list.** `threads` is a count and `built` is the year the place was first built (or `null`). `purpose`, `exposure` and `builders` are left out of the list; fetch the
    place detail for them.
 5. **Spend cap.** The server reads `settlement.spendCap` (microdollars). For live runs it defaults to 25,000,000 ($25).
    Scripted runs ignore it.
