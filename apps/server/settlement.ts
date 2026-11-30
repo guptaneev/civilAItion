@@ -23,7 +23,7 @@ import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/si
 import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
 import type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
 import type { PlaceView } from '../../packages/sim/settlement-history.ts';
-import { foundingSurvival } from '../../packages/sim/settlement-laws.ts';
+import { foundingSurvival, transientRetries } from '../../packages/sim/settlement-laws.ts';
 import { defaultTerrain, foundingFromWorld, foundingView, terrainOf, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
 import { defaultProfileRef, loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
@@ -195,7 +195,11 @@ export class SettlementRunner {
     let blocked: string | undefined, pause: PauseReason | undefined;
     await Promise.all(this.requests(run, world, plan).filter(request => !request.slot(input)).map(async request => {
       const prior = this.store.priorAttempts(run.id, request.binding);
-      if (prior.length) {
+      // Transient provider faults (the connection dropped, or the call timed out) are retried a few times rather than
+      // recorded as a lost turn; a network outage then pauses the run instead of playing on without its residents.
+      const transient = (status: string) => status === 'network' || status === 'timeout';
+      const retryable = prior.length > 0 && prior.length < transientRetries && transient(prior.at(-1)!.status);
+      if (prior.length && !retryable) {
         const last = prior.at(-1)!;
         const parsed = parsers[request.shape].safeParse(last.result);
         request.save(input, (last.status === 'accepted' && parsed.success ? { value: parsed.data, attempts: prior.map(item => item.id), source: 'provider' }
@@ -221,6 +225,11 @@ export class SettlementRunner {
         // A call refused because the step lost its lease (the viewer paused or left) is a viewer pause, not a provider fault.
         pause ??= result.code === 'run_spend_budget' ? 'spend_cap' : ['request_budget', 'spend_budget', 'purpose_budget'].includes(result.code) ? 'request_cap'
           : result.code === 'revoked' && !permit() ? 'viewer' : 'provider';
+        return;
+      }
+      if (!result.ok && ['network', 'timeout'].includes(result.code) && prior.length + 1 < transientRetries) {
+        blocked ??= result.detail;
+        pause ??= 'provider';
         return;
       }
       request.save(input, (result.ok ? { value: result.value, attempts: result.attempts, source: 'provider' } : { error: result.detail, attempts: result.attempts, source: 'provider' }) as CallResult<never>);

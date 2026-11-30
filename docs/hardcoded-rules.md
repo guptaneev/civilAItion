@@ -164,6 +164,7 @@ Plumbing on purpose. Envelopes, the governor, the reserve, the hard stop and the
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
 | B1 | (new, wave 2) Budget, pacing and transport | **Plumbing** | plumbing: era envelopes, reserve, exempt pool, the per-season allowance and rationing classes, which pool pays for a turn, request and output sizes per call shape (including the 40 KB view cap), model prices, the scene limit | `settlement-budget.ts`; `settlement-threads.ts` (business classes, pools); `settlement-people.ts` (exempt turns); `packages/agency/provider.ts`; `contracts/settlement.ts` `settlementSceneLimit` |
+| B2 | (new, wave 3) Transient provider retries | **Plumbing** | plumbing: a call whose connection dropped or timed out is retried up to `transientRetries` times, pausing the run meanwhile, before its turn is recorded as lost | `settlement-laws.ts` `transientRetries`; `apps/server/settlement.ts` |
 
 ## 2i. The constitution (H1, wave 2; Stream C)
 

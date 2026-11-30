@@ -344,3 +344,6 @@ export const turnCaps = { replies: 8, messages: 3, handoverPromises: 4, formatio
 export const chanceResolution = 10000;
 /** G7 (Plumbing): a zone has a conflict only when claimants from this many households want it. */
 export const conflictHouseholds = 2;
+
+/** B2 (Plumbing): how many times a call whose connection dropped or timed out is retried before its turn is recorded as lost. Reason: a network outage should pause and retry, not play on without the residents' decisions. */
+export const transientRetries = 3;
