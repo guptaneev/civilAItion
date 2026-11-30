@@ -1,8 +1,8 @@
 import type { World } from '../contracts/index.ts';
 import type { FoodBalance, LabourOption, ResourceAmount } from '../contracts/settlement.ts';
-import { demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, foodShortfall, percent, percentScale, seasonsPerYear, shortfallSeverity, wornBelowCondition } from './settlement-laws.ts';
-import { allocateLabour, gatherOrder, gatherRate, handsOf, isStanding, isWorkplace, kindOf, outputFactor, regrown, rotationFor, shelterCapacity } from './settlement-economy.ts';
-import { baselineYield, techTier, wave5Consistency } from './settlement-world.ts';
+import { demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, foodShortfall, percent, percentScale, seasonsPerYear, shortfallSeverity, stallFacts, wornBelowCondition } from './settlement-laws.ts';
+import { allocateLabour, costOf, gatherOrder, gatherRate, handsOf, isStanding, isWorkplace, kindOf, outputFactor, regrown, rotationFor, shelterCapacity } from './settlement-economy.ts';
+import { baselineYield, techTier, wave5Consistency, wave6Facts } from './settlement-world.ts';
 
 // settlement-v4 Stream A: physical needs and the codex digest. Read-side and pure: no model calls, no writes.
 // Shortfalls are physical facts only (no suggestions); the digest is a compact, view-sized summary of the codex.
@@ -63,7 +63,9 @@ function aggregated(world: World, householdId: string, head: Shortfall[], projec
   };
   if (projects.length) {
     const reasons = counted(projects.map(project => project.stall?.reason ?? 'waiting'));
-    out.push({ kind: 'materials', detail: projects.length + ' stalled project' + (projects.length === 1 ? '' : 's') + ': ' + reasons.map(([reason, count]) => count + ' ' + reason).join('; ') + '.', severity: shortfallSeverity.stalled });
+    // PLUMBING E32 (profile v8): the stall line adds, for each resource the stalled projects wait on, the facts that connect it to labour and trade.
+    const facts = wave6Facts(world) ? stallResourceFacts(world, householdId).map(item => ' ' + item.text).join('') : '';
+    out.push({ kind: 'materials', detail: projects.length + ' stalled project' + (projects.length === 1 ? '' : 's') + ': ' + reasons.map(([reason, count]) => count + ' ' + reason).join('; ') + '.' + facts, severity: shortfallSeverity.stalled });
   }
   const places = Object.values(world.places ?? {}).filter(place => isStanding(place) && owns(world, place.owners, householdId)).sort((a, b) => a.id.localeCompare(b.id));
   const lacking = world.settlement?.economy?.short ?? {};
@@ -77,6 +79,59 @@ function aggregated(world: World, householdId: string, head: Shortfall[], projec
   if (worn.length) out.push({ kind: 'wear', detail: worn.length + ' worn place' + (worn.length === 1 ? '' : 's') + ': ' + worn.map(place => place.name + ' at ' + percent(place.condition) + '%').join(', ') + '.',
     severity: round2(Math.max(...worn.map(place => 1 - place.condition))) });
   return out.map((item, index) => ({ item, index })).sort((a, b) => Number(b.item.kind === foodShortfall) - Number(a.item.kind === foodShortfall) || b.item.severity - a.item.severity || a.index - b.index).map(({ item }) => item);
+}
+
+/** A household's stalled projects (sponsored by one of its people), by id. */
+const stalledOf = (world: World, householdId: string) => Object.values(world.settlementProjects ?? {})
+  .filter(project => project.status === 'stalled' && world.people?.[project.sponsor]?.household === householdId).sort((a, b) => a.id.localeCompare(b.id));
+const living = (world: World) => Object.values(world.households ?? {}).filter(house => house.members.some(id => world.people?.[id]?.alive)).sort((a, b) => a.id.localeCompare(b.id));
+/**
+ * E32 (wave 6, profile v8): what a household's own stalled projects need of each resource, in full (a stalled project
+ * pays its whole cost when it starts), from the cost the world ruled. Facts only.
+ */
+export function stalledNeeds(world: World, householdId: string): Record<string, number> {
+  const needs: Record<string, number> = {};
+  for (const project of stalledOf(world, householdId)) {
+    if (!project.ruling) continue;
+    for (const item of costOf(world, project.ruling.ruling, project.kind ?? null, project.verb)) needs[item.stock] = round2((needs[item.stock] ?? 0) + item.amount);
+  }
+  return needs;
+}
+/** E32: what each other living household holds of `resource` beyond its own stalled projects' needs, most first (capped). */
+export function spareElsewhere(world: World, householdId: string, resource: string) {
+  return living(world).filter(house => house.id !== householdId)
+    .map(house => ({ household: house.id, name: house.name, spare: round2(Math.max(0, (house.stocks[resource] ?? 0) - (stalledNeeds(world, house.id)[resource] ?? 0))) }))
+    .filter(item => item.spare > 0).sort((a, b) => b.spare - a.spare || a.household.localeCompare(b.household)).slice(0, stallFacts.spareHouseholds);
+}
+/**
+ * E32 (wave 6, profile v8): for each resource a household's stalled projects wait on, the plain facts that connect the
+ * stall to labour and trade (live check 5: households hoarded timber while every build waited on reeds that none of their
+ * hands gathered): how much is missing (what the stalled projects need less what the household holds), where on the land
+ * it is gathered, how many of the household's hands gather it this season, and which households hold it spare. Never
+ * says what to do or what to build.
+ */
+export function stallResourceFacts(world: World, householdId: string) {
+  const house = world.households?.[householdId];
+  if (!house) return [];
+  const waiting = [...new Set(stalledOf(world, householdId).flatMap(project => project.stall?.waitingOn ?? []))].sort();
+  if (!waiting.length) return [];
+  const needs = stalledNeeds(world, householdId);
+  const plan = allocateLabour(world, house, handsOf(world, house));
+  const hands = round2(handsOf(world, house));
+  const zones = world.settlement?.zones ?? {};
+  return waiting.map(id => {
+    const resource = world.codexResources?.[id];
+    const label = resource?.name.toLowerCase() ?? id;
+    const need = needs[id] ?? 0, held = round2(house.stocks[id] ?? 0), missing = round2(Math.max(0, need - held));
+    const gathering = round2(plan.resources[id] ?? 0);
+    const spare = spareElsewhere(world, householdId, id);
+    const where = label + ': ' + (resource?.zones.length ? 'found at ' + resource.zones.map(zone => zones[zone]?.name ?? zone).join(', ') : 'not found on the land');
+    // PLUMBING E32: the amount missing is said only when the ruled costs give one (a stall with no ruled cost says what is held).
+    const amount = need > 0 ? (missing > 0 ? 'Waiting on ' + missing + ' ' + label : 'Waiting on ' + label) + ' (your stalled projects need ' + need + ', you hold ' + held + ')' : 'Waiting on ' + label + ' (you hold ' + held + ')';
+    const text = amount + '; ' + where + '; ' + gathering + ' of your ' + hands + ' hands gather ' + label + '; '
+      + (spare.length ? 'held beyond their own projects\' needs by ' + spare.map(item => item.name + ' (' + item.spare + ')').join(', ') : 'no other household holds ' + label + ' beyond its own projects\' needs') + '.';
+    return { resource: id, missing, need, held, zones: resource?.zones ?? [], gathering, hands, spare, text };
+  });
 }
 
 /**

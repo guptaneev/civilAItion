@@ -60,8 +60,9 @@ const camp = 'place:camp:h-bryn';
 
 // ---------------------------------------------------------------- the profile
 
-test('profile v7 is current and v6 is archived verbatim (the engine change is versioned, the text is not)', () => {
-  assert.equal(defaultProfileRef.version, String(wave5ProfileVersion));
+test('profile v7 has the same text as v6, and both are archived (the engine change is versioned, the text is not)', () => {
+  // Wave 6 moved the current profile to v8 (tests/settlement-w6-facts.test.ts); v7 stays archived as default@7.json.
+  assert.ok(Number(defaultProfileRef.version) >= wave5ProfileVersion);
   const now = loadProfile('default', String(wave5ProfileVersion)), before = loadProfile('default', String(wave4ProfileVersion));
   assert.equal(JSON.parse(readFileSync(new URL('../packages/scenarios/profiles/default@6.json', import.meta.url), 'utf8')).version, '6');
   assert.equal(now.worldRulingInstructions, before.worldRulingInstructions);
@@ -280,7 +281,8 @@ test('subsistence first: a [timber most, food some] plan on a household with no 
 });
 
 test('shortfalls are one line per kind with counts, food first when short (v7); v6 kept one line per item', () => {
-  for (const [profile, lines] of [[undefined, 2], [v6, 4]] as const) {
+  // Profile v7: from v8 on, the stall line adds the facts about what it waits on (tests/settlement-w6-facts.test.ts).
+  for (const [profile, lines] of [[{ id: 'default', version: String(wave5ProfileVersion) }, 2], [v6, 4]] as const) {
     const base = game('shortfalls-' + lines, profile).world();
     const world = structuredClone(base);
     const house = world.households!['h-ari'];

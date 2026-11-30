@@ -17,7 +17,7 @@ import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -164,7 +164,7 @@ export function foundEconomy(spec: TerrainSpec, households: Record<string, House
 // ---------------------------------------------------------------- rulings and projects (E9 to E15)
 
 const housesOf = (world: World, people: string[]) => [...new Set(people.map(id => world.people![id]?.household).filter(Boolean))];
-function costOf(world: World, ruling: WorldRuling, kindId: string | null, verb: string) {
+export function costOf(world: World, ruling: WorldRuling, kindId: string | null, verb: string) {
   const kind = kindId ? world.codexKinds?.[kindId] : undefined;
   return kind && (verb === 'build' || verb === 'repurpose') ? kind.cost.map(item => ({ stock: item.resource, amount: item.amount })) : ruling.cost.stocks.map(item => ({ stock: item.stock as string, amount: item.amount }));
 }
@@ -179,7 +179,7 @@ function available(world: World, projectId: string, stock: string) {
   }, 0);
 }
 /** Pays a project's cost and starts it, or stalls it with the reason recorded on the site (section 4). */
-function startProject(ctx: Ctx, projectId: string, links: string[]) {
+function startProject(ctx: Ctx, projectId: string, links: string[], resumedBecause?: string) {
   const world = w(ctx);
   const project = world.settlementProjects![projectId];
   const { ruling, adjusted: odds } = project.ruling!;
@@ -228,10 +228,30 @@ function startProject(ctx: Ctx, projectId: string, links: string[]) {
         if (kind) target.archetype = kind.renderFamily;
         else target.archetype = record.ruling!.ruling.archetype;
       }
-      line(draft, record.place, { kind: resumed ? 'resumed' : 'planned', text: (resumed ? 'Resumed: ' : 'World ruling: ') + seasons + ' seasons, ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') +
+      line(draft, record.place, { kind: resumed ? 'resumed' : 'planned', text: (resumed ? 'Resumed: ' + (resumedBecause ? resumedBecause + '; ' : '') : 'World ruling: ') + seasons + ' seasons, ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') +
         '; ' + odds.success + '% success, ' + odds.partial + '% partial, ' + odds.failure + '% failure', threads: record.thread ? [record.thread] : [], project: projectId, odds });
     }
   });
+}
+/**
+ * E33 (Plumbing, wave 6, profile v8): an agreed project that stalled for materials resumes by itself at the start of a
+ * season once the households that build it (its people's households, within the sponsor's offer) hold its whole cost: the
+ * residents already agreed it, and holding the stock carries out that decision. It reuses its ruling (no new world call),
+ * pays the cost then, and its site gets a "Resumed: materials now in hand" line. A new build of the same kind still
+ * folds into it (section 4). A stall the world could not rule on waits on nothing in hand and is left as it is.
+ */
+function resumeInHand(ctx: Ctx) {
+  if (!wave6Facts(w(ctx))) return;
+  // PLUMBING E33: only stalled projects waiting on materials, with a ruling to reuse, on a site not abandoned.
+  const stalled = Object.values(w(ctx).settlementProjects ?? {}).filter(project => project.status === 'stalled' && !!project.ruling && (project.stall?.waitingOn.length ?? 0) > 0
+    && (!project.place || w(ctx).places?.[project.place]?.status !== 'abandoned')).map(project => project.id).sort();
+  for (const id of stalled) {
+    const world = w(ctx);
+    const project = world.settlementProjects![id];
+    const cost = costOf(world, project.ruling!.ruling, project.kind ?? null, project.verb);
+    if (cost.some(item => available(world, id, item.stock) < item.amount)) continue;
+    startProject(ctx, id, [id, ...(project.place ? [project.place] : []), ...(project.thread ? [project.thread] : [])], 'materials now in hand');
+  }
 }
 /**
  * Plumbing (state size): once a ruling's kind is in the codex, projects and the cache keep the ruling with a reference to
@@ -906,6 +926,7 @@ function advanceSeason(ctx: Ctx) {
   const lapses: { place: string; house: string; missing: string[] }[] = [];
   const worn: string[] = [];
   if (wave3Economy(w(ctx))) noticeLabour(ctx);
+  resumeInHand(ctx);
   // Stream C: recurring compiled stock moves (tithes and the like) run before anyone eats.
   applyCompiledRules(ctx);
   ctx.journal.emit({ category: 'world', title: 'Season: ' + seasonName(season) + ' of year ' + year, detail: 'Places run, households gather and eat, stores spoil or keep, upkeep and wear.' }, draft => {
@@ -1187,7 +1208,10 @@ export function treadmillFindings(world: World) {
     findings.push({ metric: treadmillBounds.metric + top[0], value: round2(top[1].count / projects.length), kinds, resources, share: treadmillBounds.initiativeShare,
       reason: '"' + top[0] + '" was ' + top[1].count + ' of ' + projects.length + ' physical initiatives in the last ' + treadmillBounds.years + ' years.' });
   }
-  const stalled = projects.filter(project => (project.stall?.waitingOn.length ?? 0) > 0 || project.status === 'stalled' || (project.status === 'abandoned' && project.stall));
+  // LAW E22 (profile v8, E32): a build folded into a stalled one (status 'merged') counts by the stalled one it resumed, which
+  // still waits on what it waited on (live check 5: 46 merged builds hid that reeds and stone blocked them all).
+  const folded = wave6Facts(world) ? projects.map(project => project.status === 'merged' && project.resumes ? world.settlementProjects?.[project.resumes] ?? project : project) : projects;
+  const stalled = folded.filter(project => (project.stall?.waitingOn.length ?? 0) > 0 || project.status === 'stalled' || (project.status === 'abandoned' && project.stall));
   const blockers = new Map<string, number>();
   for (const project of stalled) for (const resource of new Set(project.stall?.waitingOn ?? [])) blockers.set(resource, (blockers.get(resource) ?? 0) + 1);
   const blocker = [...blockers].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];

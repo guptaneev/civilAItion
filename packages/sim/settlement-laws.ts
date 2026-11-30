@@ -240,6 +240,17 @@ export const wave4ProfileVersion = 6;
  */
 export const wave5ProfileVersion = 7;
 /**
+ * E32 (Plumbing): runs recorded from this behavior-profile version on show households the facts that connect a stalled
+ * project to labour and trade (what each resource target holds and what the household's own stalled projects need of it;
+ * for a missing resource, where it grows, how many of the household's hands gather it, and which households hold it
+ * beyond their own projects' needs), show the world the population trend, and have E22's treadmill monitor count a build
+ * folded into a stalled one by what the stalled one still waits on; E33: an agreed project stalled for materials resumes
+ * once its builders hold the cost. Older saves replay unchanged.
+ */
+export const wave6ProfileVersion = 8;
+/** E32 (Plumbing, view caps): how many other households a stall line names as holding a missing resource spare, and the years of births the population trend counts. */
+export const stallFacts = { spareHouseholds: 3, birthYears: 5 };
+/**
  * E31 (Law, wave 5; profile v7 on): subsistence first. Before a household's labour plan (or the day-0 default) places its
  * hands, enough of them go to its best food target (wild food where it gathers, or a food-making place it runs) to cover
  * what its members eat over the next `subsistenceSeasons` season(s), less the food it already holds; the plan places the
