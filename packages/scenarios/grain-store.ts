@@ -1,9 +1,9 @@
 import type { Scene, World } from '../contracts/index.ts';
-import type { ActionTerms, CallResult, FounderProfile, ResidentTurn, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
+import type { ActionTerms, CallResult, ForkChange, FounderProfile, Narration, ResidentTurn, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
 import { baseline, runScene } from '../sim/index.ts';
-import { initialSettlement, prepareSettlement } from '../sim/settlement.ts';
+import { forkedWorld, initialSettlement, prepareSettlement, settlementComplete } from '../sim/settlement.ts';
 import type { RulingRequest, TurnRequest } from '../sim/settlement.ts';
-import { residentView, rulingView, worldTurnView } from '../sim/settlement-views.ts';
+import { narratorView, residentView, rulingView, worldTurnView } from '../sim/settlement-views.ts';
 import { objectClass } from '../sim/settlement-world.ts';
 
 // "One grain store, start to finish": a fixture scenario with edited founders. The resident and
@@ -26,7 +26,7 @@ export const grainStoreSeed = 'grain-3';
 export const grainStoreSetup: SettlementSetup = { years: 8, hazard: 'normal', founders: grainStoreFounders, script: 'grain-store' };
 
 type View = ReturnType<typeof residentView>;
-const empty = (): ResidentTurn => ({ replies: [], initiative: null, messages: [], social: null, note: null });
+const empty = (): ResidentTurn => ({ replies: [], initiative: null, messages: [], social: null, note: null, handover: null });
 const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object' | 'people'>): ActionTerms =>
   ({ zone: null, place: null, offer: null, rule: null, ...patch });
 const storeOf = (view: View) => view.places.find(place => place.archetype === 'store');
@@ -131,25 +131,38 @@ export type ScriptedAgents = {
   resident: (view: View) => ResidentTurn;
   ruling: (view: ReturnType<typeof rulingView>) => WorldRuling;
   worldTurn: (view: ReturnType<typeof worldTurnView>) => WorldTurn;
+  narrator?: (view: ReturnType<typeof narratorView>) => Narration;
 };
+/** A fixture narrator: strings the era's top records together and cites them. */
+export function fixtureNarrator(view: ReturnType<typeof narratorView>): Narration {
+  const top = view.records.slice(0, 4);
+  return { title: 'Years ' + view.from + ' to ' + view.to, summary: top.length ? top.map(item => item.text + '.').join(' ') : 'A quiet era.', cites: top.map(item => item.id) };
+}
 export const scripts: Record<NonNullable<SettlementSetup['script']>, ScriptedAgents> = {
-  'grain-store': { resident: grainStoreResident, ruling: grainStoreRuling, worldTurn: grainStoreWorldTurn },
-  quiet: { resident: quietResident, ruling: defaultRuling, worldTurn: quietWorldTurn },
+  'grain-store': { resident: grainStoreResident, ruling: grainStoreRuling, worldTurn: grainStoreWorldTurn, narrator: fixtureNarrator },
+  quiet: { resident: quietResident, ruling: defaultRuling, worldTurn: quietWorldTurn, narrator: fixtureNarrator },
 };
 const scripted = <T>(value: T): CallResult<T> => ({ value, attempts: [], source: 'scripted' });
 /** Builds a scene input from scripted agents, reading the same views a live run would send. */
-export function scriptedSettlementInput(world: World, number: number, agents: ScriptedAgents): SettlementInput {
+export function scriptedSettlementInput(previous: World, number: number, agents: ScriptedAgents, fork?: ForkChange): SettlementInput {
+  const world = fork ? forkedWorld(previous, number, fork) : previous;
   const plan = prepareSettlement(world, number);
-  if (plan.kind === 'round') return { kind: 'round', rulings: {}, turns: Object.fromEntries(plan.turns.map((turn: TurnRequest) => [turn.id, scripted(agents.resident(residentView(world, turn)))])) };
+  const extra = fork ? { fork } : {};
+  if (plan.kind === 'season' && plan.narration) {
+    const narration = agents.narrator ? scripted(agents.narrator(narratorView(world, plan.narration.era))) : { error: 'No narrator in this script.', attempts: [], source: 'scripted' as const };
+    return { kind: 'season', turns: {}, rulings: Object.fromEntries(plan.rulings.map((request: RulingRequest) => [request.key, scripted(agents.ruling(rulingView(world, request)))])),
+      ...(plan.worldTurn ? { worldTurn: scripted(agents.worldTurn(worldTurnView(world))) } : {}), narration, ...extra };
+  }
+  if (plan.kind === 'round') return { kind: 'round', rulings: {}, turns: Object.fromEntries(plan.turns.map((turn: TurnRequest) => [turn.id, scripted(agents.resident(residentView(world, turn)))])), ...extra };
   return { kind: 'season', turns: {}, rulings: Object.fromEntries(plan.rulings.map((request: RulingRequest) => [request.key, scripted(agents.ruling(rulingView(world, request)))])),
-    ...(plan.worldTurn ? { worldTurn: scripted(agents.worldTurn(worldTurnView(world))) } : {}) };
+    ...(plan.worldTurn ? { worldTurn: scripted(agents.worldTurn(worldTurnView(world))) } : {}), ...extra };
 }
 export type { Scene };
 
 /** Plays a settlement offline with scripted agents until the horizon (or a scene limit). */
 export function playScripted(seed: string, setup: SettlementSetup, agents: ScriptedAgents = scripts[setup.script ?? 'quiet'], limit = 4000): Scene[] {
   const scenes = [baseline(initialSettlement(seed, setup))];
-  while (scenes.at(-1)!.minute < scenes[0].state.horizon && scenes.length <= limit) {
+  while (!settlementComplete(scenes.at(-1)!.state) && scenes.length <= limit) {
     const previous = scenes.at(-1)!;
     const input = scriptedSettlementInput(previous.state, scenes.length, agents);
     scenes.push(runScene(previous.state, scenes.length, { decisions: [], rulings: {}, routines: false, settlement: input }).scene);

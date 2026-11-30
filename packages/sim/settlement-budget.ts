@@ -1,4 +1,4 @@
-import { settlementSpendCap } from '../contracts/limits.ts';
+import { defaultSettlementSpendCap } from '../contracts/limits.ts';
 import { eraYears } from '../contracts/settlement.ts';
 
 // Dollar budget for a settlement-v1 run (all amounts in microdollars). Envelopes are flat per
@@ -12,13 +12,13 @@ export type Spend = Record<string, { spend: number; calls: number }>;
 export type Category = { kind: 'normal' } | { kind: 'crisis'; id: string } | { kind: 'exempt' };
 export type Decision = { ok: true; bucket: string; pool: 'era' | 'borrowed' | 'reserve' | 'exempt' | 'headroom' } | { ok: false; reason: string };
 
-export function budgetConfig(years: number, spendCap = settlementSpendCap): BudgetConfig {
+export function budgetConfig(years: number, spendCap = defaultSettlementSpendCap(years)): BudgetConfig {
   const eras = Math.max(1, Math.ceil(years / eraYears));
   const scale = Math.min(3, years / 100);
   const config = { eras, envelope: 3_500_000, reserve: Math.round(3_000_000 * Math.max(.25, scale)), reserveCap: 750_000, exempt: Math.round(1_000_000 * Math.max(.25, scale)),
     hardStop: spendCap, borrow: .25, thriftAt: .8, headroom: 0 };
   // Raising the cap above the default hard stop adds spendable headroom once envelopes and reserve are empty.
-  config.headroom = Math.max(0, spendCap - Math.max(settlementSpendCap, allocated(config)));
+  config.headroom = Math.max(0, spendCap - Math.max(defaultSettlementSpendCap(years), allocated(config)));
   return config;
 }
 export const allocated = (config: Pick<BudgetConfig, 'eras' | 'envelope' | 'reserve' | 'exempt'>) => config.eras * config.envelope + config.reserve + config.exempt;

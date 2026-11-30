@@ -10,7 +10,7 @@ import { placeHistory, threadTranscript } from '../packages/sim/settlement-histo
 import { residentView } from '../packages/sim/settlement-views.ts';
 import { validateRuling } from '../packages/sim/settlement-world.ts';
 
-const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null };
+const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
 const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object' | 'people'>): ActionTerms => ({ zone: null, place: null, offer: null, rule: null, ...patch });
 const setup = { years: 25, hazard: 'normal' as const, founders: defaultFounders };
 type Turns = Record<string, Partial<ResidentTurn>>;

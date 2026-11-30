@@ -31,7 +31,7 @@ function difference(before: World, after: World): Change {
   }
   return change;
 }
-type Meta = { category: Category; title: string; detail: string; person?: string; links?: string[]; actor?: Resident; audience?: Resident[]; subject?: string; causes?: string[]; assessment?: WorldInterpretationRecord; snapshot?: WorldEvent['snapshot'] };
+type Meta = { category: Category; title: string; detail: string; person?: string; links?: string[]; actor?: Resident; audience?: Resident[]; subject?: string; causes?: string[]; assessment?: WorldInterpretationRecord; snapshot?: WorldEvent['snapshot']; moment?: WorldEvent['moment'] };
 export class Journal {
   world: World;
   events: WorldEvent[] = [];

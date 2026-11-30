@@ -36,7 +36,7 @@ export function placeHistory(world: World, id: string) {
 }
 export function placesAt(world: World) {
   return Object.values(world.places ?? {}).map(place => ({ id: place.id, name: place.name, archetype: place.archetype, zone: place.zone, position: place.position,
-    status: place.status, condition: place.condition, capacity: place.capacity, owners: place.owners, access: place.access,
+    status: place.status, condition: place.condition, capacity: place.capacity, owners: place.owners, access: place.access, built: place.built,
     threads: new Set([...place.history.flatMap(line => line.threads), ...Object.values(world.threads ?? {}).filter(thread => thread.places.includes(place.id)).map(thread => thread.id)]).size }));
 }
 /** Full transcript of a thread rebuilt from the journal (snapshots keep only the most recent messages). */

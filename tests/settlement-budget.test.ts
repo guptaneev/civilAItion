@@ -65,7 +65,7 @@ test('quiet seasons run in batches, world turns land every two years, and the tr
 });
 
 test('thrift mode closes routine threads by standing stance without a call and spaces reviews to every four years', () => {
-  const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null };
+  const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
   const terms = (object: string, people = ['ari', 'bryn']): ActionTerms => ({ verb: 'build', object, people, zone: 'clearing', place: null, offer: null, rule: null });
   const scenes: Scene[] = [baseline(initialSettlement('thrift', { years: 25, hazard: 'normal', founders: defaultFounders }))];
   const play = (turns: Record<string, Partial<ResidentTurn>>, budget = { thrift: false, era: 0 }) => {

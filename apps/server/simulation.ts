@@ -17,6 +17,7 @@ import type { Trial } from '../../packages/adjudication/index.ts';
 import { settlementSceneLimit } from '../../packages/contracts/settlement.ts';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { SettlementRunner } from './settlement.ts';
+import { settlementComplete } from '../../packages/sim/settlement.ts';
 
 export const emergentProtocol = digest({
   kernel: 'emergent-v1', ecology: 'renewable-v1', attention: 'batched-v2', collaboration: 'v2', journal: 'structured-assessment-v1', model,
@@ -87,7 +88,7 @@ export class Simulation {
     const scene = this.store.scene(id, run.head)!;
     const pending = this.store.frontier(id);
     const frontier = pending ? {
-      scene: pending.scene, stage: pending.stage, minute: pending.minute, deferred: pending.deferred,
+      scene: pending.scene, stage: pending.stage, minute: pending.minute, deferred: pending.deferred, pause: pending.deferred ? pending.pause ?? null : null,
       opportunities: pending.turns.map(turn => ({ actor: turn.actor, reasons: turn.reasons, state: turn.result?.routine ? 'routine' as const : turn.result?.envelope ? 'accepted' as const : turn.result?.deferred ? 'deferred' as const : turn.result?.error ? 'failed' as const : 'eligible' as const, detail: turn.result?.error ?? turn.result?.routine })),
     } : null;
     const lease = this.activeLease(id);
@@ -167,7 +168,7 @@ export class Simulation {
     this.publish(id);
   }
   private completionReason(run: Run, scene: Scene): CompletionReason | null {
-    if (scene.state.engine === 'settlement-v1') return scene.minute >= scene.state.horizon ? 'horizon' : run.head >= settlementSceneLimit ? 'scene_limit' : null;
+    if (scene.state.engine === 'settlement-v1') return settlementComplete(scene.state) ? 'horizon' : run.head >= settlementSceneLimit ? 'scene_limit' : run.mode === 'recorded' ? 'recording_end' : null;
     if (scene.state.chronicle?.society && scene.state.chronicle.collapseYear !== null) return 'collapse';
     if (scene.minute >= scene.state.horizon) return 'horizon';
     if (run.head >= (scene.state.attention === 'batched-v2' ? maxSceneRevision : mechanics.maxScenes)) return 'scene_limit';

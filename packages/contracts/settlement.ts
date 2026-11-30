@@ -4,11 +4,13 @@ import { z } from 'zod';
 // schemas in index.ts; nothing here is imported by them.
 
 export const settlementEngine = 'settlement-v1' as const;
-export const settlementVersions = { engine: settlementEngine, rules: '1', turn: '1', ruling: '1', worldTurn: '1', narrator: '1' } as const;
+export const settlementVersions = { engine: settlementEngine, rules: '2', turn: '2', ruling: '1', worldTurn: '1', narrator: '1' } as const;
 /** settlement-v1 runs may hold far more scenes than legacy runs (one scene is one season batch or one round). */
 export const settlementSceneLimit = 9000;
 export const seasonsPerYear = 4;
 export const eraYears = 25;
+/** Coming of age. */
+export const adultAge = 16;
 
 const idPattern = /^[a-zA-Z0-9_:-]+$/;
 export const recordId = z.string().min(1).max(90).regex(idPattern).refine(value => !Object.hasOwn(Object.prototype, value));
@@ -90,13 +92,20 @@ export const settlementSetupSchema = z.strictObject({
   spendCap: z.number().int().min(10_000).max(100_000_000).optional(),
   models: settlementModelsSchema.partial().optional(),
   voices: z.boolean().optional(),
+  /** Optional era narrator: one call per completed era from the exempt pool. */
+  narrator: z.boolean().optional(),
+  /** Terrain and zone set (a preset id from settlement terrains). */
+  terrain: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
+  /** Starter scenario this setup came from, if any (starting conditions only). */
+  scenario: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 });
 export type SettlementSetup = z.infer<typeof settlementSetupSchema>;
 
 // ---------------------------------------------------------------- resident turn contract
 
 export const ruleTermsSchema = z.strictObject({
-  kind: z.enum(['access', 'ownership', 'sharing']),
+  /** succession: who holds a seat when its holder dies with no living named heir (owners: the holder's household; everyone: the other seats decide; named: the listed households). */
+  kind: z.enum(['access', 'ownership', 'sharing', 'succession']),
   who: z.enum(['everyone', 'owners', 'named']),
   households: z.array(recordId).max(8),
   share: shareSchema,
@@ -125,6 +134,8 @@ export const residentTurnSchema = z.strictObject({
   messages: z.array(z.strictObject({ to: z.array(personIdSchema).min(1).max(4), text: z.string().trim().min(1).max(300), topic: z.string().max(80).nullable() })).max(3),
   social: z.strictObject({ to: personIdSchema, text: z.string().trim().min(1).max(300), tone: z.enum(['warm', 'neutral', 'cold']) }).nullable(),
   note: z.strictObject({ kind: z.enum(['hope', 'grudge', 'promise']), text: z.string().trim().min(1).max(200), about: personIdSchema.nullable() }).nullable(),
+  /** A seat holder's word to whoever holds the seat next: an heir to name (or null), and what to pass on. Kept until succession. */
+  handover: z.strictObject({ heir: personIdSchema.nullable(), message: z.string().trim().max(400), promises: z.array(z.string().trim().min(1).max(160)).max(4) }).nullable(),
 });
 export type ResidentTurn = z.infer<typeof residentTurnSchema>;
 
@@ -175,9 +186,17 @@ export type Narration = z.infer<typeof narratorSchema>;
 export type Owner = { kind: 'person' | 'household'; id: string };
 export type When = { year: number; season: number };
 export type Skill = { level: number; teacher: PersonId | null; year: number };
+export type PromiseRecord = { to: PersonId[]; text: string; thread: string | null; year: number; kept: boolean | null };
+export type Handover = { from: PersonId; seat: SeatId; year: number; message: string; promises: string[]; openMatters: string[]; values: string[] };
 export type Person = {
   id: PersonId; name: string; born: number; household: string; seat: SeatId | null; parents: PersonId[]; children: PersonId[];
   alive: boolean; died: number | null; roles: string[]; values: string[]; temperament: string;
+  /** 1 for founders and adults present at founding; 1 + the highest parent generation for anyone born later. */
+  generation?: number;
+  /** Year the person left the settlement (not alive, not dead). */
+  left?: number | null;
+  /** A seat holder whose death has been rolled gets one last turn to hand over. */
+  dying?: boolean;
   skills: Record<string, Skill>;
   memory: {
     relationships: Record<PersonId, number>;
@@ -187,10 +206,17 @@ export type Person = {
     feedback: { year: number; season: number; text: string }[];
     inbox: { from: PersonId; text: string; tone: 'warm' | 'neutral' | 'cold'; year: number; season: number }[];
     stances: Partial<Record<Verb, 'agree' | 'oppose'>>;
+    promises?: PromiseRecord[];
+    handover?: Handover | null;
   };
 };
-export type Seat = { id: SeatId; holder: PersonId; heir?: PersonId | null; history: { holder: PersonId; from: number; to: number | null; reason: string }[] };
-export type Household = { id: string; name: string; members: PersonId[]; stocks: Stocks; home: string | null; zone: string; unmet: number };
+export type Seat = { id: SeatId; holder: PersonId | null; heir?: PersonId | null;
+  /** The holder's latest handover words, passed to the next holder at succession. */
+  handover?: { heir: PersonId | null; message: string; promises: string[]; year: number } | null;
+  history: { holder: PersonId; from: number; to: number | null; reason: string }[] };
+export type Household = { id: string; name: string; members: PersonId[]; stocks: Stocks; home: string | null; zone: string; unmet: number;
+  /** Short seasons so far this year (births, deaths and departures read it). */
+  shortSeasons?: number };
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
   year: number; season: number;
@@ -202,7 +228,7 @@ export type Place = {
   id: string; name: string; purpose: string; archetype: Archetype; zone: string; position: [number, number];
   capacity: number; condition: number; status: PlaceStatus; exposure: number;
   owners: Owner[]; builders: PersonId[];
-  maintainers: { by: Owner; agreement: string | null; from: number; to: number | null }[];
+  maintainers: { by: Owner; agreement: string | null; from: number; to: number | null; person?: PersonId | null }[];
   access: string | null; holdings: Partial<Stocks>; yield: Partial<Stocks>;
   built: number | null; project: string | null; history: HistoryLine[];
 };
@@ -221,7 +247,9 @@ export type Thread = {
   claimants?: PersonId[];
 };
 export type SettlementRule = {
-  id: string; kind: 'access' | 'ownership' | 'sharing' | 'agreement' | 'custom' | 'role'; text: string;
+  id: string; kind: 'access' | 'ownership' | 'sharing' | 'succession' | 'agreement' | 'custom' | 'role'; text: string;
+  /** True for a world fact the engine applies until residents decide otherwise. */
+  engineDefault?: boolean;
   terms: RuleTerms | null; parties: PersonId[]; places: string[]; zone: string | null; start: number; end: number | null; thread: string | null;
   revisions: { year: number; season: number; thread: string | null; text: string }[];
 };
@@ -231,6 +259,8 @@ export type SettlementProject = {
   key: string; ruling: { source: 'provider' | 'scripted' | 'template'; ruling: WorldRuling; adjusted: WorldRuling['odds'] } | null;
   rejections: number; place: string | null; remaining: number; started: When | null; finished: When | null;
   roll: number | null; outcome: 'success' | 'partial' | 'failure' | null;
+  /** Set by a fork-from-here change: the outcome replaces the roll. */
+  forced?: 'success' | 'partial' | 'failure';
 };
 export type SettlementEventRecord = {
   id: string; kind: EventKind; zone: string | null; severity: number; text: string; year: number; season: number;
@@ -238,11 +268,11 @@ export type SettlementEventRecord = {
 };
 export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provider' | 'scripted'; year: number; uses: number };
 /** Trigger kinds that bring residents back. Each wake records its kind for the trigger-usefulness report. */
-export const triggerKinds = ['founding', 'completion', 'failure', 'damage', 'denied', 'shortage', 'infeasible', 'stalled', 'ruling', 'broken_promise', 'maintainer_death', 'succession'] as const;
+export const triggerKinds = ['founding', 'completion', 'failure', 'damage', 'denied', 'shortage', 'infeasible', 'stalled', 'ruling', 'broken_promise', 'maintainer_death', 'succession', 'coming_of_age', 'death', 'inheritance'] as const;
 export type TriggerKind = typeof triggerKinds[number];
 export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null; kind?: TriggerKind };
 export type SettlementClock = { year: number; season: number };
-export type SettlementSettings = { years: number; hazard: HazardLevel; voices: boolean; script: SettlementSetup['script'] | null };
+export type SettlementSettings = { years: number; hazard: HazardLevel; voices: boolean; script: SettlementSetup['script'] | null; narrator?: boolean };
 export type Modifier = { kind: EventKind; zone: string | null; factor: number; until: number; event: string };
 export type SettlementState = {
   settings: SettlementSettings; versions: typeof settlementVersions; modifiers: Modifier[];
@@ -256,6 +286,14 @@ export type SettlementState = {
     batches?: number; autoAccepted?: number };
   /** Trigger-usefulness tally: how often each wake kind called a resident, and how often that turn changed state. */
   triggers?: Record<string, { wakes: number; changed: number }>;
+  /** Phase 4: extra-voice turns (capped at 100 a century) and exempt turns for coming of age and handovers (50 a century). */
+  voices?: { used: number; cap: number };
+  exempt?: { used: number; cap: number };
+  /** Resident decisions (turns) by era and by the deciding person's generation. */
+  decisions?: { byEra: Record<string, number>; byGeneration: Record<string, number> };
+  demography?: { births: number; deaths: number; departures: number; successions: number; comingOfAge: number };
+  /** Era narrator output, keyed by era. */
+  narrations?: Record<string, Narration>;
 };
 
 // ---------------------------------------------------------------- scene input
@@ -275,7 +313,7 @@ export type SettlementInput = {
 
 // ---------------------------------------------------------------- server route payloads (shared with the viewer)
 
-export type PlaceSummary = Pick<Place, 'id' | 'name' | 'archetype' | 'zone' | 'position' | 'status' | 'condition' | 'capacity' | 'owners' | 'access'> & { threads: number };
+export type PlaceSummary = Pick<Place, 'id' | 'name' | 'archetype' | 'zone' | 'position' | 'status' | 'condition' | 'capacity' | 'owners' | 'access' | 'built'> & { threads: number };
 export type PlacesResponse = { revision: number; year: number; season: number; places: PlaceSummary[] };
 export type Maintenance = { text: string; by: Owner; agreement: string | null; from: number; to: number | null };
 export type PlaceThread = Pick<Thread, 'id' | 'topic' | 'status' | 'tier' | 'rounds' | 'parties'> & { significance: number; role: 'built' | 'rule' | 'claim' | 'other' };
@@ -299,7 +337,9 @@ export type PersonSummary = {
   heirTo: SeatId[];
 };
 export type SeatSummary = { id: SeatId; holder: PersonId | null; holderName: string | null; heir: PersonId | null; heirName: string | null; history: Seat['history'] };
-export type HouseholdSummary = { id: string; name: string; zone: string; members: PersonId[]; living: number; seat: SeatId | null; food: number; short: boolean };
+export type HouseholdSummary = { id: string; name: string; zone: string;
+  /** The household's home: its recorded home place, else the first standing dwelling it owns, else null. */
+  home: string | null; members: PersonId[]; living: number; seat: SeatId | null; food: number; short: boolean };
 export type PeopleResponse = { revision: number; year: number; season: number; people: PersonSummary[]; seats: SeatSummary[]; households: HouseholdSummary[];
   /** World facts the engine applies when residents have not decided otherwise (for example who holds a seat when no heir is named). */
   defaults: SettlementRule[] };
@@ -335,6 +375,9 @@ export type Moment = {
   durationMs: number;
 };
 export type MomentsResponse = { revision: number; year: number | null; record: string | null; moments: Moment[] };
+/** Lightweight moment markers for the year slider: every moment up to the scene, without places, people or lines. */
+export type MomentMarker = Pick<Moment, 'id' | 'kind' | 'record' | 'scene' | 'year' | 'season' | 'title'>;
+export type MomentIndexResponse = { revision: number; markers: MomentMarker[] };
 
 /** What a fork from a scene may change. Each change is recorded in the fork's first scene input, so the fork replays exactly. */
 export const forkChangeSchema = z.discriminatedUnion('kind', [
@@ -353,3 +396,12 @@ export type ForkOptions = {
   projects: { id: string; object: string; status: SettlementProject['status']; odds: WorldRuling['odds'] | null }[];
   threads: { id: string; topic: string; status: Thread['status']; tier: Tier }[];
 };
+
+// ---------------------------------------------------------------- scenarios (phase 6)
+
+/** A starter scenario: starting conditions only (founders, terrain, hazard, horizon). Nothing in it scripts what happens. */
+export type Scenario = { id: string; title: string; description: string; variant: 'riverbank'; setup: SettlementSetup };
+export type ScenariosResponse = { scenarios: Scenario[] };
+/** Why a live run paused: its dollar hard stop, an era envelope (and reserve) spent, the request allowance, or the provider. */
+export const pauseReasons = ['spend_cap', 'envelope', 'request_cap', 'provider', 'viewer'] as const;
+export type PauseReason = typeof pauseReasons[number];
