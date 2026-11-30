@@ -1,0 +1,34 @@
+import { BookOpen, Feather, UserCheck } from 'lucide-react';
+import type { EraSummary } from '../../packages/contracts/settlement.ts';
+
+/** A record link: places and threads open in the side panel; other records open their moments. */
+export function RecordLink({ id, open, children }: { id: string; open: (id: string) => void; children?: React.ReactNode }) {
+  return <button type="button" className="text-button record-link" data-record={id} onClick={() => open(id)}>{children ?? id}</button>;
+}
+
+const countLabels: [keyof EraSummary['counts'], string][] = [['built', 'built'], ['damaged', 'damaged'], ['abandoned', 'abandoned'], ['rules', 'rules'],
+  ['threads', 'threads'], ['births', 'births'], ['deaths', 'deaths'], ['successions', 'successions'], ['events', 'events']];
+
+/** Era summaries assembled locally from the records, with the optional narrator version (V4) and its citations. */
+export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]; current?: number; open: (id: string) => void; jump: (year: number) => void }) {
+  if (!eras.length) return <p className="place-summary">No era is recorded yet.</p>;
+  return <ol className="era-list">{eras.map(era => <li key={era.era} className="era-summary" data-era={era.era} aria-current={era.era === current ? 'true' : undefined}>
+    <h3><button type="button" className="text-button" onClick={() => jump(era.from)}>{era.title}</button> {!era.complete && <small>in progress</small>}</h3>
+    <p className="era-counts">{countLabels.filter(([key]) => era.counts[key]).map(([key, text]) => <span key={key}>{era.counts[key]} {text}</span>)}</p>
+    {era.narration && <div className="era-narration" data-narrated="true"><p><Feather size={12}/> <strong>{era.narration.title}</strong></p><p>{era.narration.summary}</p>
+      {era.narration.cites.length > 0 && <p className="history-threads">Cites {era.narration.cites.map(id => <RecordLink key={id} id={id} open={open}/>)}</p>}</div>}
+    <p className="era-local">{era.summary}</p>
+    <ul className="history-lines">{era.highlights.map(item => <li key={item.record + item.year} className={'history-line kind-' + item.kind}>
+      <time>Year {item.year} · significance {item.significance.toFixed(1)}</time>
+      <p>{item.decided && <UserCheck size={12} aria-label="resident decision"/>} {item.text}</p>
+      <p className="history-threads"><RecordLink id={item.record} open={open}/></p>
+    </li>)}</ul>
+  </li>)}</ol>;
+}
+
+export function EraPanel({ eras, current, open, jump, error }: { eras: EraSummary[] | null; current?: number; open: (id: string) => void; jump: (year: number) => void; error?: string }) {
+  return <section className="panel place-panel" aria-label="Era summaries">
+    <div className="panel-heading"><div className="panel-title"><BookOpen size={17}/><div><h2>Eras</h2><p>Summaries from the record</p></div></div></div>
+    <div className="place-body">{error ? <p className="place-summary">{error}</p> : eras ? <EraSummaries eras={eras} current={current} open={open} jump={jump}/> : <p className="place-summary">Loading eras…</p>}</div>
+  </section>;
+}

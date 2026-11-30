@@ -1,0 +1,238 @@
+import { eraYears } from '../../packages/contracts/settlement.ts';
+import type { EraHighlight, EraSummary, ForkChange, ForkOptions, HazardLevel, HouseholdSummary, Moment, MomentKind, PersonId, PersonSummary, SeatSummary } from '../../packages/contracts/settlement.ts';
+import type { ForkRequest, PlaceSummary } from './api.ts';
+
+// Pure helpers for the phase 5 play surface. Everything here works from recorded data; nothing writes story text.
+
+// ---------------------------------------------------------------- year slider
+
+export type SliderTick = { year: number; kind: 'era' | 'generation' | 'handover'; label: string };
+export type SliderMarker = { year: number; id: string; template: MomentTemplate | null; text: string };
+
+/**
+ * Era ticks every `eraYears` up to the horizon; a generation tick at the first recorded birth of each later generation;
+ * a handover tick wherever a seat changed hands. All but the era ticks come from the records.
+ */
+export function sliderTicks(horizon: number, people: Pick<PersonSummary, 'born' | 'generation'>[] = [], seats: Pick<SeatSummary, 'history'>[] = []): SliderTick[] {
+  const ticks: SliderTick[] = [];
+  for (let year = 0, era = 1; year <= horizon; year += eraYears, era++) ticks.push({ year, kind: 'era', label: 'Era ' + era });
+  const firstBirth = new Map<number, number>();
+  for (const person of people) if (person.generation > 1 && person.born >= 0) firstBirth.set(person.generation, Math.min(firstBirth.get(person.generation) ?? Infinity, person.born));
+  for (const [generation, year] of [...firstBirth].sort((a, b) => a[0] - b[0])) if (year <= horizon) ticks.push({ year, kind: 'generation', label: 'Generation ' + generation });
+  const handovers = [...new Set(seats.flatMap(seat => seat.history.slice(1).map(entry => entry.from)))].filter(year => year <= horizon);
+  for (const year of handovers) ticks.push({ year, kind: 'handover', label: 'Seat handover' });
+  const order = { era: 0, generation: 1, handover: 2 };
+  return ticks.sort((a, b) => a.year - b.year || order[a.kind] - order[b.kind]);
+}
+const highlightTemplates: Record<EraHighlight['kind'], MomentTemplate> = {
+  place: 'build', project: 'build', thread: 'gathering', rule: 'gathering', event: 'damage', succession: 'succession',
+  birth: 'arrival', arrival: 'arrival', death: 'departure', departure: 'departure',
+};
+/** Event markers for the slider: the era highlights (the top-significance records of each era), one per record and year. */
+export function sliderMarkers(eras: Pick<EraSummary, 'highlights'>[]): SliderMarker[] {
+  const seen = new Set<string>();
+  return eras.flatMap(era => era.highlights).filter(item => { const key = item.record + '@' + item.year; if (seen.has(key)) return false; seen.add(key); return true; })
+    .map(item => ({ year: item.year, id: item.record, template: highlightTemplates[item.kind] ?? null, text: item.text }));
+}
+/**
+ * What the views load for a slider position: following the head uses the head scene (`?at=`), a jumped-back year uses
+ * `?year=` (the last scene at or before it). `key` changes whenever a reload is needed.
+ */
+export function yearView(pinned: number | null, headYear: number, revision: number) {
+  if (pinned === null || pinned >= headYear) return { year: headYear, following: true, query: { at: revision } as { at?: number; year?: number }, key: 'at:' + revision };
+  const year = Math.max(0, Math.round(pinned));
+  return { year, following: false, query: { year } as { at?: number; year?: number }, key: 'year:' + year + '@' + revision };
+}
+/** Slider input to pinned state: the head year (or beyond) means follow the head again. */
+export const pinYear = (next: number, headYear: number) => next >= headYear ? null : next;
+/** Position of a year on the slider track, in percent. */
+export const trackPercent = (year: number, max: number) => max <= 0 ? 0 : Math.max(0, Math.min(100, year / max * 100));
+export const eraOf = (year: number) => Math.floor(year / eraYears);
+/** The year the generation diff compares against: the last era boundary strictly before `year` (0 at the start). */
+export const baselineYear = (year: number) => Math.max(0, Math.ceil(year / eraYears) * eraYears - eraYears);
+
+// ---------------------------------------------------------------- generation diff
+
+export type DiffKind = 'new' | 'damaged' | 'abandoned';
+export type DiffEntry = { id: string; name: string; kind: DiffKind; detail: string };
+const standing = (place: PlaceSummary) => place.status === 'in_use' || place.status === 'damaged' || place.status === 'repurposed';
+/** A drop in condition this large counts as damage even without a status change. */
+export const damageDrop = .25;
+
+/** What is new, damaged or abandoned in `current` compared with `previous` (two places lists). */
+export function generationDiff(previous: PlaceSummary[], current: PlaceSummary[]): DiffEntry[] {
+  const before = new Map(previous.map(place => [place.id, place]));
+  const now = new Set(current.map(place => place.id));
+  const entries: DiffEntry[] = [];
+  for (const place of current) {
+    const old = before.get(place.id);
+    if (place.status === 'abandoned') {
+      if (old?.status !== 'abandoned') entries.push({ id: place.id, name: place.name, kind: 'abandoned', detail: old ? 'was ' + old.status.replace('_', ' ') : 'abandoned before it stood' });
+      continue;
+    }
+    if (standing(place) && (!old || !standing(old))) { entries.push({ id: place.id, name: place.name, kind: 'new', detail: old ? 'was ' + old.status.replace('_', ' ') : 'not present' }); continue; }
+    if (!old) { if (place.status !== 'planned' && place.status !== 'building') entries.push({ id: place.id, name: place.name, kind: 'new', detail: 'not present' }); continue; }
+    if (place.status === 'damaged' && old.status !== 'damaged') entries.push({ id: place.id, name: place.name, kind: 'damaged', detail: 'was ' + old.status.replace('_', ' ') });
+    else if (old.condition - place.condition >= damageDrop) entries.push({ id: place.id, name: place.name, kind: 'damaged', detail: 'condition ' + Math.round(old.condition * 100) + '% to ' + Math.round(place.condition * 100) + '%' });
+  }
+  for (const old of previous) if (!now.has(old.id) && old.status !== 'abandoned') entries.push({ id: old.id, name: old.name, kind: 'abandoned', detail: 'no longer recorded' });
+  const order: DiffKind[] = ['new', 'damaged', 'abandoned'];
+  return entries.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------- map: wear, villagers, rule markers
+
+/** 0 (fresh) to 1 (ruined): low condition dominates, age adds slow weathering over about a century. */
+export function weathering(condition: number, age = 0, status?: string) {
+  if (status === 'abandoned') return 1;
+  const fromCondition = 1 - Math.max(0, Math.min(1, condition));
+  const fromAge = Math.max(0, Math.min(1, age / 100)) * .35;
+  return Math.min(1, fromCondition * .85 + fromAge);
+}
+export type Villager = { id: PersonId; name: string; household: string; x: number; z: number; color: string; child: boolean };
+const palette = ['#e7b37a', '#9fd0b4', '#b7a6ee', '#e79a98', '#8fb9df', '#d6d07b', '#c99bd8', '#7fd0cf'];
+export function householdColor(households: { id: string }[], id: string) {
+  const index = households.findIndex(household => household.id === id);
+  return palette[(index < 0 ? 0 : index) % palette.length];
+}
+/**
+ * Each living person clustered around their household's home place (from the snapshot's households, when known),
+ * or the household's zone centre.
+ */
+export function villagerLayout(people: PersonSummary[], households: HouseholdSummary[], places: Pick<PlaceSummary, 'id' | 'position'>[],
+  zones: Record<string, { center: [number, number] }>, homes: Record<string, string | null> = {}): Villager[] {
+  const placeAt = new Map(places.map(place => [place.id, place.position]));
+  const villagers: Villager[] = [];
+  households.forEach((household, index) => {
+    const homeId = homes[household.id];
+    const home = (homeId && placeAt.get(homeId)) || zones[household.zone]?.center;
+    if (!home) return;
+    const members = people.filter(person => person.household === household.id && person.alive);
+    members.forEach((person, n) => {
+      const angle = n * 2.39996 + index * .7, radius = 1.6 + .32 * Math.sqrt(n);
+      villagers.push({ id: person.id, name: person.name, household: household.id, x: home[0] + Math.cos(angle) * radius, z: home[1] + Math.sin(angle) * radius,
+        color: householdColor(households, household.id), child: person.age < 16 });
+    });
+  });
+  return villagers;
+}
+/** Places governed by a rule (the list route's `access` holds the rule id). */
+export const ruledPlaces = (places: PlaceSummary[]) => new Map(places.filter(place => place.access).map(place => [place.id, place.access!]));
+
+// ---------------------------------------------------------------- moment templates
+
+export const momentTemplates = ['build', 'repair', 'damage', 'abandon', 'gathering', 'dispute', 'succession', 'arrival', 'departure'] as const;
+export type MomentTemplate = typeof momentTemplates[number];
+/** Every recorded moment kind (contracts `momentKinds`) plays one of the templates. */
+export const templateOf: Record<MomentKind, MomentTemplate> = {
+  build: 'build', repair: 'repair', damage: 'damage', flood: 'damage', abandon: 'abandon', gathering: 'gathering', dispute: 'dispute',
+  succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'gathering',
+};
+/** The animation template for a recorded moment, from its recorded kind. Unknown kinds fall back on whether lines were recorded. */
+export function momentTemplate(moment: Pick<Moment, 'kind' | 'lines'>): MomentTemplate | null {
+  return templateOf[moment.kind] ?? (moment.lines.length ? 'gathering' : null);
+}
+/** 3 to 8 seconds: the route's suggested length when given, else by template (speech grows with the recorded lines). */
+export function momentDuration(template: MomentTemplate | null, lines = 0, suggestedMs?: number) {
+  const base: Record<MomentTemplate, number> = { build: 6, repair: 5, damage: 5, abandon: 4, gathering: 3, dispute: 3, succession: 6, arrival: 5, departure: 4 };
+  const seconds = suggestedMs ? suggestedMs / 1000 : template === 'gathering' || template === 'dispute' ? base[template] + lines * 1.2 : template ? base[template] : 3;
+  return Math.max(3, Math.min(8, seconds));
+}
+export type MomentFrame = { caption: string; speaker?: string; line?: string };
+const statusText = (state: { status: string; condition: number } | null) => state ? state.status.replace('_', ' ') + ' ' + Math.round(state.condition * 100) + '%' : 'not standing';
+/** Storyboard frames for a moment, all from its record: when, where and who; each recorded line; then the recorded result. */
+export function momentFrames(moment: Moment): MomentFrame[] {
+  const who = moment.people.map(person => person.name).join(', ');
+  const where = moment.places.map(place => place.name).join(', ');
+  const frames: MomentFrame[] = [{ caption: ['Year ' + moment.year + ' · season ' + (moment.season + 1), where, who].filter(Boolean).join(' · ') }];
+  for (const line of moment.lines.slice(0, 6)) frames.push({ caption: line.name, speaker: line.name, line: line.text });
+  if (!moment.lines.length) {
+    const outgoing = moment.people.find(person => person.part === 'outgoing'), heir = moment.people.find(person => person.part === 'heir');
+    if (outgoing && heir) frames.push({ caption: outgoing.name + ' → ' + heir.name });
+  }
+  const changed = moment.places.filter(place => place.before?.status !== place.after?.status || place.before?.condition !== place.after?.condition)
+    .map(place => place.name + ': ' + statusText(place.before) + ' → ' + statusText(place.after));
+  frames.push({ caption: [moment.title, ...changed].join(' · ') });
+  return frames;
+}
+
+// ---------------------------------------------------------------- people panel
+
+export type TreeNode = { person: PersonSummary; children: TreeNode[]; partners: PersonSummary[] };
+/** A family tree from parent links: roots have no recorded parent in the list; each child sits under its first listed parent. */
+export function familyTree(people: PersonSummary[]): TreeNode[] {
+  const byId = new Map(people.map(person => [person.id, person]));
+  const nodes = new Map(people.map(person => [person.id, { person, children: [] as TreeNode[], partners: [] as PersonSummary[] }]));
+  const roots: TreeNode[] = [];
+  for (const person of people) {
+    const node = nodes.get(person.id)!;
+    const parents = person.parents.filter(parent => byId.has(parent));
+    if (!parents.length) { roots.push(node); continue; }
+    const first = nodes.get(parents[0])!;
+    first.children.push(node);
+    for (const other of parents.slice(1)) if (!first.partners.some(partner => partner.id === other)) first.partners.push(byId.get(other)!);
+  }
+  // A second parent with no parents and no first-parent children of their own is shown beside their partner, not again at the root.
+  const partnered = new Set([...nodes.values()].flatMap(node => node.partners.map(partner => partner.id)));
+  const shownRoots = roots.filter(node => !(partnered.has(node.person.id) && !node.children.length));
+  const sort = (list: TreeNode[]) => { list.sort((a, b) => a.person.born - b.person.born || a.person.name.localeCompare(b.person.name)); list.forEach(node => sort(node.children)); return list; };
+  return sort(shownRoots);
+}
+export type Teaching = { teacher: PersonId; teacherName: string; learner: PersonId; learnerName: string; skill: string; year: number; level: number };
+export function teachings(people: PersonSummary[]): Teaching[] {
+  const names = new Map(people.map(person => [person.id, person.name]));
+  return people.flatMap(person => person.skills.filter(skill => skill.teacher).map(skill => ({
+    teacher: skill.teacher!, teacherName: skill.teacherName ?? names.get(skill.teacher!) ?? skill.teacher!, learner: person.id, learnerName: person.name,
+    skill: skill.name, year: skill.year, level: skill.level })))
+    .sort((a, b) => a.year - b.year || a.skill.localeCompare(b.skill));
+}
+/** When the current holder of a seat took it, and why, from its succession history. */
+export function seatTenure(seat: SeatSummary) {
+  const entry = [...seat.history].reverse().find(item => item.holder === seat.holder && item.to === null) ?? seat.history[seat.history.length - 1];
+  return { from: entry?.from ?? 0, reason: entry?.reason ?? '' };
+}
+
+// ---------------------------------------------------------------- fork from here
+
+export type ForkDraft = { label: string; mode: 'scripted' | 'live'; change: ForkChange['kind'];
+  person: PersonId; temperament: string; values: string; hazard: HazardLevel; project: string; outcome: 'success' | 'partial' | 'failure';
+  thread: string; status: 'agreed' | 'refused' };
+export function forkDraft(label: string, mode: ForkDraft['mode'], options?: ForkOptions | null): ForkDraft {
+  const first = options?.people[0];
+  return { label, mode, change: options?.projects.length ? 'outcome' : options?.threads.length ? 'thread' : 'hazard',
+    person: first?.id ?? '', temperament: first?.temperament ?? '', values: first?.values.join('\n') ?? '',
+    hazard: options?.hazard ?? 'normal', project: options?.projects[0]?.id ?? '', outcome: 'success', thread: options?.threads[0]?.id ?? '', status: 'agreed' };
+}
+/** The POST /saves/:id/forks/settlement body. Only the fields of the chosen change are sent; unchanged traits are left out. */
+export function forkRequest(at: number, draft: ForkDraft, options?: ForkOptions | null): ForkRequest | null {
+  const base = { at, label: draft.label.trim(), mode: draft.mode };
+  if (draft.change === 'hazard') return { ...base, change: { kind: 'hazard', hazard: draft.hazard } };
+  if (draft.change === 'outcome') return draft.project ? { ...base, change: { kind: 'outcome', project: draft.project, outcome: draft.outcome } } : null;
+  if (draft.change === 'thread') return draft.thread ? { ...base, change: { kind: 'thread', thread: draft.thread, status: draft.status } } : null;
+  if (!draft.person) return null;
+  const current = options?.people.find(person => person.id === draft.person);
+  const change: Extract<ForkChange, { kind: 'founder' }> = { kind: 'founder', person: draft.person };
+  const temperament = draft.temperament.trim();
+  const values = draft.values.split('\n').map(value => value.trim()).filter(Boolean).slice(0, 4);
+  if (temperament !== (current?.temperament ?? '')) change.temperament = temperament;
+  if (values.join('\n') !== (current?.values.join('\n') ?? '')) change.values = values;
+  return change.temperament === undefined && change.values === undefined ? null : { ...base, change };
+}
+
+// ---------------------------------------------------------------- spend cap
+
+/** The new cap must be above the current one; returns microdollars or an error. */
+export function nextSpendCap(dollars: number, current?: number): { ok: true; spendCap: number } | { ok: false; error: string } {
+  const spendCap = Math.round(dollars * 1_000_000);
+  if (!Number.isFinite(spendCap) || spendCap < 10_000) return { ok: false, error: 'Enter a dollar cap of at least $0.01.' };
+  if (current !== undefined && spendCap <= current) return { ok: false, error: 'Choose a cap above the current $' + (current / 1_000_000).toFixed(2) + '.' };
+  return { ok: true, spendCap };
+}
+/** Raise the cap, then resume playback. Resume is skipped if the raise fails. */
+export async function raiseAndResume(raise: (spendCap: number) => Promise<unknown>, resume: () => Promise<unknown> | void, dollars: number, current?: number) {
+  const next = nextSpendCap(dollars, current);
+  if (!next.ok) throw new Error(next.error);
+  await raise(next.spendCap);
+  await resume();
+  return next.spendCap;
+}
