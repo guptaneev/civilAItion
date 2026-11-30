@@ -109,7 +109,9 @@ export function LiveFeed({ save, revision, watching, open }: { save: string; rev
           setSeen(feed.through);
           const fresh = [...feed.scenes.flatMap(scene => scene.markers.map(marker => ({ key: marker.id, year: marker.year, text: marker.title, record: marker.record, moment: marker.id }))),
             ...feed.beats.map(beat => ({ key: beat.id, year: beat.year, text: label(beat.kind) + ': ' + beat.summary, record: beat.id }))];
-          setItems(previous => [...fresh.reverse(), ...previous].slice(0, 30));
+          // A beat the detector re-dates as it grows (a trade network) comes back on a later page, and an overlapping poll
+          // can return a scene twice: keep each key once, newest first.
+          setItems(previous => { const keys = new Set(fresh.map(item => item.key)); return [...fresh.reverse(), ...previous.filter(item => !keys.has(item.key))].slice(0, 30); });
         }
         setError('');
         if (feed.more) void poll();

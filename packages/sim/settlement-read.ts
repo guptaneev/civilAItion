@@ -4,7 +4,7 @@ import type {
   BeatCategory, CodexRevision, EraHighlight, EraSummary, KindEntry, RenderFamily, Resource, Technique, ForkOptions, HouseholdSummary, Moment, MomentKind, MomentLine, MomentMarker, MomentPerson, MomentPlace, PersonSummary, SeatSummary, SettlementRule, ThreadMessage,
 } from '../contracts/settlement.ts';
 import { eraOf, ownersHouseholds } from './settlement.ts';
-import { isFoundingPlace, threadSignificance } from './settlement-history.ts';
+import { displayName, isFoundingPlace, neverStood, threadSignificance } from './settlement-history.ts';
 
 /** Founding seats first in their founding order, then granted seats by id. */
 const seatOrder = (a: string, b: string) => {
@@ -54,6 +54,8 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
   const items: EraHighlight[] = [];
   const counts = { built: 0, damaged: 0, abandoned: 0, rules: 0, threads: 0, births: 0, deaths: 0, successions: 0, events: 0 };
   for (const place of Object.values(world.places ?? {})) {
+    // A plan abandoned before it stood is not a place the settlement lost: it is neither counted nor told as abandoned.
+    const never = neverStood(place), name = displayName(world, place);
     for (const entry of place.history) {
       if (!inEra(entry.year, era)) continue;
       // A founding camp stood before any decision: a starting condition, never counted or told as something built.
@@ -61,14 +63,14 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
       if (entry.kind === 'built' || entry.kind === 'partial') {
         counts.built++;
         const project = place.project ? world.settlementProjects?.[place.project] : undefined;
-        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: place.name + ' built by ' + place.builders.map(id => nameOf(world, id)).join(' and '),
+        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ' built by ' + place.builders.map(id => nameOf(world, id)).join(' and '),
           significance: 5 + Math.min(4, place.capacity / 20) + new Set(place.history.flatMap(line => line.threads)).size, decided: !!project });
       } else if (entry.kind === 'damaged') {
         counts.damaged++;
-        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: place.name + ': ' + entry.text, significance: entry.event ? 3.5 : 2.5, decided: false });
-      } else if (entry.kind === 'abandoned') {
+        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ': ' + entry.text, significance: entry.event ? 3.5 : 2.5, decided: false });
+      } else if (entry.kind === 'abandoned' && !never) {
         counts.abandoned++;
-        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: place.name + ': ' + entry.text, significance: 4, decided: /decision/.test(entry.text) || entry.threads.length > 0 });
+        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ': ' + entry.text, significance: 4, decided: /decision/.test(entry.text) || entry.threads.length > 0 });
       }
     }
   }
@@ -115,20 +117,38 @@ export function erasAt(world: World): EraSummary[] {
     const from = era * eraYears, to = Math.min(from + eraYears, s.settings.years) - 1;
     const { highlights, counts } = eraHighlights(world, era);
     const top = highlights.slice(0, 5);
-    const summary = top.length ? top.map(item => item.text + ' (year ' + item.year + ', ' + item.record + ').').join(' ') : 'A quiet stretch: nothing of lasting note is recorded.';
+    // Prose for a reader: each highlight with its year; the record ids stay on the highlights, where the viewer links them.
+    const summary = top.length ? top.map(item => sentence(item.text) + ' (year ' + item.year + ').').join(' ') : 'A quiet stretch: nothing of lasting note is recorded.';
     const narration = s.narrations?.[era];
     return { era, from, to, complete: s.clock.year > to || world.minute >= world.horizon,
-      title: 'Years ' + from + ' to ' + to + (top[0] ? ': ' + top[0].text.split(':')[0].toLowerCase() : ''), summary, highlights, counts,
+      title: 'Years ' + from + ' to ' + to + (top[0] ? ': ' + sentence(top[0].text.split(':')[0]) : ''), summary, highlights, counts,
       narration: narration?.summary ? narration : null };
   });
 }
+
+/** Capitalises the first letter, keeping names as recorded (era titles used to lower-case "Ari" to "ari"). */
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // ---------------------------------------------------------------- moments
 
 const durations: Record<MomentKind, number> = { build: 6000, repair: 5000, damage: 5000, flood: 7000, abandon: 4000, gathering: 4000, dispute: 6000, succession: 6000,
   arrival: 5000, departure: 4000, birth: 3000, death: 4000, teaching: 4000 };
 const yearOf = (event: WorldEvent) => Math.floor(event.minute / 4);
-export function momentEvents(events: WorldEvent[]) { return events.filter(event => event.moment); }
+/**
+ * Journal events that carry a moment, one per marker id (record@scene). Two events in one scene can carry the same
+ * record (two stalled projects on one site abandoned together); they would play as the same moment twice and give the
+ * slider two markers with one id, so the first is kept.
+ */
+export function momentEvents(events: WorldEvent[]) {
+  const seen = new Set<string>();
+  return events.filter(event => {
+    if (!event.moment) return false;
+    const id = event.moment.record + '@' + event.scene;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
 export function markerOf(event: WorldEvent): MomentMarker {
   return { id: event.moment!.record + '@' + event.scene, kind: event.moment!.kind, record: event.moment!.record, scene: event.scene, year: yearOf(event), season: event.minute % 4, title: event.title };
 }
@@ -160,7 +180,7 @@ export function buildMoment(event: WorldEvent, events: WorldEvent[], before: Wor
   const eventRecord = record.startsWith('event:') ? after.settlementEvents?.[record] : undefined;
   const places: MomentPlace[] = [...placeIds].map(id => after.places?.[id] ?? before?.places?.[id]).filter(place => !!place).map(place => {
     const was = before?.places?.[place!.id], now = after.places?.[place!.id];
-    return { id: place!.id, name: place!.name, archetype: place!.archetype, zone: place!.zone, position: place!.position,
+    return { id: place!.id, name: displayName(after, place!), archetype: place!.archetype, zone: place!.zone, position: place!.position,
       before: was ? { status: was.status, condition: was.condition } : null, after: now ? { status: now.status, condition: now.condition } : null };
   });
   const people = new Map<string, MomentPerson['part']>();
@@ -177,14 +197,22 @@ export function buildMoment(event: WorldEvent, events: WorldEvent[], before: Wor
 
 // ---------------------------------------------------------------- fork options
 
+/** When a project began: its recorded start, else the year its thread opened. */
+const started = (world: World, project: { started: { year: number } | null; thread: string | null }) =>
+  project.started?.year ?? (project.thread ? world.threads?.[project.thread]?.opened.year ?? null : null);
+
 export function forkOptions(world: World): Omit<ForkOptions, 'revision'> {
   const s = world.settlement!;
   return {
     year: s.clock.year, season: s.clock.season, hazard: s.settings.hazard,
     people: Object.values(world.people ?? {}).filter(person => person.alive).map(person => ({ id: person.id, name: person.name, seat: person.seat, values: person.values, temperament: person.temperament,
       skills: Object.entries(person.skills).map(([name, skill]) => ({ name, level: skill.level })) })),
-    projects: Object.values(world.settlementProjects ?? {}).filter(project => ['awaiting_ruling', 'building', 'stalled'].includes(project.status))
-      .map(project => ({ id: project.id, object: project.object, status: project.status, odds: project.ruling?.adjusted ?? null })),
+    // A project whose site was abandoned has nothing left to decide; the rest are told apart by sponsor and start year,
+    // since residents often retry the same build under the same name.
+    projects: Object.values(world.settlementProjects ?? {}).filter(project => ['awaiting_ruling', 'building', 'stalled'].includes(project.status)
+      && !(project.place && world.places?.[project.place]?.status === 'abandoned'))
+      .map(project => ({ id: project.id, object: project.object + ' (' + (nameOf(world, project.sponsor) ?? project.sponsor) + (started(world, project) !== null ? ', year ' + started(world, project) : '') + ')',
+        status: project.status, odds: project.ruling?.adjusted ?? null })),
     threads: Object.values(world.threads ?? {}).filter(thread => ['open', 'parked'].includes(thread.status)).map(thread => ({ id: thread.id, topic: thread.topic, status: thread.status, tier: thread.tier })),
   };
 }
@@ -219,7 +247,8 @@ export function codexAt(world: World): CodexView {
   const by = (id: string) => { const action = actionText(world, id); return { createdByText: action.text, createdByRecord: action.record }; };
   const places = Object.values(world.places ?? {});
   const kinds = Object.values(world.codexKinds ?? {}).map(kind => {
-    const mine = places.filter(place => placeKind(world, place.id) === kind.id);
+    // Plans abandoned before they stood are not places of this kind; counting them made "5 standing of 44".
+    const mine = places.filter(place => placeKind(world, place.id) === kind.id && !neverStood(place));
     return { ...kind, ...by(kind.createdBy), places: mine.length, standing: mine.filter(place => place.status === 'in_use' || place.status === 'damaged').length };
   });
   const names: Record<string, string> = {};
@@ -249,7 +278,7 @@ export type MomentSource = 'journal' | 'codex' | 'beat' | 'rule' | 'event';
 export type MomentView = Moment & { source?: MomentSource; family?: RenderFamily | null; codexKind?: string | null; beatKind?: string | null; beatCategory?: BeatCategory | null; eventKind?: string | null };
 export const placeMoment = (world: World, id: string): MomentPlace | null => {
   const place = world.places?.[id];
-  return place ? { id, name: place.name, archetype: place.archetype, zone: place.zone, position: place.position, before: null, after: { status: place.status, condition: place.condition } } : null;
+  return place ? { id, name: displayName(world, place), archetype: place.archetype, zone: place.zone, position: place.position, before: null, after: { status: place.status, condition: place.condition } } : null;
 };
 export const momentPerson = (world: World, id: string, part: MomentPerson['part']): MomentPerson => ({ id, name: nameOf(world, id) ?? id, household: world.people?.[id]?.household ?? '', part });
 export const beatKinds: Record<BeatCategory, MomentKind> = { politics: 'dispute', economy: 'build', culture: 'gathering', memory: 'gathering', survival: 'damage', unusual: 'gathering' };

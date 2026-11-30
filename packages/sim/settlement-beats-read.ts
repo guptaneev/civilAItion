@@ -21,10 +21,37 @@ export function beatsAt(world: World, events?: WorldEvent[]): BeatView[] {
   let beats: Beat[];
   try { beats = detectBeats(world, events); } catch { return []; }
   if (!Array.isArray(beats)) return [];
-  return beats.filter(beat => beat && typeof beat.id === 'string' && typeof beat.year === 'number')
+  const shown = beats.filter(beat => beat && typeof beat.id === 'string' && typeof beat.year === 'number')
     .map(beat => ({ ...beat, season: beat.season ?? 0, records: beat.records ?? [], people: beat.people ?? [], summary: beat.summary ?? beat.kind,
       category: isCategory(beat.category) ? beat.category : 'unusual' as BeatCategory }))
     .sort((a, b) => a.year - b.year || a.season - b.season || a.id.localeCompare(b.id));
+  return mergeRepeats(shown).map(beat => named(world, beat));
+}
+/**
+ * One beat per story: beats of the same kind with the same summary in the same year are one event told several times
+ * (four customs founded around one death read as "A custom was founded as Lio died." four times on the timeline). They
+ * merge into the earliest, keeping its id and joining records and people.
+ */
+export function mergeRepeats(beats: BeatView[]): BeatView[] {
+  const kept = new Map<string, BeatView>();
+  const out: BeatView[] = [];
+  for (const beat of beats) {
+    const key = beat.kind + '|' + beat.year + '|' + beat.summary;
+    const first = kept.get(key);
+    if (!first) { const copy = { ...beat, records: [...beat.records], people: [...beat.people] }; kept.set(key, copy); out.push(copy); continue; }
+    for (const record of beat.records) if (!first.records.includes(record)) first.records.push(record);
+    for (const person of beat.people) if (!first.people.includes(person)) first.people.push(person);
+  }
+  return out;
+}
+/** Beat kinds whose summary names no subject; the topics of the threads behind them say what happened. */
+const needsTopic = new Set(['rare_verb', 'ritual_death']);
+function named(world: World, beat: BeatView): BeatView {
+  if (!needsTopic.has(beat.kind)) return beat;
+  const topics = [...new Set(beat.records.map(id => world.threads?.[id]?.topic).filter((topic): topic is string => !!topic))];
+  if (!topics.length) return beat;
+  const shown = topics.slice(0, 2).join('; ') + (topics.length > 2 ? '; and ' + (topics.length - 2) + ' more' : '');
+  return { ...beat, summary: beat.summary.replace(/\.$/, '') + ': ' + shown + '.' };
 }
 
 export function beatMoment(world: World, beat: BeatView, scene: number): MomentView {

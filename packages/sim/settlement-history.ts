@@ -19,20 +19,51 @@ export function threadRole(world: World, thread: Thread, place: Place): 'built' 
   if (thread.kind === 'claim') return 'claim';
   return 'other';
 }
+/**
+ * A plan that never stood: abandoned before it was ever built (a failed or forgotten project, not a ruin). Wave 4 saves
+ * record it on the place (`neverStood`); older saves are read from the place itself: abandoned, with no build year and
+ * no built or partial line in its history.
+ */
+export const neverStood = (place: Pick<Place, 'built' | 'status' | 'history'> & { neverStood?: boolean }) =>
+  place.neverStood === true || (place.built === null && place.status === 'abandoned' && !place.history.some(line => line.kind === 'built' || line.kind === 'partial'));
+const possessive = (name: string) => name + (/s$/i.test(name) ? "'" : "'s");
+/**
+ * A place's name as a reader sees it. Residents name what they build in their own voice ("More shelter for our household"),
+ * which reads as nonsense on a shared map and makes every household's attempt look the same. When one household owns the
+ * place, "my/our household" becomes that household's name and any other "my/our" its possessive. Deterministic; the
+ * recorded name is kept on the place itself.
+ */
+export function displayName(world: World, place: Pick<Place, 'name' | 'owners'>) {
+  const houses = [...new Set(place.owners.filter(owner => owner.kind === 'household').map(owner => owner.id))];
+  if (houses.length !== 1 || !/\b(my|our)\b/i.test(place.name)) return place.name;
+  const house = world.households?.[houses[0]]?.name;
+  if (!house) return place.name;
+  return place.name.replace(/\b(my|our) households?\b/gi, house).replace(/\b(my|our)\b/gi, possessive(house));
+}
+/** Owner ids as names (households and people), for a place's owner line. */
+export const ownerNames = (world: World, place: Pick<Place, 'owners'>) =>
+  place.owners.map(owner => owner.kind === 'household' ? world.households?.[owner.id]?.name ?? owner.id : world.people?.[owner.id]?.name ?? owner.id);
+/** The place detail route's payload beyond PlaceDetail: the reader's name for the place, owner names and whether it ever stood. */
+export type PlaceHistoryExtra = { ownerNames: string[]; neverStood: boolean };
 export function placeHistory(world: World, id: string) {
-  const place = world.places?.[id];
-  if (!place) return null;
+  const stored = world.places?.[id];
+  if (!stored) return null;
+  const place = { ...stored, name: displayName(world, stored) };
   const linked = new Set(place.history.flatMap(line => line.threads));
   for (const thread of Object.values(world.threads ?? {})) if (thread.places.includes(id) || thread.produced.place === id) linked.add(thread.id);
   const threads = [...linked].map(threadId => world.threads?.[threadId]).filter((thread): thread is Thread => !!thread).map(thread => ({
-    id: thread.id, topic: thread.topic, status: thread.status, tier: thread.tier, rounds: thread.rounds, parties: thread.parties,
+    id: thread.id, topic: thread.topic, status: thread.status, tier: thread.tier, rounds: thread.rounds, parties: thread.parties, opened: thread.opened,
     significance: threadSignificance(world, thread, place), role: threadRole(world, thread, place),
   })).sort((a, b) => b.significance - a.significance || a.id.localeCompare(b.id));
   const year = world.settlement!.clock.year;
+  // Upkeep of a place that has since been abandoned ended with it, even when no one recorded handing it back.
+  const fell = place.status === 'abandoned' ? [...place.history].reverse().find(line => line.kind === 'abandoned')?.year ?? null : null;
   const maintenance = place.maintainers.map(item => ({ ...item,
-    text: 'Maintained years ' + item.from + ' to ' + (item.to ?? 'present (year ' + year + ')') + ' by ' + (world.households?.[item.by.id]?.name ?? world.people?.[item.by.id]?.name ?? item.by.id) +
-      (item.agreement && world.threads?.[item.agreement] ? ' under the agreement in "' + world.threads[item.agreement].topic + '"' : '') }));
-  return { place, history: place.history, maintenance, threads, rule: place.access ? world.settlementRules?.[place.access] ?? null : null };
+    text: 'Maintained years ' + item.from + ' to ' + (item.to ?? (fell !== null ? fell : 'present (year ' + year + ')')) + ' by ' + (world.households?.[item.by.id]?.name ?? world.people?.[item.by.id]?.name ?? item.by.id) +
+      (item.agreement && world.threads?.[item.agreement] ? ' under the agreement in "' + world.threads[item.agreement].topic + '"' : '') +
+      (item.to === null && fell !== null ? ' (abandoned in year ' + fell + ')' : '') }));
+  return { place, history: place.history, maintenance, threads, rule: place.access ? world.settlementRules?.[place.access] ?? null : null,
+    ownerNames: ownerNames(world, place), neverStood: neverStood(place) };
 }
 /** The codex kind a place is drawn from, as the viewer needs it (name and description drive deterministic variation). */
 export type KindRef = { id: string; name: string; description: string; family: RenderFamily };
@@ -40,7 +71,9 @@ export type KindRef = { id: string; name: string; description: string; family: R
 export type StallRef = { project: string; reason: string; since: number };
 export type PlaceView = PlaceSummary & { kind: KindRef | null; stalled: StallRef | null; purpose: string;
   /** A founding condition (a household's founding camp): standing at the start, built by no resident decision. */
-  founding: boolean };
+  founding: boolean;
+  /** A plan abandoned before it ever stood: listed for its history, never drawn on the map as a building. */
+  neverStood: boolean };
 /** A place no resident decided on: it stood at the founding (no project, no builders). The viewer and history label it a founding condition. */
 export const isFoundingPlace = (place: Place) => !place.project && !place.builders.length;
 
@@ -65,9 +98,9 @@ export function stallOf(world: World, place: Place): StallRef | null {
   return { project: project.id, reason: line?.text ?? project.status, since: line?.year ?? project.started?.year ?? 0 };
 }
 export function placesAt(world: World): PlaceView[] {
-  return Object.values(world.places ?? {}).map(place => ({ id: place.id, name: place.name, archetype: place.archetype, zone: place.zone, position: place.position,
+  return Object.values(world.places ?? {}).map(place => ({ id: place.id, name: displayName(world, place), archetype: place.archetype, zone: place.zone, position: place.position,
     status: place.status, condition: place.condition, capacity: place.capacity, owners: place.owners, access: place.access, built: place.built, purpose: place.purpose,
-    kind: kindOf(world, place), stalled: stallOf(world, place), founding: isFoundingPlace(place),
+    kind: kindOf(world, place), stalled: stallOf(world, place), founding: isFoundingPlace(place), neverStood: neverStood(place),
     threads: new Set([...place.history.flatMap(line => line.threads), ...Object.values(world.threads ?? {}).filter(thread => thread.places.includes(place.id)).map(thread => thread.id)]).size }));
 }
 /** A transcript line: the recorded message, the scene it was recorded in, and how many times its speaker restated it word for word. */

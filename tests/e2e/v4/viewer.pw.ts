@@ -12,6 +12,12 @@ test('the year snapshot draws codex kinds across render families with people, pl
   await expect(map.locator('.map-label[data-stalled="true"]')).toHaveCount(1);
   await expect(map.locator('.map-label[data-kind="smokehouse"]')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Story beats' })).toBeVisible();
+  // Visible map labels never overlap (a live run once drew a pile of 70 labels on one terrace).
+  const boxes = await map.locator('.map-label').evaluateAll(labels => labels.filter(label => (label as HTMLElement).style.visibility === 'visible')
+    .map(label => { const box = label.getBoundingClientRect(); return { x: box.x, y: box.y, w: box.width, h: box.height }; }));
+  expect(boxes.length).toBeGreaterThan(0);
+  const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1).filter(b => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+  expect(overlaps).toEqual([]);
   await page.screenshot({ path: shots + 'year-snapshot.png', fullPage: true });
 
   // Generation diff: places and people since the last era boundary.

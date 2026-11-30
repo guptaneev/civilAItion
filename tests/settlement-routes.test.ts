@@ -50,7 +50,9 @@ test('people, eras, moments and the moment index read a finished scripted run', 
     assert.equal(era.complete, true);
     assert.ok(era.highlights.length >= 3 && era.highlights.every(item => item.record));
     assert.ok(era.highlights.some(item => item.kind === 'place' && item.decided), 'a resident decision is among the highlights');
-    assert.match(era.summary, /place:|thread:/);
+    // The prose dates each highlight; the record ids live on the highlights (the viewer links them), not in the text.
+    assert.match(era.summary, /\(year \d+\)\./);
+    assert.doesNotMatch(era.summary, /place:|thread:/);
     assert.ok(era.narration, 'the optional narrator text is recorded at the horizon');
     assert.ok(era.narration!.cites.length > 0);
     const places = await get<PlacesResponse>('/saves/' + run.id + '/places');

@@ -53,6 +53,13 @@ const standing = (place: PlaceSummary) => place.status === 'in_use' || place.sta
 /** A drop in condition this large counts as damage even without a status change. */
 export const damageDrop = .25;
 
+/** A plan abandoned before it was ever built, as the places route marks it (`PlaceView.neverStood`). */
+export const neverStood = (place: object & { neverStood?: boolean }) => place.neverStood === true;
+/** Plans given up before they stood, between two snapshots (shown as one count in the diff, not one row each). */
+export const unbuiltSince = (previous: PlaceSummary[], current: PlaceSummary[]) => {
+  const before = new Map(previous.map(place => [place.id, place]));
+  return current.filter(place => neverStood(place) && before.get(place.id)?.status !== 'abandoned').length;
+};
 /** What is new, damaged or abandoned in `current` compared with `previous` (two places lists). */
 export function generationDiff(previous: PlaceSummary[], current: PlaceSummary[]): DiffEntry[] {
   const before = new Map(previous.map(place => [place.id, place]));
@@ -60,6 +67,8 @@ export function generationDiff(previous: PlaceSummary[], current: PlaceSummary[]
   const entries: DiffEntry[] = [];
   for (const place of current) {
     const old = before.get(place.id);
+    // A plan abandoned before it ever stood was never part of the settlement: counted by `unbuiltSince`, not listed.
+    if (neverStood(place)) continue;
     if (place.status === 'abandoned') {
       if (old?.status !== 'abandoned') entries.push({ id: place.id, name: place.name, kind: 'abandoned', detail: old ? 'was ' + old.status.replace('_', ' ') : 'abandoned before it stood' });
       continue;
@@ -72,6 +81,27 @@ export function generationDiff(previous: PlaceSummary[], current: PlaceSummary[]
   for (const old of previous) if (!now.has(old.id) && old.status !== 'abandoned') entries.push({ id: old.id, name: old.name, kind: 'abandoned', detail: 'no longer recorded' });
   const order: DiffKind[] = ['new', 'damaged', 'abandoned'];
   return entries.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------- map: labels
+
+type LabelPlace = Pick<PlaceSummary, 'id' | 'status' | 'capacity'> & { founding?: boolean };
+const labelRank = (place: LabelPlace) => place.status === 'in_use' || place.status === 'damaged' || place.status === 'repurposed' ? (place.founding ? 1 : 0)
+  : place.status === 'building' || place.status === 'planned' ? 2 : 3;
+/** Places in the order their map labels claim space: the selected place, standing built places, founding camps, sites in progress, ruins. */
+export function labelOrder<T extends LabelPlace>(places: T[], selected?: string | null): T[] {
+  return [...places].sort((a, b) => Number(b.id === selected) - Number(a.id === selected) || labelRank(a) - labelRank(b) || b.capacity - a.capacity || a.id.localeCompare(b.id));
+}
+export type LabelBox = { id: string; inView: boolean; x: number; y: number; w: number; h: number };
+/** Greedy de-overlap: in the given order, a label is shown when it is in view and does not overlap a label already shown. */
+export function visibleLabels(boxes: LabelBox[], gap = 2): Set<string> {
+  const placed: LabelBox[] = [];
+  for (const box of boxes) {
+    if (!box.inView) continue;
+    if (placed.some(other => box.x < other.x + other.w + gap && other.x < box.x + box.w + gap && box.y < other.y + other.h + gap && other.y < box.y + box.h + gap)) continue;
+    placed.push(box);
+  }
+  return new Set(placed.map(box => box.id));
 }
 
 // ---------------------------------------------------------------- map: wear, villagers, rule markers

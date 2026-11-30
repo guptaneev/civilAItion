@@ -321,7 +321,7 @@ function App() {
         </div>}
         {settled !== undefined ? <SettlementView key={active} save={active} revision={projection.revision} world={projection.world} run={run} usage={usage}
           pause={atHead ? projection.frontier?.pause : undefined} pauseText={projection.frontier?.deferred}
-          watching={!!head?.playing && atHead} capOpen={capOpen} closeCap={() => setCapOpen(false)}
+          watching={!!head?.playing && atHead} fixtures={fixtures} capOpen={capOpen} closeCap={() => setCapOpen(false)}
           resume={async () => { await refreshUsage(); await playback(); }}
           forked={async branch => { await refreshSaves(); await openSave(branch.id); setNotice(branch.label + ' is ready and paused.'); }}/> : chronicle ? <div className="chronicle-grid">
           <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement snapshot</span></div>}>

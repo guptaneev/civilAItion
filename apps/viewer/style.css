@@ -552,3 +552,8 @@ li[data-alive="false"] > .tree-person { color: var(--dim); }
 .custom-scenario .text-button { margin-bottom: 6px; }
 @media (max-width: 600px) { .codex-facts { grid-template-columns: 1fr; } }
 
+.unbuilt-plans { margin-top: 10px; }
+.unbuilt-plans summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 0; }
+.unbuilt-plans .place-list { margin-top: 6px; opacity: .8; }
+/* Lists in the side panels start at the panel edge (the browser's default 40px list indent wasted a fifth of the panel). */
+.place-list, .history-lines, .codex-list, .era-list, .household-list { padding-left: 0; margin-top: 0; margin-bottom: 0; }

@@ -1,6 +1,8 @@
 import { BookOpen, Feather, UserCheck } from 'lucide-react';
 import type { EraSummary } from '../../packages/contracts/settlement.ts';
 
+/** Link text a reader understands instead of the raw record id (the id stays on data-record). */
+export const recordAction = (id: string) => id.startsWith('place:') ? 'Place history' : id.startsWith('thread:') ? 'Read the thread' : 'Play the moment';
 /** A record link: places and threads open in the side panel; other records open their moments. */
 export function RecordLink({ id, open, children }: { id: string; open: (id: string) => void; children?: React.ReactNode }) {
   return <button type="button" className="text-button record-link" data-record={id} onClick={() => open(id)}>{children ?? id}</button>;
@@ -18,10 +20,10 @@ export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]
     {era.narration && <div className="era-narration" data-narrated="true"><p><Feather size={12}/> <strong>{era.narration.title}</strong></p><p>{era.narration.summary}</p>
       {era.narration.cites.length > 0 && <p className="history-threads">Cites {era.narration.cites.map(id => <RecordLink key={id} id={id} open={open}/>)}</p>}</div>}
     <p className="era-local">{era.summary}</p>
-    <ul className="history-lines">{era.highlights.map(item => <li key={item.record + item.year} className={'history-line kind-' + item.kind}>
+    <ul className="history-lines">{era.highlights.map((item, index) => <li key={item.record + '@' + item.year + '#' + index} className={'history-line kind-' + item.kind}>
       <time>Year {item.year} · significance {item.significance.toFixed(1)}</time>
       <p>{item.decided && <UserCheck size={12} aria-label="resident decision"/>} {item.text}</p>
-      <p className="history-threads"><RecordLink id={item.record} open={open}/></p>
+      <p className="history-threads"><RecordLink id={item.record} open={open}>{recordAction(item.record)}</RecordLink></p>
     </li>)}</ul>
   </li>)}</ol>;
 }

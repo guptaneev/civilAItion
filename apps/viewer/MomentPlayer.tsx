@@ -103,7 +103,7 @@ export function MomentView({ moment, reducedMotion }: { moment: Moment; reducedM
   const frames = momentFrames(moment);
   const duration = momentDuration(template, moment.lines.length, moment.durationMs);
   return <div className="moment-view" data-moment={moment.id} data-template={template ?? 'other'} data-duration={duration} data-source={(moment as MomentRecord).source ?? 'journal'}>
-    <p className="place-summary">{label(template ?? moment.kind)} · year {moment.year} · {moment.record}</p>
+    <p className="place-summary">{label(template ?? moment.kind)} · year {moment.year} · season {moment.season + 1}</p>
     {reducedMotion ? <MomentStoryboard moment={moment}/> : <>
       <div className="moment-stage" key={take} style={{ '--moment-duration': duration + 's' } as React.CSSProperties}>
         <Stage template={template} kind={(moment as MomentRecord).eventKind ?? moment.kind} people={moment.people.length} phase={1} animated {...look(moment)}/>

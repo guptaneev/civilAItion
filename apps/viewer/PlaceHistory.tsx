@@ -5,15 +5,31 @@ import { settlementPlace, settlementThread } from './api.ts';
 import type { PlaceDetail, PlaceSummary, ThreadDetail } from './api.ts';
 import { label } from './display.ts';
 import { conditionLabel, oddsLabel, ownerLabel, whenLabel } from './settlement.ts';
+import { neverStood } from './play.ts';
+import type { PlaceHistoryExtra } from '../../packages/sim/settlement-history.ts';
 
+const placeButton = (place: PlaceSummary, select: (id: string) => void, never = false) => <li key={place.id}>
+  <button type="button" onClick={() => select(place.id)} data-place={place.id}><strong>{place.name}</strong>
+    <span>{never ? 'Never built · given up' : label(place.archetype) + ' · ' + label(place.status) + ' · ' + conditionLabel(place.condition)}{place.threads ? ' · ' + place.threads + (place.threads === 1 ? ' thread' : ' threads') : ''}</span></button>
+</li>;
+/**
+ * Places that stood (or are being built), then the plans given up before they stood folded under one disclosure: a live
+ * run can leave dozens of abandoned attempts, and listing each as "Abandoned · 0% condition" buried what was built.
+ */
 export function PlaceList({ places, select }: { places: PlaceSummary[]; select: (id: string) => void }) {
   if (!places.length) return <div className="empty"><Landmark size={21}/><p>No places stand yet.</p><small>Step the run to see what the founders build.</small></div>;
-  return <ul className="place-list">{places.map(place => <li key={place.id}>
-    <button type="button" onClick={() => select(place.id)}><strong>{place.name}</strong>
-      <span>{label(place.archetype)} · {label(place.status)} · {conditionLabel(place.condition)}{place.threads ? ' · ' + place.threads + ' threads' : ''}</span></button>
-  </li>)}</ul>;
+  const built = places.filter(place => !neverStood(place)), unbuilt = places.filter(neverStood);
+  return <>
+    {built.length ? <ul className="place-list">{built.map(place => placeButton(place, select))}</ul> : <p className="place-summary">Nothing has been built yet.</p>}
+    {unbuilt.length > 0 && <details className="unbuilt-plans" data-count={unbuilt.length}>
+      <summary>{unbuilt.length} {unbuilt.length === 1 ? 'plan' : 'plans'} given up before {unbuilt.length === 1 ? 'it' : 'they'} stood</summary>
+      <ul className="place-list">{unbuilt.map(place => placeButton(place, select, true))}</ul>
+    </details>}
+  </>;
 }
 
+/** When a linked thread opened (the place route adds `opened`), so retries of one topic can be told apart. */
+const openedLabel = (thread: PlaceDetail['threads'][number] & { opened?: { year: number; season: number } }) => thread.opened ? whenLabel(thread.opened.year, thread.opened.season) + ' · ' : '';
 /** Linked threads, highest locally computed significance first (the route already ranks them; this keeps the order stable). */
 export const rankThreads = (threads: PlaceDetail['threads']) => [...threads].sort((a, b) => b.significance - a.significance || a.id.localeCompare(b.id));
 
@@ -25,7 +41,7 @@ export function PlaceHistoryView({ detail, openThread, momentFor, playMoment }: 
   const topics = new Map(detail.threads.map(thread => [thread.id, thread.topic]));
   const byRank = (ids: string[]) => [...ids].sort((a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99));
   return <div className="place-history" data-place={place.id}>
-    <p className="place-summary">{label(place.archetype)} · {label(place.status)} · {conditionLabel(place.condition)} · capacity {place.capacity}
+    <p className="place-summary">{neverStood(place) ? 'A plan given up before it was built' : label(place.archetype) + ' · ' + label(place.status) + ' · ' + conditionLabel(place.condition) + ' · capacity ' + place.capacity}
       {place.purpose && <><br/><span>{place.purpose}</span></>}</p>
     <section className="inspect-section"><h3>History</h3>
       <ol className="history-lines">{detail.history.map((line, index) => {
@@ -53,10 +69,10 @@ export function PlaceHistoryView({ detail, openThread, momentFor, playMoment }: 
       <ol className="history-lines ranked-threads">{ranked.map((thread, index) => <li key={thread.id} className={'history-line' + (index < 3 ? ' top-thread' : '')} data-rank={index + 1}>
         <span className="thread-rank">{index + 1}</span>
         <button type="button" className="text-button" data-thread={thread.id} onClick={() => openThread(thread.id)}><MessageSquare size={12}/> {thread.topic}</button>
-        <small> {label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} rounds · significance {thread.significance.toFixed(1)}</small>
+        <small> {openedLabel(thread)}{label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} rounds · significance {thread.significance.toFixed(1)}</small>
       </li>)}</ol>
     </section>}
-    {place.owners.length > 0 && <p className="place-summary">Owners: {place.owners.map(ownerLabel).join(', ')}</p>}
+    {place.owners.length > 0 && <p className="place-summary">Owners: {((detail as PlaceDetail & Partial<PlaceHistoryExtra>).ownerNames ?? place.owners.map(ownerLabel)).join(', ')}</p>}
   </div>;
 }
 

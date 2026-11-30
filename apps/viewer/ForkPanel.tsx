@@ -60,9 +60,13 @@ export function ForkForm({ draft, change, options, live, busy, submit }: {
 }
 
 /** Loads the fork options at the scene, then shows the form. */
-export function ForkPanel({ load, at, year, defaultLabel, mode, live, busy, error, submit, close }: {
-  load: (at: number) => Promise<ForkOptions>; at: number; year: number; defaultLabel: string; mode: ForkDraft['mode']; live: boolean;
+export function ForkPanel({ load, at, year, defaultLabel, mode, live, busy, error, submit, close, ended = false }: {
+  load: (at: number) => Promise<ForkOptions>; at: number; year: number; defaultLabel: string; mode: ForkDraft['mode'];
+  /** Offer the live/scripted choice (a live run on a server that accepts scripted forks, i.e. fixtures). */
+  live: boolean;
   busy?: boolean; error?: string; submit: (request: ForkRequest) => void; close: () => void;
+  /** The scene is the run's last (its observation window ended): the server refuses a fork from it. */
+  ended?: boolean;
 }) {
   const [options, setOptions] = useState<ForkOptions | null>(null);
   const [draft, setDraft] = useState<ForkDraft | null>(null);
@@ -78,6 +82,7 @@ export function ForkPanel({ load, at, year, defaultLabel, mode, live, busy, erro
     <div className="panel-heading"><div className="panel-title"><GitFork size={17}/><div><h2>Fork from here</h2><p>Year {year} · scene {at}</p></div></div>
       <button type="button" className="icon-button ghost" aria-label="Close fork" onClick={close}><X size={16}/></button></div>
     <div className="place-body">{(error || failure) && <div className="notice danger" role="alert">{error || failure}</div>}
-      {options && draft ? <ForkForm options={options} draft={draft} change={setDraft} live={live} busy={busy} submit={submit}/> : !failure && <p className="place-summary">Loading fork options…</p>}</div>
+      {ended ? <p className="place-summary" data-ended="true">This is the last scene of the run, so nothing can follow it here. Move the year slider back to fork from an earlier moment.</p>
+        : options && draft ? <ForkForm options={options} draft={draft} change={setDraft} live={live} busy={busy} submit={submit}/> : !failure && <p className="place-summary">Loading fork options…</p>}</div>
   </section>;
 }

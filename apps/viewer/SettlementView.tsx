@@ -11,7 +11,7 @@ import { ForkPanel } from './ForkPanel.tsx';
 import { MomentPanel } from './MomentPlayer.tsx';
 import { PeoplePanel } from './PeoplePanel.tsx';
 import { PlaceHistoryPanel, PlaceList } from './PlaceHistory.tsx';
-import { baselineYear, eraOf, generationDiff, peopleDiff, pinYear, raiseAndResume, sliderMarkers, sliderTicks, villagerLayout, yearView } from './play.ts';
+import { baselineYear, eraOf, generationDiff, peopleDiff, pinYear, raiseAndResume, sliderMarkers, sliderTicks, unbuiltSince, villagerLayout, yearView } from './play.ts';
 import type { DiffEntry, PeopleDiff } from './play.ts';
 import { whenLabel } from './settlement.ts';
 import { SpendCapControl } from './SpendCap.tsx';
@@ -36,10 +36,13 @@ function useLoad<T>(key: string | null, load: () => Promise<T>) {
   return state;
 }
 
-export function DiffList({ entries, baseline, open, people, openPerson }: { entries: DiffEntry[]; baseline: number; open: (id: string) => void; people?: PeopleDiff; openPerson?: (id: string) => void }) {
+export function DiffList({ entries, baseline, open, people, openPerson, unbuilt = 0 }: { entries: DiffEntry[]; baseline: number; open: (id: string) => void; people?: PeopleDiff; openPerson?: (id: string) => void;
+  /** Plans given up before they stood since the baseline: one count, not a row each. */
+  unbuilt?: number }) {
   return <div className="diff-list" data-baseline={baseline}>
     <p className="place-summary">Since year {baseline}: {(['new', 'damaged', 'abandoned'] as const).map(kind => entries.filter(entry => entry.kind === kind).length + ' ' + kind).join(' · ')}
-      {people && ' · ' + people.born.length + ' born · ' + people.died.length + ' died'}</p>
+      {people && ' · ' + people.born.length + ' born · ' + people.died.length + ' died'}
+      {unbuilt > 0 && <span data-unbuilt={unbuilt}> · {unbuilt} {unbuilt === 1 ? 'plan' : 'plans'} given up before {unbuilt === 1 ? 'it' : 'they'} stood</span>}</p>
     {people && (people.born.length > 0 || people.died.length > 0) && <ul className="place-list people-diff">
       {people.born.map(person => <li key={'b' + person.id} data-diff="born"><button type="button" onClick={() => openPerson?.(person.id)}><strong>{person.name}</strong><span>born year {person.born} · {person.householdName}</span></button></li>)}
       {people.died.map(person => <li key={'d' + person.id} data-diff="died"><button type="button" onClick={() => openPerson?.(person.id)}><strong>{person.name}</strong><span>died year {person.died} · {person.householdName}</span></button></li>)}
@@ -52,13 +55,15 @@ export function DiffList({ entries, baseline, open, people, openPerson }: { entr
 /** The settlement-v1 play surface: year slider, map, places, people, eras, moments, generation diff and fork from here. */
 /** Pauses that raising the run's dollar cap clears. */
 export const capPauses: PauseReason[] = ['spend_cap', 'envelope'];
-export function SettlementView({ save, revision, world, run, usage, pause, pauseText, resume, forked, watching = false, capOpen = false, closeCap }: {
+export function SettlementView({ save, revision, world, run, usage, pause, pauseText, resume, forked, watching = false, capOpen = false, closeCap, fixtures = false }: {
   save: string; revision: number; world: World; run?: Run; usage?: Usage | null; pause?: PauseReason | null; pauseText?: string;
   resume?: () => Promise<void> | void; forked?: (run: Run) => Promise<void> | void;
   /** The run is generating (playing): the live feed polls for new scenes. */
   watching?: boolean;
   /** The player asked to raise the spending cap from the toolbar, whether or not the run is paused at it. */
   capOpen?: boolean; closeCap?: () => void;
+  /** The server runs on fixtures: only then does it accept scripted forks of a live run (a real server refuses them). */
+  fixtures?: boolean;
 }) {
   const settlement = world.settlement;
   const headYear = settlement?.clock.year ?? 0;
@@ -86,6 +91,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
 
   const shown = places.value;
   const diff = useMemo(() => diffOn && previous.value && shown ? generationDiff(previous.value.places, shown.places) : null, [diffOn, previous.value, shown]);
+  const unbuilt = useMemo(() => diffOn && previous.value && shown ? unbuiltSince(previous.value.places, shown.places) : 0, [diffOn, previous.value, shown]);
   const bornDied = useMemo(() => diffOn && people.value && baseline < year ? peopleDiff(people.value.people, baseline, year) : undefined, [diffOn, people.value, baseline, year]);
   const diffMap = useMemo(() => diff ? new Map(diff.map(entry => [entry.id, entry.kind])) : undefined, [diff]);
   const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, settlement?.zones ?? {}) : [],
@@ -151,7 +157,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
           : side.kind === 'laws' ? <LawsPanel laws={laws.value} error={laws.error}/>
           : side.kind === 'moment' ? <MomentPanel moment={side.moment} close={() => setSide({ kind: 'moments' })}/>
           : side.kind === 'fork' ? <ForkPanel key={forkAt} load={settlementForkOptions.bind(null, save)} at={forkAt} year={year} defaultLabel={(run?.label ?? 'Settlement').slice(0, 60) + ' · year ' + year}
-            mode={live ? 'live' : 'scripted'} live={live} busy={busy} submit={request => void fork(request)} close={() => setSide({ kind: 'places' })}/>
+            mode={live ? 'live' : 'scripted'} live={live && fixtures} ended={following && world.minute >= world.horizon} busy={busy} submit={request => void fork(request)} close={() => setSide({ kind: 'places' })}/>
           : side.kind === 'moments' ? <section className="panel place-panel" aria-label="Moments">
             <div className="panel-heading"><div className="panel-title"><Clapperboard size={17}/><div><h2>Moments</h2><p>Year {year}</p></div></div></div>
             <div className="place-body">{yearMoments.error && <p className="place-summary">{yearMoments.error}</p>}
@@ -164,7 +170,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
             <div className="place-body">
               {places.error && <div className="notice danger" role="alert">{places.error}</div>}
               {diffOn && baseline >= year && <p className="place-summary">No earlier era to compare with yet.</p>}
-              {diff && <DiffList entries={diff} baseline={baseline} open={id => setSide({ kind: 'place', id })} people={bornDied} openPerson={id => void openRecord(id)}/>}
+              {diff && <DiffList entries={diff} baseline={baseline} open={id => setSide({ kind: 'place', id })} people={bornDied} openPerson={id => void openRecord(id)} unbuilt={unbuilt}/>}
               {shown ? <PlaceList places={shown.places} select={id => setSide({ kind: 'place', id })}/> : !places.error && <p className="place-summary"><LoaderCircle className="spin" size={15}/> Loading places…</p>}
             </div>
           </section>}

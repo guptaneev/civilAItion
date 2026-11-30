@@ -1,11 +1,11 @@
 import { Crosshair, Map as MapIcon, Minus, Plus } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { World } from '../../packages/contracts/index.ts';
 import type { PlaceView } from './api.ts';
 import type { DiffKind, Villager } from './play.ts';
-import { placeVariation, weathering } from './play.ts';
+import { labelOrder, placeVariation, visibleLabels, weathering } from './play.ts';
 import { CanvasTerrain } from './CanvasTerrain.ts';
 import { label } from './display.ts';
 import { clearGroup, ground, placeObjects, terrain, villagerObjects } from './terrain.ts';
@@ -15,14 +15,17 @@ export type MapPlace = PlaceView;
  * The settlement-v1 map: the legacy terrain with one low-poly mesh per Place by archetype, scaled by capacity and weathered
  * by condition and age; villagers by household; a flag on rule-governed places; and rings for the generation diff.
  */
-export default function SettlementMap({ world, places, villagers = [], diff, year, subtitle, selected, select }: {
+export default function SettlementMap({ world, places: recorded, villagers = [], diff, year, subtitle, selected, select }: {
   world: World; places: MapPlace[]; villagers?: Villager[]; diff?: Map<string, DiffKind>; year?: number;
   subtitle: string; selected: string | null; select: (id: string) => void;
 }) {
+  // Plans abandoned before they ever stood are history, not buildings: the map draws only what stood (the place list keeps them).
+  const places = useMemo(() => recorded.filter(place => !place.neverStood), [recorded]);
+  const unbuilt = recorded.length - places.length;
   const mount = useRef<HTMLDivElement>(null);
   const labels = useRef(new Map<string, HTMLButtonElement>());
-  const display = useRef({ places, villagers, diff, year, select });
-  display.current = { places, villagers, diff, year, select };
+  const display = useRef({ places, villagers, diff, year, select, selected });
+  display.current = { places, villagers, diff, year, select, selected };
   const commands = useRef({ zoom: (_direction: number) => {}, reset: () => {} });
   useEffect(() => {
     const container = mount.current!;
@@ -70,6 +73,7 @@ export default function SettlementMap({ world, places, villagers = [], diff, yea
       container.dataset.stalled = String(shownPlaces.filter(place => place.stalled).length);
       return group;
     };
+    let shownSelected = display.current.selected;
     let shown = display.current.places, shownVillagers = display.current.villagers, shownDiff = display.current.diff, props = build();
     scene.add(island, props);
     let width = 1, height = 1, dirty = true;
@@ -96,6 +100,7 @@ export default function SettlementMap({ world, places, villagers = [], diff, yea
     const lastCamera = new THREE.Matrix4(), lastProjection = new THREE.Matrix4(), projected = new THREE.Vector3();
     let frame = 0;
     const render = () => {
+      if (display.current.selected !== shownSelected) { shownSelected = display.current.selected; dirty = true; }
       if (display.current.places !== shown || display.current.villagers !== shownVillagers || display.current.diff !== shownDiff) {
         shown = display.current.places; shownVillagers = display.current.villagers; shownDiff = display.current.diff;
         clearGroup(props); props = build(); scene.add(props); dirty = true;
@@ -105,14 +110,24 @@ export default function SettlementMap({ world, places, villagers = [], diff, yea
       if (dirty || moved) {
         dirty = false;
         lastCamera.copy(camera.matrixWorld); lastProjection.copy(camera.projectionMatrix);
-        for (const place of shown) {
+        // Labels in priority order (selected, then standing places, then ruins); one that would overlap a label already
+        // placed is hidden, so clustered sites show one readable label instead of a pile. Zooming in separates them.
+        const boxes = labelOrder(shown, display.current.selected).flatMap(place => {
           const button = labels.current.get(place.id);
-          if (!button) continue;
+          if (!button) return [];
           const [x, z] = place.position;
           projected.set(x, Math.max(ground(x, z), -.2) + 1.6, z).project(camera);
-          button.style.left = (projected.x + 1) * width / 2 + 'px';
-          button.style.top = (1 - projected.y) * height / 2 + 'px';
-          button.style.visibility = Math.abs(projected.x) < .95 && Math.abs(projected.y) < .93 ? 'visible' : 'hidden';
+          const left = (projected.x + 1) * width / 2, top = (1 - projected.y) * height / 2;
+          button.style.left = left + 'px';
+          button.style.top = top + 'px';
+          const w = button.offsetWidth, h = button.offsetHeight;
+          // translate(-50%, -120%) in the stylesheet.
+          return [{ id: place.id, button, inView: Math.abs(projected.x) < .95 && Math.abs(projected.y) < .93, x: left - w / 2, y: top - h * 1.2, w, h }];
+        });
+        const visible = visibleLabels(boxes);
+        for (const box of boxes) {
+          box.button.style.visibility = visible.has(box.id) ? 'visible' : 'hidden';
+          box.button.dataset.overlapped = String(box.inView && !visible.has(box.id));
         }
         renderer.render(scene, camera);
       }
@@ -136,7 +151,7 @@ export default function SettlementMap({ world, places, villagers = [], diff, yea
         onClick={() => select(place.id)}>{place.access && <span aria-label="rule-governed">⚑ </span>}{place.stalled && <span aria-label="stalled site">⏸ </span>}{place.name}</button>)}
       <div className="map-controls"><button title="Zoom in" aria-label="Zoom in" onClick={() => commands.current.zoom(1.2)}><Plus size={15}/></button><button title="Zoom out" aria-label="Zoom out" onClick={() => commands.current.zoom(1 / 1.2)}><Minus size={15}/></button><button title="Reset camera" aria-label="Reset camera" onClick={() => commands.current.reset()}><Crosshair size={14}/></button></div>
     </div>
-    <div className="panel-footer map-key"><span>{places.length} places · {villagers.length} villagers{places.some(place => place.stalled) ? ' · ' + places.filter(place => place.stalled).length + ' stalled' : ''} · click a place for its history</span>
+    <div className="panel-footer map-key"><span>{places.length} places{unbuilt > 0 ? ' (+' + unbuilt + ' plans never built, in the list)' : ''} · {villagers.length} villagers{places.some(place => place.stalled) ? ' · ' + places.filter(place => place.stalled).length + ' stalled' : ''} · click a place for its history</span>
       <span className="map-legend"><i className="legend-rule"/> rule-governed <i className="legend-stalled"/> stalled{diff && <><i className="legend-new"/> new <i className="legend-damaged"/> damaged <i className="legend-abandoned"/> abandoned</>}</span></div>
   </section>;
 }
