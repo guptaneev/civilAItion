@@ -23,7 +23,7 @@ export const scenarios: Scenario[] = [
     setup: { years: 100, hazard: 'normal', terrain: 'terraced-bank', scenario: 'terraced-bank', founders: [
       founder('Hale', 38, ['good work done properly'], 'patient, exacting', [['masonry', 4]], [['Wynn', 35], ['Edda', 10]], { stone: 6 }),
       founder('Sefa', 30, ['learning and teaching'], 'warm, talkative', [['pottery', 4], ['healing', 2]], [['Corin', 33]], { clay: 6 }),
-      founder('Tobin', 44, ['a full granary'], 'cautious, frugal', [['farming', 4]], [['Ada', 41], ['Fen', 15], ['Lark', 8]], { food: 10 }),
+      founder('Tobin', 44, ['no one in the household going hungry'], 'cautious, frugal', [['farming', 4]], [['Ada', 41], ['Fen', 15], ['Lark', 8]], { food: 10 }),
       founder('Ivo', 26, ['trade with outsiders'], 'restless, persuasive', [['boatcraft', 3], ['trading', 3]], [], { reeds: 6, tools: 2 }),
     ] } },
   { id: 'divided-founders', title: 'Divided founders', variant: 'riverbank',

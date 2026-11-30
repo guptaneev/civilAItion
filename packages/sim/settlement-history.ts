@@ -1,5 +1,5 @@
 import type { World, WorldEvent } from '../contracts/index.ts';
-import type { Place, Thread, ThreadMessage } from '../contracts/settlement.ts';
+import type { Place, PlaceSummary, RenderFamily, SettlementProject, Thread, ThreadMessage } from '../contracts/settlement.ts';
 import { describeTerms } from './settlement.ts';
 
 // Read-side helpers for the jump-back: place histories, ranked linked threads, and thread transcripts.
@@ -34,21 +34,67 @@ export function placeHistory(world: World, id: string) {
       (item.agreement && world.threads?.[item.agreement] ? ' under the agreement in "' + world.threads[item.agreement].topic + '"' : '') }));
   return { place, history: place.history, maintenance, threads, rule: place.access ? world.settlementRules?.[place.access] ?? null : null };
 }
-export function placesAt(world: World) {
+/** The codex kind a place is drawn from, as the viewer needs it (name and description drive deterministic variation). */
+export type KindRef = { id: string; name: string; description: string; family: RenderFamily };
+/** A stalled site: its project is stalled or waiting, with the reason from its latest history line. */
+export type StallRef = { project: string; reason: string; since: number };
+export type PlaceView = PlaceSummary & { kind: KindRef | null; stalled: StallRef | null; purpose: string };
+
+/**
+ * The codex kind of a place. Stream A records it on the place (`kind`) or on its project (`kind`); either may be absent
+ * in older saves, in which case the place has no codex kind and the viewer varies it by its own name instead.
+ */
+export function kindOf(world: World, place: Place): KindRef | null {
+  const loose = place as Place & { kind?: string | null };
+  const project = place.project ? world.settlementProjects?.[place.project] as (SettlementProject & { kind?: string | null }) | undefined : undefined;
+  const id = loose.kind ?? project?.kind ?? null;
+  const entry = id ? world.codexKinds?.[id] : undefined;
+  if (!entry) return null;
+  return { id: entry.id, name: entry.name, description: entry.description ?? '', family: entry.renderFamily };
+}
+const waiting: SettlementProject['status'][] = ['stalled', 'infeasible'];
+export function stallOf(world: World, place: Place): StallRef | null {
+  if (place.status !== 'planned' && place.status !== 'building') return null;
+  const project = place.project ? world.settlementProjects?.[place.project] : undefined;
+  if (!project || !waiting.includes(project.status)) return null;
+  const line = [...place.history].reverse().find(entry => entry.kind !== 'planned') ?? place.history.at(-1);
+  return { project: project.id, reason: line?.text ?? project.status, since: line?.year ?? project.started?.year ?? 0 };
+}
+export function placesAt(world: World): PlaceView[] {
   return Object.values(world.places ?? {}).map(place => ({ id: place.id, name: place.name, archetype: place.archetype, zone: place.zone, position: place.position,
-    status: place.status, condition: place.condition, capacity: place.capacity, owners: place.owners, access: place.access, built: place.built,
+    status: place.status, condition: place.condition, capacity: place.capacity, owners: place.owners, access: place.access, built: place.built, purpose: place.purpose,
+    kind: kindOf(world, place), stalled: stallOf(world, place),
     threads: new Set([...place.history.flatMap(line => line.threads), ...Object.values(world.threads ?? {}).filter(thread => thread.places.includes(place.id)).map(thread => thread.id)]).size }));
 }
-/** Full transcript of a thread rebuilt from the journal (snapshots keep only the most recent messages). */
+/** A transcript line: the recorded message, the scene it was recorded in, and how many times its speaker restated it word for word. */
+export type TranscriptEntry = ThreadMessage & { scene: number; restated?: number };
+/**
+ * Full transcript of a thread rebuilt from the journal (snapshots keep only the most recent messages). Every message
+ * carried by a journal event is read (not only the newest), each message id is kept once, and a speaker's word-for-word
+ * restatement of their own previous line (same kind and text, as a standing reply repeated in a later round) is folded
+ * into that line as `restated` rather than shown again.
+ */
 export function threadTranscript(world: World, id: string, events: WorldEvent[]) {
   const thread = world.threads?.[id];
   if (!thread) return null;
-  const messages: (ThreadMessage & { scene: number })[] = [];
+  const seen = new Set<string>();
+  const messages: TranscriptEntry[] = [];
+  const last = new Map<string, TranscriptEntry>();
   for (const event of events) {
-    const recent = event.change.threads?.[id]?.recent;
+    const recent = event.change.threads?.[id]?.recent as ThreadMessage[] | undefined;
     if (event.category !== 'message' || event.subject !== id || !recent?.length) continue;
-    messages.push({ ...recent.at(-1)!, scene: event.scene });
+    for (const message of recent) {
+      if (seen.has(message.id)) continue;
+      seen.add(message.id);
+      const previous = last.get(message.from);
+      if (previous && previous.kind === message.kind && previous.text === message.text) { previous.restated = (previous.restated ?? 0) + 1; continue; }
+      const entry: TranscriptEntry = { ...message, scene: event.scene };
+      messages.push(entry);
+      last.set(message.from, entry);
+    }
   }
+  messages.sort((a, b) => a.scene - b.scene || a.year - b.year || a.season - b.season || messageOrder(a.id) - messageOrder(b.id));
   const people = Object.fromEntries(thread.parties.map(person => [person, world.people?.[person]?.name ?? person]));
   return { thread, messages, revisions: thread.revisions.map(revision => ({ ...revision, text: describeTerms(world, revision.terms) })), produced: thread.produced, people };
 }
+const messageOrder = (id: string) => Number(/:m(\d+)$/.exec(id)?.[1] ?? 0);

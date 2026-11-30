@@ -1,7 +1,8 @@
 import { model, requestLimits } from '../../packages/contracts/index.ts';
 import type { Frontier, Run, Scene, World } from '../../packages/contracts/index.ts';
 import { defaultSettlementSpendCap } from '../../packages/contracts/limits.ts';
-import { narratorSchema, residentTurnSchema, ruleCompileSchema, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
+import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
+import type { RuleCompile } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 import { providerSchema, settlementReserve, shapeLimits } from '../../packages/agency/provider.ts';
 import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
@@ -15,9 +16,17 @@ import { budgetConfig, defaultCallCost, eraStatus, planCall, seasonAllowance } f
 import type { Category } from '../../packages/sim/settlement-budget.ts';
 import { placeHistory, placesAt, threadTranscript } from '../../packages/sim/settlement-history.ts';
 import { narratorInstructions, residentTurnInstructions, worldRulingInstructions, worldTurnInstructions } from '../../packages/sim/settlement-views.ts';
-import { buildMoment, erasAt, forkOptions, markerOf, momentEvents, momentTouches, peopleAt } from '../../packages/sim/settlement-read.ts';
+import { buildMoment, codexAt, erasAt, forkOptions, markerOf, momentEvents, momentTouches, parseHardcodedRules, peopleAt } from '../../packages/sim/settlement-read.ts';
+import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/sim/settlement-read.ts';
+import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
+import type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
+import type { PlaceView } from '../../packages/sim/settlement-history.ts';
 import { terrains } from '../../packages/sim/settlement-terrain.ts';
+import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
+import { readdirSync, readFileSync } from 'node:fs';
+import { z } from 'zod';
+import type { FastifyInstance } from 'fastify';
 
 export const settlementProtocol = digest({
   engine: 'settlement-v1', model,
@@ -81,15 +90,20 @@ export class SettlementRunner {
     // Views and instructions come from the engine (and behavior profile) the run was recorded with.
     const engine = engineFor(world), instructions = engine.instructions(world);
     const { residentView, rulingView, narratorView, worldTurnView } = engine;
-    if (plan.kind === 'round') return plan.turns.map(turn => {
+    // Stream C: rule compilations ride along with any scene (rules '4' and later); answers apply after the scene.
+    const compilations: Request[] = engine.rules === currentEngine.rules ? compileRequests(world).map(request => ({ binding: request.id, shape: 'rule_compile' as const,
+      instructions: compilerInstructionsFor(world), view: compileView(world, request.rule), category: { kind: 'normal' as const },
+      slot: input => input.compilations?.[request.key], save: (input, result) => { input.compilations = { ...input.compilations, [request.key]: result as CallResult<RuleCompile> }; } })) : [];
+    if (plan.kind === 'round') return [...compilations, ...plan.turns.map((turn): Request => {
       const contested = turn.reasons.map(reason => /thread ([\w:-]+)/.exec(reason)?.[1]).find(id => id && world.threads?.[id]?.tier === 'contested');
       // Succession, handovers and coming of age draw on the exempt pool.
       const category: Category = turn.reasons.some(reason => /succession|heir|hand over|came of age|now hold seat/i.test(reason)) ? { kind: 'exempt' } : contested ? { kind: 'crisis', id: contested } : { kind: 'normal' };
       return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category,
         slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = result; } };
-    });
+    })];
     const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: instructions.ruling, view: rulingView(world, request),
       category: { kind: 'normal' as const }, slot: input => input.rulings[request.key], save: (input, result) => { input.rulings[request.key] = result; } }));
+    requests.push(...compilations);
     if (plan.narration) {
       const era = plan.narration.era;
       requests.push({ binding: plan.narration.id, shape: 'narrator', instructions: instructions.narrator, view: narratorView(world, era), category: { kind: 'exempt' },
@@ -185,7 +199,7 @@ export class SettlementRunner {
     if (!scene) throw new StoreError('missing_scene', 'This scene is unavailable.');
     return scene;
   }
-  places(run: Run, at?: number, year?: number): PlacesResponse {
+  places(run: Run, at?: number, year?: number): PlacesView {
     const scene = this.sceneFor(run, at, year);
     const clock = scene.state.settlement!.clock;
     return { revision: scene.number, year: clock.year, season: clock.season, places: placesAt(scene.state) };
@@ -216,7 +230,7 @@ export class SettlementRunner {
     return { revision: scene.number, markers: momentEvents(this.store.events(run.id, scene.number)).map(markerOf) };
   }
   /** Moments in a year, for one record, or (neither) the latest moments up to the scene. */
-  moments(run: Run, filter: { at?: number; year?: number; record?: string }): MomentsResponse {
+  moments(run: Run, filter: { at?: number; year?: number; record?: string }): MomentsResponse & { moments: MomentView[] } {
     const scene = this.sceneFor(run, filter.at);
     const events = this.store.events(run.id, scene.number);
     let picked = momentEvents(events);
@@ -229,8 +243,44 @@ export class SettlementRunner {
       if (!states.has(number)) states.set(number, this.store.scene(run.id, number)!.state);
       return states.get(number)!;
     };
-    const moments: Moment[] = picked.map(event => buildMoment(event, events, stateAt(event.scene - 1), stateAt(event.scene)!));
+    const moments: MomentView[] = picked.map(event => {
+      const after = stateAt(event.scene)!;
+      return describeMoment(after, buildMoment(event, events, stateAt(event.scene - 1), after));
+    });
+    // A codex kind, story beat or rule with no journal moment of its own still gets one, built from its record.
+    if (filter.record && !moments.length) {
+      const made = syntheticMoment(scene.state, filter.record, scene.number, events);
+      if (made) moments.push(made);
+    }
     return { revision: scene.number, year: filter.year ?? null, record: filter.record ?? null, moments };
+  }
+  /** "How this world works": the codex at a scene, each entry with the action that created it. */
+  codex(run: Run, at?: number, year?: number): CodexResponse {
+    const scene = this.sceneFor(run, at, year);
+    return { revision: scene.number, year: scene.state.settlement!.clock.year, ...codexAt(scene.state) };
+  }
+  /** Story beats up to a scene (Stream G's detectBeats; empty until it lands). */
+  beats(run: Run, at?: number): BeatsResponse {
+    const scene = this.sceneFor(run, at);
+    return { revision: scene.number, year: scene.state.settlement!.clock.year, beats: beatsAt(scene.state, this.store.events(run.id, scene.number)) };
+  }
+  /**
+   * New scenes since `after`, for watching a run as it generates (the viewer polls this; the SSE stream at
+   * /saves/:id/stream pushes the projection). Each scene lists its moment markers; beats are those dated after the
+   * year of `after`. At most `limit` scenes are returned per call, oldest first.
+   */
+  feed(run: Run, after: number, limit = 40): FeedResponse {
+    const head = this.store.run(run.id)!.head;
+    const from = Math.max(run.first, Math.min(after, head));
+    const index = this.store.sceneIndex(run.id, head).filter(item => item.number > from).slice(0, limit);
+    const through = index.at(-1)?.number ?? from;
+    const events = this.store.events(run.id, through);
+    const markers = momentEvents(events.filter(event => event.scene > from)).map(markerOf);
+    const scenes: FeedScene[] = index.map(item => ({ number: item.number, year: Math.floor(item.minute / 4), season: item.minute % 4, markers: markers.filter(marker => marker.scene === item.number) }));
+    const sinceYear = Math.floor((this.store.scene(run.id, from)?.minute ?? 0) / 4);
+    const state = this.store.scene(run.id, through)!.state;
+    const beats = from === through ? [] : beatsAt(state, events).filter(beat => beat.year >= sinceYear && (beat.year > sinceYear || from === run.first));
+    return { after: from, through, head, more: through < head, year: state.settlement!.clock.year, scenes, beats };
   }
   forkOptions(run: Run, at?: number): ForkOptions {
     const scene = this.sceneFor(run, at);
@@ -247,9 +297,15 @@ export class SettlementRunner {
     let settlement = run.settlement!;
     if (at === run.first && change.kind === 'hazard') settlement = { ...settlement, hazard: change.hazard };
     if (at === run.first && change.kind === 'founder') {
+      // The founder's profile index is their founding seat's position (seat ids are open strings, so never parse the id).
       const seat = scene.state.people?.[change.person]?.seat;
-      const index = seat ? Number(seat.slice(-1)) - 1 : -1;
-      if (index >= 0) settlement = { ...settlement, founders: settlement.founders.map((profile, position) => position !== index ? profile : { ...profile,
+      const founding = seat ? scene.state.settlement!.seats[seat]?.history[0] : undefined;
+      const index = seat && founding?.holder === change.person && founding.reason === 'founder' ? (seatIds as readonly string[]).indexOf(seat) : -1;
+      // A swap (`replace`) replaces the profile's person (name, values, temperament, traits, skills; no relationships);
+      // otherwise the change merges into it. The household and its stocks stay with the seat either way.
+      if (index >= 0) settlement = { ...settlement, founders: settlement.founders.map((profile, position) => position !== index ? profile : {
+        ...(change.replace ? { ...profile, values: [], temperament: '', skills: [], relationships: [], traits: undefined } : profile),
+        ...(change.name ? { name: change.name } : {}), ...(change.traits ? { traits: change.traits } : {}),
         ...(change.values ? { values: change.values } : {}), ...(change.temperament !== undefined ? { temperament: change.temperament } : {}),
         ...(change.skills ? { skills: change.skills.filter(skill => skill.level > 0) } : {}) }) };
     }
@@ -265,4 +321,62 @@ export class SettlementRunner {
       rules: Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null).length, events: s.events, counters: s.counters,
       shortHouseholds: Object.values(world.households ?? {}).filter(house => house.unmet > 0).length };
   }
+}
+
+// ---------------------------------------------------------------- read-route payloads owned by stream D
+
+export type PlacesView = Omit<PlacesResponse, 'places'> & { places: PlaceView[] };
+export type CodexResponse = CodexView & { revision: number; year: number };
+export type BeatsResponse = { revision: number; year: number; beats: BeatView[] };
+export type FeedResponse = { after: number; through: number; head: number; more: boolean; year: number; scenes: FeedScene[]; beats: BeatView[] };
+export type LawsResponse = { rows: LawRow[]; counts: Record<string, number> };
+export type SettlementOptions = { terrains: { id: string; name: string; description: string }[]; profiles: { id: string; version: string; description: string }[] };
+
+/** Adds what a journal moment does not carry: the place's render family, its codex kind and the event's kind. */
+function describeMoment(world: World, moment: Moment): MomentView {
+  const place = moment.places[0] ? world.places?.[moment.places[0].id] as (NonNullable<World['places']>[string] & { kind?: string | null }) | undefined : undefined;
+  const project = place?.project ? world.settlementProjects?.[place.project] as { kind?: string | null } | undefined : undefined;
+  const codexKind = place?.kind ?? project?.kind ?? null;
+  return { ...moment, source: 'journal', family: moment.places[0]?.archetype ?? null, codexKind: codexKind && world.codexKinds?.[codexKind] ? codexKind : null,
+    eventKind: moment.event ? world.settlementEvents?.[moment.event]?.kind ?? null : null };
+}
+
+const rulesFile = new URL('../../docs/hardcoded-rules.md', import.meta.url);
+const profilesDirectory = new URL('../../packages/scenarios/profiles/', import.meta.url);
+/** The hardcoded-rules inventory, read from docs/hardcoded-rules.md on each request (so the panel tracks the doc). */
+export function lawRows(): LawsResponse {
+  try { return parseHardcodedRules(readFileSync(rulesFile, 'utf8')); } catch { return { rows: [], counts: {} }; }
+}
+/** Terrain presets and behavior profiles a custom scenario may pick (current profile files only, not archived versions). */
+export function settlementOptions(): SettlementOptions {
+  const profiles: SettlementOptions['profiles'] = [];
+  try {
+    for (const file of readdirSync(profilesDirectory).filter(name => /^[a-z0-9-]+\.json$/.test(name)).sort()) {
+      const raw = JSON.parse(readFileSync(new URL(file, profilesDirectory), 'utf8')) as { id?: unknown; version?: unknown; description?: unknown };
+      if (typeof raw.id === 'string' && typeof raw.version === 'string') profiles.push({ id: raw.id, version: raw.version, description: typeof raw.description === 'string' ? raw.description : '' });
+    }
+  } catch { /* No profiles directory: the default profile applies. */ }
+  return { terrains: Object.values(terrains).map(({ id, name, description }) => ({ id, name, description })), profiles };
+}
+
+const runParams = z.object({ id: z.string().regex(/^[a-z0-9-]{1,90}$/) });
+const atQuery = z.object({ at: z.string().regex(/^\d{1,5}$/).optional(), year: z.string().regex(/^\d{1,4}$/).optional() });
+const feedQuery = z.object({ after: z.string().regex(/^\d{1,5}$/), limit: z.string().regex(/^\d{1,3}$/).optional() });
+/**
+ * Stream D read routes: codex, beats, the live feed, the laws inventory and scenario options. GET only, local
+ * reads, no model calls. `run` resolves a settlement-v1 run or throws the server's missing-run error.
+ */
+export function registerSettlementReads(app: FastifyInstance, api: string, runner: SettlementRunner, run: (id: string) => Run) {
+  const scene = (query: unknown) => {
+    const { at, year } = atQuery.parse(query);
+    return { at: at === undefined ? undefined : Math.min(Number(at), settlementSceneLimit), year: year === undefined ? undefined : Number(year) };
+  };
+  app.get(api + '/saves/:id/codex', async request => { const { at, year } = scene(request.query); return runner.codex(run(runParams.parse(request.params).id), at, year); });
+  app.get(api + '/saves/:id/beats', async request => runner.beats(run(runParams.parse(request.params).id), scene(request.query).at));
+  app.get(api + '/saves/:id/feed', async request => {
+    const { after, limit } = feedQuery.parse(request.query);
+    return runner.feed(run(runParams.parse(request.params).id), Number(after), limit === undefined ? undefined : Math.max(1, Math.min(200, Number(limit))));
+  });
+  app.get(api + '/settlement/laws', async (): Promise<LawsResponse> => lawRows());
+  app.get(api + '/settlement/options', async (): Promise<SettlementOptions> => settlementOptions());
 }

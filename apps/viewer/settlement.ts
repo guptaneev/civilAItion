@@ -1,4 +1,4 @@
-import { seatIds, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
+import { founderProfileSchema, seatIds, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
 import type { FounderProfile, HazardLevel, HistoryLine, SeatId, SettlementModels, SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { defaultSettlementSpendCap, settlementSpendCap } from '../../packages/contracts/limits.ts';
 
@@ -13,6 +13,14 @@ export type SettlementDraft = {
   /** Optional era narrator (one call per completed era). */
   narrator?: boolean;
   founders: FounderProfile[];
+  /** Terrain preset id ('' = the engine default). */
+  terrain?: string;
+  /** A one-line terrain description for the world to write the terrain from (sent only when the setup contract accepts it). */
+  terrainPrompt?: string;
+  /** Behavior profile (id@version, '' = default). */
+  profile?: string;
+  /** Starter scenario the draft came from, if any. */
+  scenario?: string;
 };
 export const defaultSpendCap = settlementSpendCap;
 /** The default cap for a horizon ($25 a century, scaled for extended runs), in dollars. */
@@ -26,13 +34,31 @@ export function draftFrom(founders: FounderProfile[], template?: SettlementSetup
     narrator: template?.narrator ?? false,
     models: { resident: template?.models?.resident ?? '', world: template?.models?.world ?? '', narrator: template?.models?.narrator ?? '' },
     founders: structuredClone(template?.founders ?? founders),
+    terrain: template?.terrain ?? '', terrainPrompt: (template as { terrainPrompt?: string } | undefined)?.terrainPrompt ?? '',
+    profile: template?.profile ? template.profile.id + '@' + template.profile.version : '', scenario: template?.scenario ?? '',
   };
+}
+/** Whether the setup contract has a field yet (fields other streams add land at different times). */
+export const setupAccepts = (field: string) => Object.hasOwn(settlementSetupSchema.shape, field);
+export const founderAccepts = (field: string) => Object.hasOwn(founderProfileSchema.shape, field);
+/** Traits as the editor shows them: one "name: description" per line. */
+export const traitsText = (traits: Record<string, string> | undefined) => Object.entries(traits ?? {}).map(([name, text]) => name + ': ' + text).join('\n');
+export function parseTraits(text: string): Record<string, string> {
+  const traits: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const at = line.indexOf(':');
+    const name = (at < 0 ? '' : line.slice(0, at)).trim(), description = (at < 0 ? line : line.slice(at + 1)).trim();
+    if (name && description) traits[name.slice(0, 40)] = description.slice(0, 160);
+  }
+  return traits;
 }
 
 const trimmed = (values: string[]) => values.map(value => value.trim()).filter(Boolean);
 /** Drops blank rows the editor leaves behind and trims text, so the result can be checked by the contract schema. */
 export function cleanFounder(founder: FounderProfile): FounderProfile {
+  const traits = (founder as FounderProfile & { traits?: Record<string, string> }).traits;
   return {
+    ...(traits && Object.keys(traits).length && founderAccepts('traits') ? { traits } : {}),
     name: founder.name.trim(), age: founder.age, values: trimmed(founder.values), temperament: founder.temperament.trim(),
     skills: founder.skills.map(skill => ({ ...skill, name: skill.name.trim() })).filter(skill => skill.name),
     relationships: founder.relationships.map(({ note, ...relationship }) => note?.trim() ? { ...relationship, note: note.trim() } : relationship),
@@ -45,8 +71,14 @@ export function cleanFounder(founder: FounderProfile): FounderProfile {
 }
 
 export function buildSettlementSetup(draft: SettlementDraft, mode: 'scripted' | 'live'): SettlementSetup {
+  const [profileId, profileVersion] = (draft.profile ?? '').split('@');
+  const prompt = draft.terrainPrompt?.trim();
   return {
     years: draft.years, hazard: draft.hazard, founders: draft.founders.map(cleanFounder),
+    ...(draft.terrain ? { terrain: draft.terrain } : {}),
+    ...(prompt && mode === 'live' && setupAccepts('terrainPrompt') ? { terrainPrompt: prompt.slice(0, 200) } : {}),
+    ...(profileId && profileVersion ? { profile: { id: profileId, version: profileVersion } } : {}),
+    ...(draft.scenario ? { scenario: draft.scenario } : {}),
     ...(mode === 'scripted' ? { script: draft.script } : { spendCap: Math.round(draft.spendDollars * 1_000_000), ...chosenModels(draft.models), ...(draft.narrator ? { narrator: true } : {}) }),
   };
 }
@@ -89,3 +121,20 @@ export function oddsLabel(line: Pick<HistoryLine, 'odds' | 'rolled'>) {
 }
 export const conditionLabel = (condition: number) => Math.round(condition * 100) + '% condition';
 export const ownerLabel = (owner: { kind: string; id: string }) => owner.id + (owner.kind === 'household' ? ' (household)' : '');
+
+// ---------------------------------------------------------------- custom scenarios saved in this browser
+
+/** A custom scenario as the player saved it: the editor draft under a name. Stored locally only; never sent to a model as text. */
+export type SavedScenario = { name: string; saved: string; draft: SettlementDraft };
+const scenarioSlot = 'civil:custom-scenarios';
+export const savedScenarios = {
+  list(): SavedScenario[] {
+    try { const raw = JSON.parse(localStorage.getItem(scenarioSlot) ?? '[]'); return Array.isArray(raw) ? raw.filter(item => item && typeof item.name === 'string' && item.draft) : []; }
+    catch { return []; }
+  },
+  save(name: string, draft: SettlementDraft) {
+    const list = savedScenarios.list().filter(item => item.name !== name);
+    try { localStorage.setItem(scenarioSlot, JSON.stringify([{ name, saved: new Date().toISOString(), draft }, ...list].slice(0, 20))); return true; } catch { return false; }
+  },
+  remove(name: string) { try { localStorage.setItem(scenarioSlot, JSON.stringify(savedScenarios.list().filter(item => item.name !== name))); } catch { /* Nothing stored. */ } },
+};

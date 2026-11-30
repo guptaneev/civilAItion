@@ -1,14 +1,25 @@
-import type { Zone } from '../contracts/settlement.ts';
+import { terrainSpecSchema } from '../contracts/settlement.ts';
+import type { KindDraft, ResourceDraft, SettlementSetup, TerrainSpec, Zone } from '../contracts/settlement.ts';
+import { foodResource } from './settlement-laws.ts';
 
-// Terrain and zone sets: physical starting ground only. A preset names zones (position, exposure to
-// floods, building slots) and where each founding household starts. Nothing here decides what the
-// residents build or how they organize.
+// Stream A (W8, E1, E2, E4, E5, E6, P3): terrains are data. A terrain names its zones (position, exposure, building
+// slots), where each founding household starts, its land resources (which zones hold them, how much, how fast they
+// regrow, how much one worker gathers, how fast they spoil), the founding camp as a codex kind, and the founders'
+// starting stocks. Presets are hand-written data in the same shape a world-described terrain takes; nothing here
+// decides what the residents build or how they organize.
 
-export type TerrainPreset = { id: string; name: string; description: string; zones: Zone[]; homes: [string, string, string, string] };
-const zone = (id: string, name: string, center: [number, number], exposure: number, slots: number, description: string): Zone =>
-  ({ id, name, center, exposure, slots, description, claimedBy: [] });
+export type TerrainPreset = TerrainSpec & { id: string };
+const zone = (id: string, name: string, center: [number, number], exposure: number, slots: number, description: string) => ({ id, name, center, exposure, slots, description });
+const resource = (id: string, name: string, zones: string[], regrowth: number, pool: number, wild: number[], spoilage: number, description: string): ResourceDraft =>
+  ({ id, name, zones, regrowth, pool, wild, spoilage, description });
+/** The founding camp: a codex kind like any other (P3): it shelters, wears and needs upkeep. */
+const camp = (patch: Partial<KindDraft>): KindDraft => ({
+  id: 'camp', name: 'Founding camp', renderFamily: 'dwelling', description: 'Rough shelters the founders raised on arrival.',
+  cost: [], labor: 0, seasons: 1, upkeep: [{ resource: 'reeds', amount: 1 }], wear: .03, capacity: 5,
+  holds: [], preserves: 0, operators: 0, inputs: [], outputs: [], seasonal: null, relieves: ['shelter'], skills: [],
+  vulnerability: [{ hazard: 'storm', factor: 1.5 }, { hazard: 'fire', factor: 1.5 }, { hazard: 'flood', factor: 1 }], repair: .5, ...patch,
+});
 
-// HARDCODED W8 -> world: three hand-made terrains (presets stay; Stream A adds a world-described terrain).
 export const terrains: Record<string, TerrainPreset> = {
   'river-bend': {
     id: 'river-bend', name: 'River bend', description: 'A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.',
@@ -21,6 +32,17 @@ export const terrains: Record<string, TerrainPreset> = {
       zone('river-meadow', 'River meadow', [-11, 7], 3, 4, 'Rich, flat soil that the river reaches in a flood.'),
       zone('riverbank', 'Riverbank', [12, 10], 3, 3, 'The landing and reed beds beside the water.'),
     ],
+    resources: [
+      resource('food', 'wild food', ['clearing', 'terrace', 'grove-edge', 'river-meadow', 'riverbank'], 6, 30, [1.8, 2.4, 2.6, .8], .1, 'Game, fish, greens and nuts.'),
+      resource('timber', 'timber', ['grove-edge', 'terrace'], 2, 30, [1, 1, 1, .5], 0, 'Standing wood in the grove.'),
+      resource('stone', 'stone', ['high-ground', 'terrace'], .5, 40, [.8, .8, .8, .4], 0, 'Loose stone on the ridge.'),
+      resource('reeds', 'reeds', ['riverbank', 'river-meadow'], 3, 20, [1.2, 1.5, 1, 0], .05, 'Reed beds by the water.'),
+      resource('clay', 'clay', ['riverbank'], .5, 40, [.8, .8, .8, 0], 0, 'Clay in the cut bank.'),
+      resource('tools', 'tools', [], 0, 0, [0, 0, 0, 0], 0, 'Made, never found.'),
+    ],
+    camp: camp({}),
+    startingStocks: [{ resource: 'food', amount: 8 }, { resource: 'timber', amount: 6 }, { resource: 'stone', amount: 2 }, { resource: 'reeds', amount: 3 },
+      { resource: 'clay', amount: 2 }, { resource: 'tools', amount: 1 }],
   },
   'terraced-bank': {
     id: 'terraced-bank', name: 'Terraced bank', description: 'A steep bank cut into narrow terraces above a fast river; little flat land, good stone.',
@@ -33,6 +55,17 @@ export const terrains: Record<string, TerrainPreset> = {
       zone('river-flat', 'River flat', [10, 11], 3, 3, 'A strip of silt the river covers in spring.'),
       zone('ford', 'Ford', [-6, 12], 2, 2, 'A shallow crossing where traders could pass.'),
     ],
+    resources: [
+      resource('food', 'wild food', ['middle-terrace', 'lower-terrace', 'river-flat', 'ford'], 5, 25, [1.6, 2.1, 2.3, .7], .1, 'Fish, birds and hillside greens.'),
+      resource('timber', 'timber', ['lower-terrace', 'ford'], 1, 15, [.8, .8, .8, .4], 0, 'Scrub and a few trees.'),
+      resource('stone', 'stone', ['quarry-face', 'upper-terrace'], 2, 80, [1.2, 1.2, 1.2, .6], 0, 'Good building stone.'),
+      resource('reeds', 'reeds', ['river-flat'], 2, 12, [1, 1.2, .8, 0], .05, 'Reeds on the silt.'),
+      resource('clay', 'clay', ['river-flat', 'ford'], .5, 30, [.8, .8, .8, 0], 0, 'River clay.'),
+      resource('tools', 'tools', [], 0, 0, [0, 0, 0, 0], 0, 'Made, never found.'),
+    ],
+    camp: camp({ upkeep: [{ resource: 'stone', amount: 1 }, { resource: 'timber', amount: 1 }], wear: .025 }),
+    startingStocks: [{ resource: 'food', amount: 8 }, { resource: 'timber', amount: 5 }, { resource: 'stone', amount: 5 }, { resource: 'reeds', amount: 2 },
+      { resource: 'clay', amount: 2 }, { resource: 'tools', amount: 1 }],
   },
   'open-plain': {
     id: 'open-plain', name: 'Open plain', description: 'Wide grassland by a slow stream; plenty of room, little timber, exposed to storms.',
@@ -44,11 +77,63 @@ export const terrains: Record<string, TerrainPreset> = {
       zone('copse', 'Copse', [14, -2], 1, 2, 'The only stand of trees for a day’s walk.'),
       zone('wetland', 'Wetland', [-14, 6], 3, 3, 'Reeds, clay and mosquitoes.'),
     ],
+    resources: [
+      resource('food', 'wild food', ['north-rise', 'stream-side', 'south-grass', 'wetland'], 7, 35, [1.8, 2.4, 2.6, .6], .1, 'Grazing game, fish and seed.'),
+      resource('timber', 'timber', ['copse'], 1, 15, [.8, .8, .8, .4], 0, 'The lone copse.'),
+      resource('stone', 'stone', ['north-rise'], .3, 15, [.5, .5, .5, .2], 0, 'Scattered field stone.'),
+      resource('reeds', 'reeds', ['wetland', 'stream-side'], 3, 25, [1.2, 1.5, 1, 0], .05, 'Reed beds.'),
+      resource('clay', 'clay', ['wetland'], 1, 40, [1, 1, 1, 0], 0, 'Wetland clay.'),
+      resource('tools', 'tools', [], 0, 0, [0, 0, 0, 0], 0, 'Made, never found.'),
+    ],
+    camp: camp({ upkeep: [{ resource: 'reeds', amount: 2 }], wear: .035 }),
+    startingStocks: [{ resource: 'food', amount: 8 }, { resource: 'timber', amount: 4 }, { resource: 'stone', amount: 1 }, { resource: 'reeds', amount: 4 },
+      { resource: 'clay', amount: 3 }, { resource: 'tools', amount: 1 }],
   },
 };
 export const defaultTerrain = 'river-bend';
-export function terrainOf(id: string | undefined) {
+export function terrainOf(id: string | undefined): TerrainPreset {
   const preset = terrains[id ?? defaultTerrain];
   if (!preset) throw new Error('Unknown terrain ' + id + '.');
   return preset;
+}
+/** The terrain a run is founded on: a world-described spec recorded in the setup wins over a preset id. */
+export function terrainForSetup(setup: Pick<SettlementSetup, 'terrain' | 'terrainSpec'>): TerrainSpec {
+  if (setup.terrainSpec) {
+    const problems = validateTerrain(setup.terrainSpec);
+    if (problems.length) throw new Error('The recorded terrain is invalid: ' + problems.join(' '));
+    return setup.terrainSpec;
+  }
+  return terrainOf(setup.terrain);
+}
+/** The zones of a terrain as state records. */
+export const terrainZones = (spec: TerrainSpec): Zone[] => spec.zones.map(item => ({ ...item, center: [item.center[0], item.center[1]] as [number, number], claimedBy: [] }));
+
+/** Checks a terrain spec (a world-described one in particular): homes, resource zones and the camp must fit together. */
+export function validateTerrain(value: unknown): string[] {
+  // A preset carries its id beside the spec; the spec itself has none.
+  const { id: _id, ...spec } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const parsed = terrainSpecSchema.safeParse(spec);
+  if (!parsed.success) return parsed.error.issues.map(issue => issue.path.join('.') + ': ' + issue.message);
+  const terrain = parsed.data;
+  const problems: string[] = [];
+  const zones = new Set(terrain.zones.map(item => item.id));
+  if (zones.size !== terrain.zones.length) problems.push('Zone ids repeat.');
+  for (const home of terrain.homes) if (!zones.has(home)) problems.push('Home zone ' + home + ' is not a zone.');
+  const ids = new Set<string>();
+  for (const item of terrain.resources) {
+    if (ids.has(item.id)) problems.push('Resource ' + item.id + ' repeats.');
+    ids.add(item.id);
+    for (const where of item.zones) if (!zones.has(where)) problems.push('Resource ' + item.id + ' names unknown zone ' + where + '.');
+    if (!item.zones.length && item.regrowth > 0) problems.push('Resource ' + item.id + ' regrows but has no zones; only land resources regrow.');
+  }
+  if (!terrain.resources.some(item => item.id === foodResource && item.zones.length)) problems.push('A terrain needs a gatherable food resource.');
+  for (const item of [...terrain.camp.upkeep, ...terrain.camp.cost, ...terrain.startingStocks]) if (!ids.has(item.resource)) problems.push('Unknown resource ' + item.resource + '.');
+  if (!terrain.camp.relieves.includes('shelter')) problems.push('The founding camp must relieve shelter.');
+  if (terrain.camp.outputs.length) problems.push('The founding camp produces nothing.');
+  return problems;
+}
+
+/** The view a world-terrain call gets: the player's one-line description and the shape's limits (no examples). */
+export function terrainView(description: string) {
+  return { description: description.slice(0, 300), households: 4, limits: { zones: '3 to 8', resources: '1 to 10, one of them gatherable food with id "food"', homes: 'one zone id per founding household' } };
 }

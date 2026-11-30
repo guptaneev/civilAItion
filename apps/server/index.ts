@@ -11,6 +11,7 @@ import { Store, StoreError } from '../../packages/store/index.ts';
 import { Provider } from '../../packages/agency/provider.ts';
 import { runProviderSmoke } from './smoke.ts';
 import { emergentProtocol, Simulation } from './simulation.ts';
+import { registerSettlementReads } from './settlement.ts';
 import { forkChangeSchema, settlementSceneLimit, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
 import type { FoundersResponse, ScenariosResponse } from '../../packages/contracts/settlement.ts';
 import { scenarios } from '../../packages/scenarios/settlement-scenarios.ts';
@@ -143,6 +144,8 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
     const { record } = z.object({ record: z.string().regex(/^[a-zA-Z0-9_:-]{1,90}$/).optional() }).parse(request.query);
     return simulation.settlement.moments(settlementRun(uriParams.parse(request.params).id), { at, year, record });
   });
+  // Stream D read routes (codex, beats, live feed, laws inventory, scenario options): apps/server/settlement.ts.
+  registerSettlementReads(app, api, simulation.settlement, settlementRun);
   app.get(api + '/saves/:id/fork-options', async request => simulation.settlement.forkOptions(settlementRun(uriParams.parse(request.params).id), sceneOf(request.query).at));
   post('/saves/:id/forks/settlement', command.extend({ at: revision, label: z.string().trim().min(1).max(80), mode: z.enum(['scripted', 'live']), change: forkChangeSchema }),
     (input, id) => {

@@ -58,3 +58,23 @@ export function forkSettlement(save: string, request: ForkRequest) { return send
 export async function settlementScenarios() { return (await read<ScenariosResponse>('/settlement/scenarios')).scenarios; }
 /** POST /saves/:id/spend-cap with the new cap in microdollars; returns the run's usage. */
 export function raiseSpendCap(save: string, spendCap: number) { return send<Usage>('/saves/' + id(save) + '/spend-cap', { spendCap }); }
+
+// ---------------------------------------------------------------- settlement-v4 stream D routes (apps/server/settlement.ts registerSettlementReads)
+
+export type { BeatsResponse, CodexResponse, FeedResponse, LawsResponse, PlacesView, SettlementOptions } from '../../apps/server/settlement.ts';
+export type { PlaceView, KindRef, StallRef, TranscriptEntry } from '../../packages/sim/settlement-history.ts';
+export type { CodexKindView, LawRow, MomentView } from '../../packages/sim/settlement-read.ts';
+export type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
+import type { BeatsResponse, CodexResponse, FeedResponse, LawsResponse, PlacesView, SettlementOptions } from '../../apps/server/settlement.ts';
+import type { MomentView } from '../../packages/sim/settlement-read.ts';
+/** Places with each one's codex kind and stall state. */
+export function settlementPlaceViews(save: string, at?: When) { return read<PlacesView>('/saves/' + id(save) + '/places' + when(at)); }
+export function settlementCodex(save: string, at?: When) { return read<CodexResponse>('/saves/' + id(save) + '/codex' + when(at)); }
+export function settlementBeats(save: string, at?: number) { return read<BeatsResponse>('/saves/' + id(save) + '/beats' + when({ at })); }
+export function settlementFeed(save: string, after: number) { return read<FeedResponse>('/saves/' + id(save) + '/feed?after=' + after); }
+export function settlementLaws() { return read<LawsResponse>('/settlement/laws'); }
+export function settlementOptions() { return read<SettlementOptions>('/settlement/options'); }
+/** Moments for one record; a codex kind, beat or rule with no journal moment gets one built from its record. */
+export async function settlementRecordMoments(save: string, record: string) {
+  return (await read<{ moments: MomentView[] }>('/saves/' + id(save) + '/moments?record=' + id(record))).moments;
+}

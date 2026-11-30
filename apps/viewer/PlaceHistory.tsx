@@ -68,7 +68,7 @@ export function ThreadView({ detail }: { detail: ThreadDetail }) {
     <section className="inspect-section"><h3>Messages</h3>
       <ol className="history-lines">{detail.messages.map(message => <li key={message.id} className={'history-line message-' + message.kind}>
         <time>{whenLabel(message.year, message.season)}</time>
-        <p><strong>{message.kind === 'engine' ? 'Engine' : name(message.from)}</strong> <small>{message.kind}</small></p>
+        <p><strong>{message.kind === 'engine' ? 'Engine' : name(message.from)}</strong> <small>{message.kind}{(message as { restated?: number }).restated ? ' · restated ' + (message as { restated?: number }).restated + '×' : ''}</small></p>
         <p>{message.text}</p>
       </li>)}</ol>
     </section>

@@ -1,19 +1,19 @@
 import { versions } from '../contracts/index.ts';
 import type { Scene, World } from '../contracts/index.ts';
-import { initialResources, seatIds, settlementVersions } from '../contracts/settlement.ts';
+import { seatIds, settlementVersions } from '../contracts/settlement.ts';
 import type { CallResult, FounderProfile, ForkChange, Household, Narration, Person, SeatId, SettlementInput, SettlementRule, SettlementSetup, SettlementState, Zone } from '../contracts/settlement.ts';
 import { digest } from '../scenarios/index.ts';
 import { Journal, worldHash } from './journal.ts';
 import { nextGovernor } from './settlement-budget.ts';
 import { eraOf, nameOf, order, st, successionRuleId, uniqueId, slug, w } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { defaultStocks, runSeason } from './settlement-economy.ts';
+import { correctionDue, foundEconomy, runSeason } from './settlement-economy.ts';
 import { adultAge, eraYears, eventBudget, exemptCap, maxRoundsPerSeason, seasonsPerYear, successionDefaultText, voicesCap, worldTurnEveryYears } from './settlement-laws.ts';
 import { newPerson } from './settlement-people.ts';
 import { defaultProfileRef, loadProfile } from './settlement-profiles.ts';
-import { closeThread, callable, pendingBusiness, runRound, staleThreads, standingAccepts } from './settlement-threads.ts';
-import { terrainOf } from './settlement-terrain.ts';
-import type { TerrainPreset } from './settlement-terrain.ts';
+import { closeThread, callable, emptyAgency, pendingBusiness, runRound, staleThreads } from './settlement-threads.ts';
+import { applyCompilations } from './settlement-compiler.ts';
+import { terrainForSetup, terrainOf, terrainZones } from './settlement-terrain.ts';
 
 // settlement-v1: residents choose society-scale actions, a world agent rules on their physics,
 // and conversations run in tiered threads separate from the season clock.
@@ -27,15 +27,20 @@ import type { TerrainPreset } from './settlement-terrain.ts';
 // - settlement-laws.ts (shared, row by row): every Law and Plumbing constant, with its inventory row.
 // Rules '3' saves replay through the frozen copy in settlement-r3/ (see settlement-engine.ts).
 
-export const defaultZones: Zone[] = terrainOf(undefined).zones;
+export const defaultZones: Zone[] = terrainZones(terrainOf(undefined));
 
 // ---------------------------------------------------------------- setup
 
 export const defaultFounders: FounderProfile[] = [
-  { name: 'Ari', age: 31, values: ['security for the household'], temperament: 'careful planner', skills: [{ name: 'carpentry', level: 2 }], relationships: [], household: { name: "Ari's household", members: [{ name: 'Tam', age: 29 }] }, stocks: {} },
-  { name: 'Bryn', age: 27, values: ['fair dealing'], temperament: 'blunt and loyal', skills: [{ name: 'masonry', level: 2 }], relationships: [], household: { name: "Bryn's household", members: [] }, stocks: {} },
-  { name: 'Cato', age: 40, values: ['feeding his children'], temperament: 'stubborn', skills: [{ name: 'farming', level: 3 }], relationships: [], household: { name: "Cato's household", members: [{ name: 'Lio', age: 38 }, { name: 'Pell', age: 9 }] }, stocks: {} },
-  { name: 'Dara', age: 35, values: ['independence'], temperament: 'curious and restless', skills: [{ name: 'herding', level: 2 }], relationships: [], household: { name: "Dara's household", members: [{ name: 'Ren', age: 12 }] }, stocks: {} },
+  // Stream B: each default founder has distinct behavior traits (descriptions, never numbers), so the four differ in how they act.
+  { name: 'Ari', age: 31, values: ['security for the household'], temperament: 'careful planner', skills: [{ name: 'carpentry', level: 2 }], relationships: [], household: { name: "Ari's household", members: [{ name: 'Tam', age: 29 }] }, stocks: {},
+    traits: { risk: 'would rather wait than gamble what the household has', trust: 'trusts slowly, after seeing people keep their word', tradition: 'keeps to what has worked before', leadership: 'leads when no one else will', generosity: 'shares once his own are safe' } },
+  { name: 'Bryn', age: 27, values: ['fair dealing'], temperament: 'blunt and loyal', skills: [{ name: 'masonry', level: 2 }], relationships: [], household: { name: "Bryn's household", members: [] }, stocks: {},
+    traits: { risk: 'takes a fair risk if the terms are plain', trust: 'trusts openly until someone cheats her, then not at all', tradition: 'cares little for custom, much for fairness', leadership: 'speaks up for others rather than leading them', generosity: 'gives exactly what is owed, and expects the same' } },
+  { name: 'Cato', age: 40, values: ['feeding his children'], temperament: 'stubborn', skills: [{ name: 'farming', level: 3 }], relationships: [], household: { name: "Cato's household", members: [{ name: 'Lio', age: 38 }, { name: 'Pell', age: 9 }] }, stocks: {},
+    traits: { risk: 'risks much when his family is short, little otherwise', trust: 'trusts his own household before anyone else', tradition: 'holds hard to how his family has always done things', leadership: 'wants a say in whatever touches his family', generosity: 'tight with what he has, warm to those who helped him' } },
+  { name: 'Dara', age: 35, values: ['independence'], temperament: 'curious and restless', skills: [{ name: 'herding', level: 2 }], relationships: [], household: { name: "Dara's household", members: [{ name: 'Ren', age: 12 }] }, stocks: {},
+    traits: { risk: 'drawn to the untried', trust: 'trusts newcomers as readily as neighbours', tradition: 'impatient with habits nobody can explain', leadership: 'would rather go her own way than lead or follow', generosity: 'gives freely and forgets she did' } },
 ];
 
 export function initialSettlement(seed: string, setup: SettlementSetup): World {
@@ -55,7 +60,7 @@ export function initialSettlement(seed: string, setup: SettlementSetup): World {
       people[memberId] = newPerson(memberId, member.name, -member.age, household, null, undefined, member.age < adultAge ? 2 : 1);
       members.push(memberId);
     }
-    households[household] = { id: household, name: profile.household.name, members, stocks: { ...defaultStocks, ...profile.stocks }, home: null,
+    households[household] = { id: household, name: profile.household.name, members, stocks: {}, home: null,
       zone: '', unmet: 0, shortSeasons: 0 };
     seats[seat] = { id: seat, holder: id, heir: null, handover: null, history: [{ holder: id, from: 0, to: null, reason: 'founder' }] };
   }
@@ -65,7 +70,8 @@ export function initialSettlement(seed: string, setup: SettlementSetup): World {
       if (other && other.id !== id) people[id].memory.relationships[other.id] = relation.score;
     }
   }
-  const terrain: TerrainPreset = terrainOf(setup.terrain);
+  // Stream A (W8, E6, P3): the terrain (a preset, or a world-described spec recorded in the setup) founds the economy.
+  const terrain = terrainForSetup(setup);
   // The behavior profile must exist at the recorded version before the run starts.
   const profile = setup.profile ?? defaultProfileRef;
   loadProfile(profile.id, profile.version);
@@ -73,22 +79,25 @@ export function initialSettlement(seed: string, setup: SettlementSetup): World {
   const settlement: SettlementState = {
     settings: { years: setup.years, hazard: setup.hazard, voices: setup.voices ?? true, script: setup.script ?? null, ...(setup.narrator ? { narrator: true } : {}) },
     versions: settlementVersions, profile: { id: profile.id, version: profile.version }, modifiers: [],
-    clock: { year: 0, season: 0 }, seats, zones: Object.fromEntries(terrain.zones.map(zone => [zone.id, structuredClone(zone)])),
+    clock: { year: 0, season: 0 }, seats, zones: Object.fromEntries(terrainZones(terrain).map(zone => [zone.id, zone])),
     wakes: founders.map(founder => ({ person: founder.id, reason: 'The settlement is founded. Decide what your household will do first.', subject: null, cause: null, kind: 'founding' as const })),
     lastReview: 0, lastWorldTurn: -1, events: { budget: eventBudget(setup.hazard, setup.years), used: 0 }, roundsThisSeason: 0, thrift: false,
     counters: { rounds: 0, seasons: 0, residentTurns: 0, rulingsRequested: 0, rulingsFromTemplate: 0, worldTurns: 0, tooSmall: 0, rejectedRulings: 0 },
     voices: { used: 0, cap: voicesCap(setup.years) }, exempt: { used: 0, cap: exemptCap(setup.years) },
     decisions: { byEra: {}, byGeneration: {} }, demography: { births: 0, deaths: 0, departures: 0, successions: 0, comingOfAge: 0 },
+    agency: emptyAgency(setup.years),
   };
   const settlementRules: Record<string, SettlementRule> = { [successionRuleId]: { id: successionRuleId, kind: 'succession', text: successionDefaultText,
     terms: { kind: 'succession', who: 'owners', households: [], share: 'all' }, parties: [], places: [], zone: null, start: 0, end: null, thread: null, engineDefault: true,
     revisions: [{ year: 0, season: 0, thread: null, text: successionDefaultText }] } };
   const blank = { food: 0, water: 0, wood: 0, reeds: 0, clay: 0 };
   // The world codex starts with the six stocks as resources (Stream A writes kinds, techniques and new resources).
-  const codexResources = Object.fromEntries(initialResources(terrain.zones.map(zone => zone.id)).map(resource => [resource.id, resource]));
+  const founded = foundEconomy(terrain, households, Object.fromEntries(founders.map(({ profile, household }) => [household, profile.stocks])), setup.startingStocks);
+  settlement.economy = founded.economy;
+  const codexResources = founded.codexResources;
   return {
-    engine: 'settlement-v1', settlement, people, households, places: {}, threads: {}, settlementRules, settlementProjects: {}, settlementEvents: {}, rulingTemplates: {},
-    codexResources, codexKinds: {}, codexTechniques: {}, codexRevisions: {},
+    engine: 'settlement-v1', settlement, people, households, places: founded.places, threads: {}, settlementRules, settlementProjects: {}, settlementEvents: {}, rulingTemplates: {},
+    codexResources, codexKinds: founded.codexKinds, codexTechniques: {}, codexRevisions: founded.codexRevisions,
     seed, variant: 'riverbank', policy: 'selective', rules: [], ruleSet: digest({ settlementVersions, versions }).slice(0, 12), versions, minute: 0,
     horizon: setup.years * seasonsPerYear,
     // Legacy registers stay empty: settlement-v1 never uses the fixed four `Resident` actors.
@@ -108,7 +117,8 @@ export type SettlementPlan =
 
 export function worldTurnDue(world: World) {
   const s = st(world), { year, season } = s.clock;
-  return season === 0 && s.lastWorldTurn !== year && (year > 0 && year % worldTurnEveryYears === 0 || year % eraYears === 0);
+  // Stream A: the run monitor may ask for a correction turn (section 3b.4) at the next season 0.
+  return season === 0 && (s.lastWorldTurn !== year && (year > 0 && year % worldTurnEveryYears === 0 || year % eraYears === 0) || correctionDue(world));
 }
 /** A run is complete at its horizon once the last era's narration (if the run asks for one) is recorded. */
 export const settlementComplete = (world: World) => world.minute >= world.horizon && !narrationDue(world);
@@ -119,7 +129,7 @@ export function prepareSettlement(world: World, number: number): SettlementPlan 
   // Seat holders speak for their households; other adults are called only as extra voices or when they come of age.
   const turns = order(world, [...business.keys()].filter(person => callable(world, person)))
     .map(person => ({ id: 's' + number + ':turn:' + person, person, seat: world.people![person].seat, reasons: business.get(person)! }));
-  if ((turns.length || standingAccepts(world).length || staleThreads(world).length) && s.roundsThisSeason < maxRoundsPerSeason) return { kind: 'round', turns, worldTurn: null, rulings: [] };
+  if ((turns.length || staleThreads(world).length) && s.roundsThisSeason < maxRoundsPerSeason) return { kind: 'round', turns, worldTurn: null, rulings: [] };
   const keys = new Map<string, string[]>();
   for (const project of Object.values(world.settlementProjects ?? {})) {
     if (project.status !== 'awaiting_ruling' || world.rulingTemplates?.[project.key]) continue;
@@ -156,7 +166,7 @@ export function recordNarration(ctx: Ctx, era: number, result: CallResult<Narrat
 /** Applies a fork-from-here change at the start of the fork's first scene. */
 export function applyFork(ctx: Ctx, change: ForkChange) {
   const world = w(ctx);
-  const title = 'Fork change: ' + (change.kind === 'founder' ? nameOf(world, change.person) + '’s traits' : change.kind === 'hazard' ? 'hazard ' + change.hazard
+  const title = 'Fork change: ' + (change.kind === 'founder' ? (change.replace ? nameOf(world, change.person) + ' replaced by ' + (change.name ?? 'a new founder') : nameOf(world, change.person) + '’s traits') : change.kind === 'hazard' ? 'hazard ' + change.hazard
     : change.kind === 'outcome' ? change.project + ' will roll ' + change.outcome : change.thread + ' ' + change.status);
   if (change.kind === 'thread') {
     ctx.journal.emit({ category: 'world', title, detail: 'Changed by the player when forking.', subject: change.thread, links: [change.thread] }, () => undefined);
@@ -171,8 +181,23 @@ export function applyFork(ctx: Ctx, change: ForkChange) {
       s.settings.hazard = change.hazard;
       s.events.budget = Math.max(s.events.used, eventBudget(change.hazard, s.settings.years));
     } else if (change.kind === 'founder') {
+      // Stream B: a trait edit changes the listed fields; a founder swap (`replace`) replaces the whole person in the same
+      // place: name, values, temperament, traits and skills, with their memories, grudges and stances cleared. The seat,
+      // household, family ties and threads stay (they belong to the place in society, not to the person).
       const person = draft.people?.[change.person];
       if (!person?.alive) throw new Error('No living person ' + change.person + '.');
+      if (change.replace) {
+        if (change.name) person.name = change.name;
+        person.values = change.values ?? [];
+        person.temperament = change.temperament ?? '';
+        person.traits = Object.fromEntries(Object.entries(change.traits ?? {}).map(([trait, text]) => [trait.toLowerCase(), text]));
+        person.skills = {};
+        person.influences = [];
+        person.agency = { ...person.agency, formed: s.clock.year, formedBy: 'setup' };
+        person.memory = { ...person.memory, relationships: {}, notes: [], events: ['Took the place of the founder who was here before, in year ' + s.clock.year], feedback: [], inbox: [], stances: {}, promises: [], handover: null };
+        for (const other of Object.values(draft.people ?? {})) if (other.id !== person.id && other.memory.relationships[person.id] !== undefined) other.memory.relationships[person.id] = 0;
+      } else if (change.traits) person.traits = { ...(person.traits ?? {}), ...Object.fromEntries(Object.entries(change.traits).map(([trait, text]) => [trait.toLowerCase(), text])) };
+      if (change.name) person.name = change.name;
       if (change.values) person.values = change.values;
       if (change.temperament !== undefined) person.temperament = change.temperament;
       if (change.skills) for (const skill of change.skills) {
@@ -210,6 +235,8 @@ export function runSettlement(previous: World, number: number, input: Settlement
   ctx.frozen = journal.world;
   if (input.kind === 'round') runRound(ctx);
   else runSeason(ctx);
+  // Stream C: compile answers recorded in this scene apply after it (so they never change what the scene was planned as).
+  applyCompilations(ctx);
   const world = journal.world;
   return { number, minute: world.minute, hash: worldHash(world), events: journal.events, state: world,
     input: { decisions: [], rulings: {}, routines: false, settlement: input } };
@@ -225,6 +252,6 @@ export { businessItems, callable, closeThread, comingOfAgeWake, consenting, cris
   reviewDue, roundCap, sameTerms, staleThreads, standingAccepts, threadDue, threadMessage, tooSmall, affectedParties } from './settlement-threads.ts';
 export type { BusinessClass, BusinessItem } from './settlement-threads.ts';
 export { execute, householdEmptied, nameHeir, succeed } from './settlement-actions.ts';
-export { defaultStocks, keepLimit } from './settlement-economy.ts';
+export { foundEconomy, shelterCapacity } from './settlement-economy.ts';
 export { maxBatchSeasons, maxRoundsPerSeason, reviewEvery, successionDefaultText } from './settlement-laws.ts';
 export { newPerson } from './settlement-people.ts';

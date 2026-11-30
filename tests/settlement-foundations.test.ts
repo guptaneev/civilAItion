@@ -66,7 +66,7 @@ test('a 30 KB view passes the settlement cap but not the legacy cap; reasoning t
 test('model is chosen per purpose and an unpriced model is refused before any attempt', async () => {
   const store = new Store(':memory:');
   let calls = 0;
-  const provider = new Provider(store, { envKey: sentinel, transport: async () => { calls++; return reply({ events: [], note: '' }); } });
+  const provider = new Provider(store, { envKey: sentinel, transport: async () => { calls++; return reply({ events: [], note: '', corrections: null }); } });
   const refused = await provider.infer('world_turn', null, 'w', 'Test.', {}, () => true, true, { model: 'gpt-unpriced' });
   assert.equal(refused.ok, false);
   assert.equal(calls, 0);

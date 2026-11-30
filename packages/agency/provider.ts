@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chronicleDecisionSchema, collaborativeDecisionSchema, decisionSchema, emergentDecisionSchema, interpretationSchema, interventionSchema, model, operationSchema, probeSchema, ruleSchema, rulingSchema, societyDecisionSchema } from '../contracts/index.ts';
 import type { Connector } from '../contracts/index.ts';
-import { narratorSchema, residentTurnSchema, ruleCompileSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
+import { narratorSchema, residentTurnSchema, ruleCompileSchema, worldRulingProviderSchema, worldTerrainSchema, worldTurnProviderSchema } from '../contracts/settlement.ts';
 import { Store, StoreError } from '../store/index.ts';
 import type { Purpose } from '../store/index.ts';
 
@@ -29,8 +29,11 @@ function settlementShapeTable() {
   } as const;
   // ==== Stream A: codex
   const codex = {
-    world_ruling: { schema: worldRulingSchema, name: 'civil_world_ruling_v1', visible: 1300, reasoning: 1100, max: 2400, input: 40_000, purpose: 'world' },
-    world_turn: { schema: worldTurnSchema, name: 'civil_world_turn_v1', visible: 500, reasoning: 900, max: 1400, input: 40_000, purpose: 'world' },
+    // v2: the ruling names a codex kind (existing id or a new entry, plus made resources); the turn carries open events with effects and corrections.
+    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v2', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
+    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v2', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+    // One call at founding when the player describes a terrain in a line; the result is recorded in the setup (terrainSpec).
+    world_terrain: { schema: worldTerrainSchema, name: 'civil_world_terrain_v1', visible: 1800, reasoning: 900, max: 2700, input: 40_000, purpose: 'world' },
   } as const;
   // ==== Stream C: rules & governance
   const governance = {

@@ -1,10 +1,12 @@
 import { Activity, CircleAlert, CircleCheck, Clock3, GitFork, KeyRound, Plus, Settings2, X, Zap } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
-import { settlementFounders, settlementScenarios } from './api.ts';
+import { settlementFounders, settlementOptions, settlementScenarios } from './api.ts';
+import type { SettlementOptions } from './api.ts';
 import { ScenarioPicker } from './ScenarioPicker.tsx';
 import type { Scenario } from '../../packages/contracts/settlement.ts';
 import { FounderEditor } from './FounderEditor.tsx';
+import { rememberedKey } from './ownKey.ts';
 import { buildSettlementSetup, checkSettlementSetup, draftFrom } from './settlement.ts';
 import type { SettlementDraft } from './settlement.ts';
 import type { ChronicleSetup, Connector, EmergentSetup, EngineProfile, Mode, Projection, Resident, RouteClosure, Run, Site, SocietyExperiment, Usage, Variant, WorldPolicy } from '../../packages/contracts/index.ts';
@@ -56,12 +58,14 @@ export function RunDialog({ close, create, source, template, busy, error, initia
   const settlement = !source && settlementOn;
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [scenario, setScenario] = useState('');
+  const [options, setOptions] = useState<SettlementOptions | null>(null);
   const [defaults, setDefaults] = useState<SettlementDraft | null>(null);
   useEffect(() => {
     if (!settlement) return;
     let current = true;
     // The scenario list is optional: without the route the editor starts from the default founders.
     settlementScenarios().then(list => { if (current) setScenarios(list); }).catch(() => {});
+    settlementOptions().then(value => { if (current) setOptions(value); }).catch(() => {});
     return () => { current = false; };
   }, [settlement]);
   function pickScenario(picked: Scenario | null) {
@@ -101,7 +105,7 @@ export function RunDialog({ close, create, source, template, busy, error, initia
       </select></label>}
       {!source && <div className="field-pair">{fixtures && <label className="field">World-agent policy<select value={policy} onChange={event => setPolicy(event.target.value as WorldPolicy)}><option value="selective">Selective adjudication</option><option value="rules-only">Rules only</option></select></label>}{mode === 'live' && <label className="field">Run request limit<input type="number" min={1} max={requestLimits.run} required value={cap} onChange={event => setCap(event.target.valueAsNumber)}/></label>}</div>}
       {settlement && scenarios.length > 0 && <ScenarioPicker scenarios={scenarios} chosen={scenario} pick={pickScenario}/>}
-      {settlement && (draft ? <FounderEditor draft={draft} mode={mode} change={setDraft}/>
+      {settlement && (draft ? <FounderEditor draft={draft} mode={mode} change={setDraft} options={options}/>
         : founderError ? <button type="button" className="button" onClick={() => setLoadFounders(n => n + 1)}>Retry loading founders</button>
           : <p className="modal-intro">Loading default founders…</p>)}
       {emergent && <fieldset className="starting-profile"><legend>Experiment settings</legend>
@@ -168,6 +172,7 @@ export function ProviderDialog({ connector, usage, close, command, smoke, busy, 
   const [smokeResult, setSmokeResult] = useState('');
   const [key, setKey] = useState('');
   const [check, setCheck] = useState(true);
+  const [remember, setRemember] = useState(rememberedKey.present());
   const [reset, setReset] = useState(false);
   const [requestCap, setRequestCap] = useState<number>(requestLimits.installation);
   const [costCap, setCostCap] = useState(5);
@@ -179,10 +184,11 @@ export function ProviderDialog({ connector, usage, close, command, smoke, busy, 
       event.preventDefault();
       const secret = key.trim();
       if (busy || (!secret && connector?.state !== 'disconnected')) return;
-      void command('connect', { secret: secret || null, verify: check }).then(success => { if (success) setKey(''); });
+      void command('connect', { secret: secret || null, verify: check, remember }).then(success => { if (success) setKey(''); });
     }}>
       <label className="field">Project API key<input type="password" autoComplete="off" spellCheck={false} minLength={8} maxLength={512} placeholder="sk-proj-…" value={key} disabled={busy} onChange={event => setKey(event.target.value)}/></label>
       <label className="check"><input type="checkbox" checked={check} onChange={event => setCheck(event.target.checked)}/> Verify model metadata on Connect</label>
+      <label className="check"><input type="checkbox" checked={remember} onChange={event => { setRemember(event.target.checked); if (!event.target.checked) rememberedKey.clear(); }}/> Remember this key in this browser (stored locally, never exported)</label>
       <div className="provider-actions"><button className="button primary" disabled={busy || (!key.trim() && connector?.state !== 'disconnected')}>Connect</button><button type="button" className="button" disabled={busy || !connector || connector.state === 'disconnected'} onClick={() => void command('test')}>Test connection</button><button type="button" className="button ghost" disabled={busy || !connector || connector.state === 'disconnected'} onClick={() => void command('disconnect')}>Disconnect</button></div>
     </form>
     {smoke && <section className="usage-section">

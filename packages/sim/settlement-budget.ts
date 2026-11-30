@@ -16,7 +16,9 @@ export type Decision = { ok: true; bucket: string; pool: 'era' | 'borrowed' | 'r
 export function budgetConfig(years: number, spendCap = defaultSettlementSpendCap(years)): BudgetConfig {
   const eras = Math.max(1, Math.ceil(years / eraYears));
   const scale = Math.min(3, years / 100);
-  const config = { eras, envelope: 3_500_000, reserve: Math.round(3_000_000 * Math.max(.25, scale)), reserveCap: 750_000, exempt: Math.round(1_000_000 * Math.max(.25, scale)),
+  // Plan v3 section 6: $4.25 per era envelope ($17 a century), a $2 crisis reserve, a $1 exempt pool, under the $25 hard stop.
+  // The envelopes pay for every adult's yearly review (the people line, G2) on top of seat business: 12 to 20 resident calls a year.
+  const config = { eras, envelope: 4_250_000, reserve: Math.round(2_000_000 * Math.max(.25, scale)), reserveCap: 750_000, exempt: Math.round(1_000_000 * Math.max(.25, scale)),
     hardStop: spendCap, borrow: .25, thriftAt: .8, headroom: 0 };
   // Raising the cap above the default hard stop adds spendable headroom once envelopes and reserve are empty.
   config.headroom = Math.max(0, spendCap - Math.max(defaultSettlementSpendCap(years), allocated(config)));

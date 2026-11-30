@@ -38,64 +38,69 @@ Prompts live in `packages/scenarios/profiles/default.json`.
 
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
-| E1 | Exactly 6 stocks | World | hardcoded (the type is open: `ResourceId = string`; the codex `codexResources` starts with the six; provider schemas still enumerate them) | `contracts/settlement.ts` `stocks`, `stockSchema`, `initialResources`; `settlement-core.ts` `zeros` |
-| E2 | Foraging 0.8 / 1.3 / 1.5 / 0.4 per member per season | World | hardcoded | `settlement-economy.ts` `forage` |
-| E3 | Field harvest curve 0.5 / 1 / 2 / 0 | World | hardcoded | `settlement-economy.ts` `harvest` |
-| E4 | Timber +1 per household a year; nothing else regrows | World | hardcoded | `settlement-economy.ts` `advanceSeason` |
-| E5 | Food kept before spoiling = 2 × members + 2 | World | hardcoded | `settlement-economy.ts` `keepLimit` |
-| E6 | Starting stocks 8/6/2/3/2/1; a new household starts with 2 food | Scenario / world / residents' terms | hardcoded | `settlement-economy.ts` `defaultStocks`; `settlement-actions.ts` `moveHousehold` |
-| E7 | Upkeep = 1 timber a year, paid automatically | World + residents | hardcoded | `settlement-economy.ts` `advanceSeason` |
-| E8 | Wear = 1% + 0.4% × exposure per season | World | hardcoded | `settlement-economy.ts` `advanceSeason` |
-| E9 | Repair restores +60% / +30% | World | hardcoded | `settlement-economy.ts` `finishProject` |
-| E10 | Only field and store have effects; other yields ignored | World | hardcoded | `settlement-economy.ts` `applyRuling`, `finishProject`, `advanceSeason` |
-| E11 | A store holds food by default; surplus auto-deposited | World + residents | hardcoded | `settlement-economy.ts` `depositSurplus`, `finishProject` |
+| E1 | Exactly 6 stocks | World | hardcoded (partly moved: the codex resources come from the terrain and rulings may add made resources with open ids; still fixed: `stockSchema` in the ruling cost, offers and founder stocks, and `zeros()` in core) | `contracts/settlement.ts` `stocks`, `stockSchema`; `settlement-core.ts` `zeros` |
+| E2 | Foraging 0.8 / 1.3 / 1.5 / 0.4 per member per season | World | moved: each land resource's `wild` (per worker per season), `pool` and `regrowth` per zone come from the terrain codex; gathering depletes zone pools. Gathering order is Law E18 | `settlement-terrain.ts` presets / `terrainSpec`; `settlement-economy.ts` `advanceSeason` |
+| E3 | Field harvest curve 0.5 / 1 / 2 / 0 | World | moved: a kind's `outputs` and `seasonal` multipliers | codex `KindEntry`; `settlement-economy.ts` `advanceSeason` |
+| E4 | Timber +1 per household a year; nothing else regrows | World | moved: per-resource `regrowth` per zone per season (land resources only, validated) | codex `Resource`; `settlement-economy.ts` `advanceSeason` |
+| E5 | Food kept before spoiling = 2 × members + 2 | World | moved: per-resource `spoilage` per season; a kind's `preserves` shields what it holds | codex `Resource`, `KindEntry`; `settlement-economy.ts` `advanceSeason` |
+| E6 | Starting stocks 8/6/2/3/2/1; a new household starts with 2 food | Scenario / world / residents' terms | hardcoded (founding moved: `setup.startingStocks`, else the terrain's `startingStocks`, founders' own stocks win; still fixed: the 2 food in Stream C's `moveHousehold`) | `settlement-economy.ts` `foundEconomy`; `settlement-actions.ts` `moveHousehold` |
+| E7 | Upkeep = 1 timber a year, paid automatically | World + residents | moved: per-kind `upkeep`, paid by the keeper's household (Stream C's terms), else the first owner | codex `KindEntry`; `settlement-economy.ts` `advanceSeason` |
+| E8 | Wear = 1% + 0.4% × exposure per season | World | moved: per-kind `wear`; the exposure share is Law (`exposureWear`) | codex `KindEntry`; `settlement-laws.ts` `exposureWear` |
+| E9 | Repair restores +60% / +30% | World | moved: per-kind `repair` (else the repair ruling's condition effect); partial outcomes are Law (`outcomeScale`, `partialRepair`) | codex `KindEntry`; `settlement-economy.ts` `finishProject` |
+| E10 | Only field and store have effects; other yields ignored | World | moved: every standing place applies its kind's inputs, outputs, workers and holdings each season; damaged output is Law (`damagedOutput`) | `settlement-economy.ts` `advanceSeason` |
+| E11 | A store holds food by default; surplus auto-deposited | World + residents | law (fallback): the kind says what it `holds`; owners keep `householdBufferSeasons` at home and store the rest in places they own until residents' terms say who deposits | `settlement-laws.ts` `householdBufferSeasons`; `settlement-economy.ts` (tagged `LAW E11`) |
 | E12 | Trade is a one-off ruling with no counterparty | Residents + world | hardcoded | `settlement-actions.ts` `execute`; `settlement-economy.ts` `finishProject` |
-| E13 | A field defaults to yield = capacity / 2 | World | hardcoded | `settlement-economy.ts` `finishProject` |
-| E14 | An unmatched build becomes a "workshop" | World | hardcoded | `settlement-actions.ts` `execute` |
-| E15 | Ruling cache keyed by keyword class | World (kind id) | hardcoded | `settlement-world.ts` `classes`, `rulingKey`; `settlement-economy.ts` `resolveRulings` |
-| E16 | Tech tier = standing places / 4, capped at 3 | **Law** (to be redefined by variety) | law | `settlement-laws.ts` `techTierPlaces`, `techTierMax` (used by `settlement-world.ts` `techTier`) |
+| E13 | A field defaults to yield = capacity / 2 | World | removed: output comes only from the kind entry | — |
+| E14 | An unmatched build becomes a "workshop" | World | plumbing: the ruling names the kind (existing or new) and its render family; an unruled planned site shows a render-only placeholder family until then | `settlement-world.ts` `guessArchetype`; Stream C's `plannedRenderFamily` |
+| E15 | Ruling cache keyed by keyword class | World (kind id) | moved: the ruling names a codex kind; the cache key is verb + normalized object text (repairs: the kind), so any wording the world maps to a kind reuses it; explore, trade and other one-off stock effects are never cached; each build still rolls with its own adjusted odds | `settlement-world.ts` `rulingKey`, `normalizeObject`; `settlement-economy.ts` `resolveRulings` |
+| E16 | Tech tier = standing places / 4, capped at 3 | **Law** (to be redefined by variety) | law: tier = (distinct render families standing − 1 + distinct skills at level 3+) / 4, capped at 3 | `settlement-laws.ts` `techTierOf`, `techTierVariety`, `techSkillLevel`, `techTierMax` |
+| E17 | (new) Conservation and bounds for world-written kinds | **Law** | law: outputs need inputs or workers; made resources need inputs; only land resources regrow; output per season ≤ inputs + workers × `outputMultiple[tier]` × wild food per worker; capacity ≤ `capacityCap[tier]`; one-off gains bounded; effects physical only; a twice-rejected ruling stalls | `settlement-laws.ts` `kindBounds`, `rejectionsToStall`, `namesSocialThing`; `settlement-world.ts` `validateKind`, `validateRuling` |
+| E18 | (new) Bodies and labor | **Law** | law: one `food` per person per season; worker share by age; gather food for this season plus 1 more, then other land resources evenly | `settlement-laws.ts` `foodResource`, `foodShortfall`, `foodPerPerson`, `workerShare`, `gatherAheadSeasons` |
+| E19 | (new) Stalled builds | **Law** | law: a stalled build records its reason on the site, wakes the sponsor, resumes when its household rules a new build of the same kind, and is abandoned after 2 untouched years | `settlement-laws.ts` `stallAbandonYears`; `settlement-economy.ts` `startProject`, `applyRuling`, `abandonStale` |
+| E20 | (new) Run monitor | **Law** | law: yearly food per person and resource per person against sane bounds; a breach held 2 years asks the next world turn for a correction (versioned in `codexRevisions`); shortfall severities | `settlement-laws.ts` `monitorBounds`, `shortfallSeverity`; `settlement-economy.ts` `monitor`, `applyCorrections` |
+| E21 | (new) Economy display and layout | **Plumbing** | plumbing: percentages, rounding, float tolerance, object-text cap for the cache, founding-camp layout, the year's last season | `settlement-laws.ts` `percentScale`, `percent`, `floorHundredths`, `tolerance`, `objectTextCap`, `campRing`, `lastSeason` |
 
 ## 2b. Ownership, upkeep and access
 
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
-| O1 | Owners = every builder's household | Residents (law fallback: sponsor's household) | hardcoded | `settlement-actions.ts` `execute` |
-| O2 | Maintainer = the non-sponsor household; keeper = its builder | Residents | hardcoded | `settlement-economy.ts` `finishProject` |
-| O3 | Upkeep shortfall becomes a broken promise, −1 trust | Residents | hardcoded | `settlement-economy.ts` `advanceSeason` |
-| O4 | Owners may withdraw without limit | Residents | hardcoded | `settlement-economy.ts` `canAccess` |
-| O5 | Shortage withdrawals in household order | **Law** (seeded rotation) | law, pending: no constant; still household order | `settlement-economy.ts` `advanceSeason` (tagged `LAW O5`) |
-| O6 | Field output split evenly among owners | Residents | hardcoded | `settlement-economy.ts` `advanceSeason` |
-| O7 | Rules can only say "X may take some/most/all of one store" | Residents + compiler | hardcoded (`CompiledRule` type ready) | `settlement-economy.ts` `canAccess`; `contracts` Stream C section |
+| O1 | Owners = every builder's household | Residents (law fallback: sponsor's household) | moved: the build terms' `owners` field; Law fallback (sponsor's household) when silent | `settlement-actions.ts` `ownershipFromTerms` (used by `execute` for a planned build); `settlement-laws.ts` `ownershipFallback` |
+| O2 | Maintainer = the non-sponsor household; keeper = its builder | Residents | moved on Stream C's side: the terms' `keeper` field (Law fallback: the sponsor); pending Stream A calling `ownershipFromTerms` in `finishProject` | `settlement-actions.ts` `ownershipFromTerms`; `settlement-economy.ts` `finishProject` (A) |
+| O3 | Upkeep shortfall becomes a broken promise, −1 trust | Residents | moved: an upkeep shortfall writes a `lapsed` line and wakes the keeper and owners (kind `upkeep`); no trust change, no automatic broken promise | `settlement-economy.ts` `advanceSeason` |
+| O4 | Owners may withdraw without limit | Residents | moved on Stream C's side: compiled access effects may limit owners too (Law fallback: owners not named keep full access); pending Stream A replacing `canAccess` with `ruleAllows` | `settlement-compiler.ts` `ruleAllows`; `settlement-economy.ts` `canAccess` (A) |
+| O5 | Shortage withdrawals in household order | **Law** (seeded rotation) | law | `settlement-laws.ts` `seededRotation`; `settlement-economy.ts` `advanceSeason` (tagged `LAW O5`) |
+| O6 | Field output split evenly among owners | Residents | moved on Stream C's side: the terms' `shares` (Law fallback: even split); pending Stream A using the shares | `settlement-actions.ts` `ownershipFromTerms`; `settlement-economy.ts` `advanceSeason` (A) |
+| O7 | Rules can only say "X may take some/most/all of one store" | Residents + compiler | moved: plain-language rules, customs, agreements and institutions compile (one `rule_compile` world call) to who / what / how much / when / breach plus effects limited to stock moves, seats, access and teaching speed; in force only after every party accepts; enforced each season | `settlement-compiler.ts`; `contracts` Stream C section; hook in `settlement.ts` `runSettlement`; enforcement needs Stream A to call `applyCompiledRules` and `ruleAllows` |
 
 ## 2c. What residents can say and do
 
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
-| A1 | Prompt example "build a raised grain store" | Removed | hardcoded (moved verbatim into data) | `packages/scenarios/profiles/default.json` `residentInstructions` |
-| A2 | Too-small feedback lists verbs | Removed | hardcoded | `settlement-threads.ts` `runRound` |
-| A3 | Prompt says "four decision-making seats" | Written from the live seat count | hardcoded (data) | `profiles/default.json` `residentInstructions` |
+| A1 | Prompt example "build a raised grain store" | Removed | removed: profile `default` v2 describes the form of an action only, with no example objects (v1 archived verbatim as `default@1.json` for old runs) | `packages/scenarios/profiles/default.json` `residentInstructions`; `tests/settlement-agency.test.ts` scans every current profile |
+| A2 | Too-small feedback lists verbs | Removed | removed: the feedback states the five-year test only; the vague-action fallback re-asks once a season with the household's own physical shortfalls (`householdShortfalls`), never examples | `settlement-threads.ts` `tooSmallFeedback`; `settlement-laws.ts` `repromptPerSeason` |
+| A3 | Prompt says "four decision-making seats" | Written from the live seat count | removed: the profile says `{seats}`, filled from live state at call time | `settlement-profiles.ts` `residentInstructionsFor`, `seatPhrase`; `settlement-engine.ts` `instructions` |
 | A4 | 19 fixed verbs | **Plumbing** | plumbing | `contracts/settlement.ts` `verbs` |
 | A5 | 10 fixed archetypes | World (the 10 stay as render families) | hardcoded (`renderFamilies` alias ready) | `contracts/settlement.ts` `archetypes` |
 | A6 | some / most / all | **Law** | law | `settlement-laws.ts` `shareFraction` (from contracts), `capacityFactor` |
-| A7 | Too-small regex (errand words or any digit) | **Law** pre-filter, minus the digit test | law (digit test still there) | `settlement-laws.ts` `tooSmallPattern`, `tooSmallExemptVerbs` |
-| A8 | Keeper found by keeping words | Residents | hardcoded | `settlement-actions.ts` `execute` |
-| A9 | Heir, successor and seat by regex; `/seat-[1-4]/` | Residents | hardcoded (the `/seat-[1-4]/` assumption is gone: seat ids are open) | `settlement-actions.ts` `seatRole`; `settlement-threads.ts` `seatClaim`, `initialTier` |
-| A10 | Skill relevance regex; +4 per level, capped at 12 | World (which skills) + **Law** (bonus size) | hardcoded + law | `settlement-world.ts` `relevantSkill`; `settlement-laws.ts` `skillBonusPerLevel`, `skillBonusCap` |
+| A7 | Too-small regex (errand words or any digit) | **Law** pre-filter, minus the digit test | law (digit test removed; never shown to a model) | `settlement-laws.ts` `tooSmallPattern`, `tooSmallExemptVerbs` |
+| A8 | Keeper found by keeping words | Residents | moved: the terms' `keeper` field; the keeping words remain only for terms that predate the field (transitional, in the laws file) | `settlement-actions.ts` `execute`; `settlement-laws.ts` `legacyRoleWords` |
+| A9 | Heir, successor and seat by regex; `/seat-[1-4]/` | Residents | hardcoded (transitional): the terms' `heir` and `seat` fields decide in `seatRole`, `seatClaim` and `initialTier`; the words are read only for legacy terms without the fields (old saves, scripts) | `settlement-actions.ts` `seatRole`; `settlement-threads.ts` `seatClaim`, `initialTier` (B); `settlement-laws.ts` `legacyRoleWords` |
+| A10 | Skill relevance regex; +4 per level, capped at 12 | World (which skills) + **Law** (bonus size) | law (the regex is gone: each kind's `skills` names what counts) | `settlement-world.ts` `skillBonus`; `settlement-laws.ts` `skillBonusPerLevel`, `skillBonusCap` |
 | A11 | Offer bonus +0 / +2 / +4 | **Law** | law | `settlement-laws.ts` `offerBonus` |
-| A12 | Standing stance consents for residents under thrift | Removed | hardcoded | `settlement-threads.ts` `standingAccepts`, stance writes in `openThread`, `applyReply` |
-| A13 | Customs deduplicated by exact text | **Plumbing** | plumbing | `settlement-actions.ts` `execute` |
+| A12 | Standing stance consents for residents under thrift | Removed | removed: no stance is recorded and nothing accepts on anyone's behalf; under thrift the governor may only defer a round (`standingAccepts` is a stub returning `[]` until Stream A drops its import) | `settlement-threads.ts` |
+| A13 | Customs deduplicated by exact text | **Plumbing** | plumbing (kept; the same text again is now recorded as reaffirmed, not as a revision) | `settlement-actions.ts` `execute` |
 
 ## 2d. Governance and who gets to act
 
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
-| G1 | Exactly 4 seats | Residents (cap 12, plumbing) | hardcoded (four created at founding; `SeatId` is an open string matching `seatIdPattern`) | `contracts/settlement.ts` `seatIds`; `settlement.ts` `initialSettlement` |
-| G2 | Only seat holders take initiatives | **Law**: every adult gets a yearly initiative | law (current form) | `settlement-threads.ts` `callable`; caps in `settlement-laws.ts` `voicesCap`, `exemptCap` |
+| G1 | Exactly 4 seats | Residents (cap 12, plumbing) | moved: four at founding; residents add seats by a contested thread every seat holder accepts (`take_role` with a new `seat` id) or by a compiled governance rule (`seat_grant` / `seat_hold` / `seat_remove`); Plumbing cap 12 | `settlement-laws.ts` `seatCap`; `settlement-actions.ts` `seatRole`; `settlement-compiler.ts` `applySeat`; founder fork no longer parses the seat id (`apps/server/settlement.ts` `fork`) |
+| G2 | Only seat holders take initiatives | **Law**: every adult gets a yearly initiative | law (new form): every adult gets a yearly review (from year 1, due in the first season, folded into any call that year, else a standalone call on the people line, capped at 600 a century); a seat holder initiates in any turn, anyone else once a year; any wake addressed to a person makes them callable | `settlement-threads.ts` `callable`, `reviewOwed`, `mayInitiate`, `businessItems`, `governBusiness`; `settlement-laws.ts` `yearlyReview`, `yearlyReviewSeason`, `peopleReviewCap`, `voicesCap`, `exemptCap`, `shortfallWakeSeasons` |
 | G3 | Succession default: oldest adult of the household | **Law** fallback | law | `settlement-laws.ts` `successionDefaultText`; `settlement-people.ts` `successorFor` |
 | G4 | Thread tiers chosen by fixed rules | **Plumbing** | plumbing | `settlement-threads.ts` `initialTier`; `settlement-laws.ts` `tierRank` |
-| G5 | Round caps 1/3/5; 1 round per season; 4 reopens per era | **Plumbing** (up to 3 rounds a season for consequential and contested) | plumbing (one round a season still) | `settlement-laws.ts` `roundCaps`, `reopenLimitPerEra`, `maxRoundsPerSeason`, `thriftConsequentialRounds`; `settlement-threads.ts` `threadDue` |
+| G5 | Round caps 1/3/5; 1 round per season; 4 reopens per era | **Plumbing** (up to 3 rounds a season for consequential and contested) | plumbing: routine threads 1 round a season, consequential and contested up to 3 | `settlement-laws.ts` `roundCaps`, `reopenLimitPerEra`, `maxRoundsPerSeason`, `thriftConsequentialRounds`, `threadRoundsPerSeason`; `settlement-threads.ts` `threadDue` (`Thread.seasonRounds`) |
 | G6 | Trust +1 / −1, ±5 clamp | **Law** | law | `settlement-laws.ts` `trustStep`, `trustLimit` |
-| G7 | Claim conflicts pick the first claimant in seat order | **Law** (seeded order) | law, pending: still seat order | `settlement-threads.ts` `detectConflicts` (tagged `LAW G7`) |
+| G7 | Claim conflicts pick the first claimant in seat order | **Law** (seeded order) | law: `claimOrder` (seeded by run seed and zone) is ready; pending Stream B using it in `detectConflicts` | `settlement-actions.ts` `claimOrder`; `settlement-threads.ts` `detectConflicts` (B) |
 
 ## 2e. People and generations
 
@@ -104,32 +109,32 @@ Prompts live in `packages/scenarios/profiles/default.json`.
 | P1 | Mortality by age, × hunger, × 1.5 alone | **Law** base | law | `settlement-laws.ts` `mortality`, `carerMaxAge`, `causeAges` |
 | P2 | Birth chance 25%, × hunger, × 0.35 crowded | **Law** base | law | `settlement-laws.ts` `birthChance` |
 | P3 | Housing = 5 free camp places + dwellings at 2 to 8 | World | hardcoded | `settlement-people.ts` `housing` |
-| P4 | Couples formed automatically | Residents | hardcoded | `settlement-people.ts` `couple` |
-| P5 | Leaving 10% / 20% for seatless adults 16 to 40 | **Law** base | law | `settlement-laws.ts` `departure` |
+| P4 | Couples formed automatically | Residents | moved: a household forms when two people both ask (`partner` in the turn); the auto-couple is a Law fallback only for adults who chose nobody | `settlement-people.ts` `askPartner`, `couple`; `settlement-laws.ts` `autoCouple` |
+| P5 | Leaving 10% / 20% for seatless adults 16 to 40 | **Law** base | law (halved for someone with a role or an initiative this year) | `settlement-laws.ts` `departure` (`engagedFactor`) |
 | P6 | Coming of age 16, 25-year eras, 4 seasons | **Plumbing** | plumbing | `contracts/settlement.ts`, re-exported by `settlement-laws.ts` |
-| P7 | Names from 24 syllables; "Newcomer N" | Residents / world | hardcoded | `settlement-people.ts` `syllables`; `settlement-economy.ts` `applyEvent` |
-| P8 | Newborns are blank | Residents (inherit with provenance) | hardcoded (`Person.traits`, `Person.influences` ready) | `settlement-people.ts` `newPerson` |
+| P7 | Names from 24 syllables; "Newcomer N" | Residents / world | law (fallback name only): parents name the child on the birth wake (`names` in the turn); newcomers are Stream A's | `settlement-people.ts` `nameChildren`, `syllables`; `settlement-economy.ts` `applyEvent` |
+| P8 | Newborns are blank | Residents (inherit with provenance) | moved: at coming of age the youth's own call forms values, temperament and traits, citing parents or teachers (`formation`); Law fallback draws from the parents (and a teacher) with provenance in `influences`; household skills pass by apprenticeship at level 1 | `settlement-people.ts` `formPerson`, `shapersOf`; `settlement-laws.ts` `inheritance`, `apprenticeLevel` |
 | P9 | Teaching: teacher's level − 1, instantly | World | hardcoded | `settlement-actions.ts` `execute` (`teach`) |
 
 ## 2f. World events
 
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
-| W1 | 8 event kinds; "most turns should be quiet" | World | hardcoded (`EventEffect` type ready) | `contracts/settlement.ts` `hazards`, `opportunities`; `profiles/default.json` `worldTurnInstructions`; `settlement-economy.ts` `applyEvent` |
-| W2 | Blight, drought, flood, rich seam, trader effects | World (within severity caps) | hardcoded | `settlement-economy.ts` `applyEvent` |
-| W3 | Flood takes household food; flood at home cuts forage ×0.7 | World | hardcoded | `settlement-economy.ts` `applyEvent`, `advanceSeason` |
-| W4 | Damage −(0.2 + 0.15 × severity); below 0.3 destroyed; holdings halved | World (size) + **Law** (threshold) | hardcoded + law | `settlement-economy.ts` `applyEvent`; `settlement-laws.ts` `destroyBelowCondition` |
-| W5 | Damage chance formula | **Law** (+ per-kind vulnerability from the world) | law | `settlement-laws.ts` `damageChance` |
-| W6 | Newcomers 2 + severity, aged 20/25/30, 4 food, least exposed zone, no seat | World + residents | hardcoded | `settlement-economy.ts` `applyEvent` |
+| W1 | 8 event kinds; "most turns should be quiet" | World | moved: event kinds are open strings with their own `reach`, `damage`, `effects` and `arrivals`; the quiet line is dropped from profile `default` v2 (Stream B) | `contracts/settlement.ts` `eventSchema`; `settlement-economy.ts` `applyEvent` |
+| W2 | Blight, drought, flood, rich seam, trader effects | World (within severity caps) | moved: effects come in the event; Law `severityCaps` bounds them | `settlement-economy.ts` `applyEvent`; `settlement-laws.ts` `severityCaps` |
+| W3 | Flood takes household food; flood at home cuts forage ×0.7 | World | moved: an event's `resource` and `modifier` effects (by zone and resource) | `settlement-economy.ts` `applyEvent`, `factorFor` |
+| W4 | Damage −(0.2 + 0.15 × severity); below 0.3 destroyed; holdings halved | World (size) + **Law** (threshold) | law: the event's `damage` × the kind's `vulnerability` (capped by severity); holdings lose the same fraction; the destroy threshold stays Law | `settlement-economy.ts` `applyEvent`; `settlement-laws.ts` `destroyBelowCondition`, `severityCaps` |
+| W5 | Damage chance formula | **Law** (+ per-kind vulnerability from the world) | law: reach (`exposed` / `all` / `none`) from the event, vulnerability from the kind | `settlement-laws.ts` `damageChance` |
+| W6 | Newcomers 2 + severity, aged 20/25/30, 4 food, least exposed zone, no seat | World + residents | moved: the world names the newcomers (name, age, skills), up to a severity cap; they arrive with nothing and no shelter, and every seat holder is woken (`arrival`) to decide where they settle and whether they get a voice | `settlement-economy.ts` `applyEvent` |
 | W7 | Event budgets 5 / 12 / 25 a century; 1 a turn (2 harsh) | **Plumbing** | plumbing | `settlement-laws.ts` `eventBudget`, `eventsPerTurn` (`eventBudgets` in contracts) |
-| W8 | Three hand-made terrains | World (presets stay) | hardcoded | `settlement-terrain.ts` `terrains` |
+| W8 | Three hand-made terrains | World (presets stay) | moved: presets are data in the codex shape (`TerrainSpec`); a world-described terrain (`world_terrain` shape) is recorded in `setup.terrainSpec` | `settlement-terrain.ts` |
 
 ## 2g. What residents see
 
 | # | Rule | Owner next | Status | Where now |
 | --- | --- | --- | --- | --- |
-| V1 | Views keep the last 24 places, 16 rules, first 16 households | **Plumbing**, re-ranked by relevance | plumbing (still recency) | `settlement-laws.ts` `viewCaps`; `settlement-views.ts` `cap` |
-| V2 | The ruling view lists no kinds or economy | World (show the codex) | hardcoded | `settlement-views.ts` `rulingView` |
+| V1 | Views keep the last 24 places, 16 rules, first 16 households | **Plumbing**, re-ranked by relevance | plumbing: places and rules ranked by relevance (owned, inherited, kept, used, nearby; ties oldest first), households by own then seated; memory sizes in one place | `settlement-laws.ts` `viewCaps`, `relevanceWeights`, `memoryCaps`, `turnCaps`; `settlement-views.ts` `residentView` (`ranked`) |
+| V2 | The ruling view lists no kinds or economy | World (show the codex) | moved: ruling and world-turn views carry every kind and resource with its numbers, the terrain baseline, tier bounds, the monitor and any correction request | `settlement-views.ts` `rulingView`, `worldTurnView`; `settlement-needs.ts` `codexForWorld` |
 
 ## 2h. Budget and pacing
 
@@ -151,3 +156,31 @@ At the day-1 change (rules `'4'`), by primary owner:
   - Prompts moved verbatim to `profiles/default.json`.
   - Seat ids and resource ids became open strings.
   - Rules '3' saves replay through the frozen `packages/sim/settlement-r3/`.
+
+- **Stream C (rules, institutions, governance).**
+  - Moved: O1, O7, A8, G1. A9 is transitional (explicit fields decide; legacy words only when the fields are absent). Ready on C's side, waiting on A/B wiring: O2, O4, O6 (A), G7 (B).
+  - New Law / Plumbing rows in `settlement-laws.ts`: `seatCap` (G1, plumbing 12), `compileAttempts` (plumbing 2), `appliedLogCap` (plumbing 24), `teachingSpeedRange` (law 0.5..2), `ownershipFallback` (law text for O1/O2/O6 fallbacks), `legacyRoleWords` (transitional A8/A9 words, used only for terms without the explicit fields). Plumbing moved out of C's code: `termsLimits` (A4), `stockEpsilon`, `handoverPromiseCap`, `placeLayout` (place drawing only), `plannedRenderFamily` (E14, render placeholder until the ruling).
+  - No-op rule changes (identical terms or text) are recorded as "reaffirmed", never "changed".
+  - Compiled rules never change trust or relationships; a breach wakes the parties (no trust change).
+
+- **Stream D (viewer, read routes, scenarios).** No inventory rows are D's, and none moved.
+  - The viewer's read-only "Still hardcoded" panel reads this file on each request (GET `/settlement/laws`). The parser takes rows of five cells whose first cell is a row id, so keep that table shape.
+  - Starter-scenario text no longer names an object ("a full granary" is now a value about hunger).
+  - Viewer-only display constants, which decide no outcome: `elderAge` (60, villagers drawn stooped) and the existing `damageDrop` (0.25, diff marking) in `apps/viewer/play.ts`; the kind-variation ranges in `kindVariation`.
+
+- **Stream G (beats, gates and checks).** No inventory rows are G's, and none moved.
+  - `tests/settlement-hardcode.test.ts` is the live tracker for this file. It parses these tables (a row id in the first cell, the status's first word in the fourth), counts rows by status, and fails on any numeric, regex, keyword-matching or world-name literal in outcome code that is not under a `// HARDCODED <row>` tag for a row still marked **hardcoded**. It also checks that every export in `settlement-laws.ts` has a row id or is named here, says Law or Plumbing, and gives a reason.
+  - `tests/settlement-prompts.test.ts` fails on any example object in the current profiles or in model-facing engine strings.
+  - Thresholds in `packages/sim/settlement-beats.ts` (`beatSettings`) and in `tests/evals/settlement-gates.ts` (`gateThresholds`) only decide what gets flagged or measured. They never change an outcome, so they aren't inventory rows.
+- **Stream B (agency, prompts, people).**
+  - Removed: A1, A2, A3, A12. Moved to the residents: P4, P8. Law with a residents' first say: P7 (fallback name only).
+  - Law or plumbing in a new form: A7 (no digit test), G2 (a yearly review for every adult), G5 (up to 3 rounds a season), P5 (halved when engaged), V1 (relevance ranking).
+  - A9 stays transitional: the `heir` and `seat` fields decide, and Stream C's `legacyRoleWords` are read only for terms recorded without the fields.
+  - New Law and Plumbing constants: `yearlyReview`, `yearlyReviewSeason`, `peopleReviewCap`, `shortfallWakeSeasons`, `repromptPerSeason` (G2, A2); `threadRoundsPerSeason` (G5); `autoCouple`, `inheritance`, `apprenticeLevel` (P4, P8); `relevanceWeights`, `memoryCaps`, `turnCaps`, `chanceResolution`, `conflictHouseholds` (V1, A4, P1/P2/P5, G7).
+  - Budget (2h): envelopes are $4.25 an era, the reserve $2, the exempt pool $1, under the $25 hard stop.
+
+- **Stream A (codex and economy).**
+  - Moved to the world codex: E2, E3, E4, E5, E7, E8, E9, E10, E15, W1, W2, W3, W6, W8, V2 (and O3 to the residents). Removed: E13.
+  - Kept as Law with a reason: E11 (deposit fallback), E16 (tier by variety), O5 (seeded rotation), W4/W5 (threshold, formula with per-kind vulnerability), A10 (bonus size only).
+  - New rows: E17 (conservation and bounds), E18 (bodies and labor), E19 (stalled builds), E20 (run monitor), all Law; E21 (display and layout), Plumbing.
+  - Still hardcoded: E1 (the six ids in `stockSchema`, offers and founder stocks; codex resources are open), E6 (moveHousehold's 2 food, Stream C), E12 (one-off stock effects), P3 (Stream B's `housing()` still adds 5 free places; `shelterCapacity` is ready).

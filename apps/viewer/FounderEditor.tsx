@@ -3,18 +3,42 @@ import { useState } from 'react';
 import { hazardLevels, seatIds, stocks } from '../../packages/contracts/settlement.ts';
 import type { FounderProfile } from '../../packages/contracts/settlement.ts';
 import { label } from './display.ts';
-import { defaultSpendDollars, modelPurposes, setRelationship } from './settlement.ts';
+import { defaultSpendDollars, founderAccepts, modelPurposes, parseTraits, savedScenarios, setRelationship, setupAccepts, traitsText } from './settlement.ts';
 import type { SettlementDraft } from './settlement.ts';
+import type { SettlementOptions } from './api.ts';
 
 const int = (value: number, fallback = 0) => Number.isFinite(value) ? Math.round(value) : fallback;
 
 /** settlement-v1 founder editor: horizon, hazard, and the four founder profiles (one per seat, in seat order). */
-export function FounderEditor({ draft, mode, change }: { draft: SettlementDraft; mode: 'scripted' | 'live'; change: (draft: SettlementDraft) => void }) {
+export function FounderEditor({ draft, mode, change, options }: { draft: SettlementDraft; mode: 'scripted' | 'live'; change: (draft: SettlementDraft) => void; options?: SettlementOptions | null }) {
   const [seat, setSeat] = useState(0);
+  const [saved, setSaved] = useState(() => savedScenarios.list());
+  const [scenarioName, setScenarioName] = useState('');
+  const [traitDraft, setTraitDraft] = useState<string | null>(null);
+  const traits = (draft.founders[seat] as FounderProfile & { traits?: Record<string, string> }).traits;
   const founder = draft.founders[seat];
   const edit = (patch: Partial<FounderProfile>) => change({ ...draft, founders: draft.founders.map((item, index) => index === seat ? { ...item, ...patch } : item) });
   const members = founder.household.members;
   return <>
+    <fieldset className="starting-profile custom-scenario"><legend>Custom scenario</legend>
+      <div className="field-pair">
+        <label className="field">Saved in this browser<select aria-label="Saved scenario" value="" onChange={event => {
+          const found = saved.find(item => item.name === event.target.value);
+          if (found) { change(structuredClone(found.draft)); setScenarioName(found.name); setSeat(0); setTraitDraft(null); }
+        }}><option value="">{saved.length ? 'Load a saved scenario…' : 'No saved scenarios'}</option>{saved.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
+        <label className="field">Save as<input aria-label="Scenario name" maxLength={60} placeholder="scenario name" value={scenarioName} onChange={event => setScenarioName(event.target.value)}/></label>
+      </div>
+      <button type="button" className="text-button" disabled={!scenarioName.trim()} onClick={() => { if (savedScenarios.save(scenarioName.trim(), draft)) setSaved(savedScenarios.list()); }}><Plus size={13}/> Save scenario</button>
+      <div className="field-pair">
+        <label className="field">Terrain<select aria-label="Terrain" value={draft.terrain ?? ''} onChange={event => change({ ...draft, terrain: event.target.value })}>
+          <option value="">Default terrain</option>{options?.terrains.map(terrain => <option key={terrain.id} value={terrain.id} title={terrain.description}>{terrain.name}</option>)}</select></label>
+        <label className="field">Behavior profile<select aria-label="Behavior profile" value={draft.profile ?? ''} onChange={event => change({ ...draft, profile: event.target.value })}>
+          <option value="">Default profile</option>{options?.profiles.map(profile => <option key={profile.id + '@' + profile.version} value={profile.id + '@' + profile.version} title={profile.description}>{profile.id} (v{profile.version})</option>)}</select></label>
+      </div>
+      {mode === 'live' && <label className="field">Or describe the terrain in one line (the world writes it at founding)
+        <input aria-label="Terrain description" maxLength={200} disabled={!setupAccepts('terrainPrompt')} placeholder={setupAccepts('terrainPrompt') ? 'one line about the land, water and weather' : 'available once world-described terrain lands'}
+          value={draft.terrainPrompt ?? ''} onChange={event => change({ ...draft, terrainPrompt: event.target.value })}/></label>}
+    </fieldset>
     <fieldset className="starting-profile"><legend>Settlement settings</legend>
       <div className="field-pair">
         <label className="field">Horizon (years)<input type="number" min={1} max={300} required aria-label="Horizon (years)" value={draft.years} onChange={event => {
@@ -34,7 +58,7 @@ export function FounderEditor({ draft, mode, change }: { draft: SettlementDraft;
       {draft.years > 100 && <p className="modal-intro">Extended horizon: era envelopes and the default cap scale with the years.</p>}
     </fieldset>
     <fieldset className="starting-profile founder-editor"><legend>Founder profiles</legend>
-      <label className="field">Founder<select aria-label="Founder" value={seat} onChange={event => setSeat(Number(event.target.value))}>
+      <label className="field">Founder<select aria-label="Founder" value={seat} onChange={event => { setSeat(Number(event.target.value)); setTraitDraft(null); }}>
         {draft.founders.map((item, index) => <option key={index} value={index}>{seatIds[index]} · {item.name || 'Unnamed'}</option>)}</select></label>
       <div className="field-pair">
         <label className="field">Name<input required maxLength={40} value={founder.name} onChange={event => edit({ name: event.target.value })}/></label>
@@ -42,6 +66,9 @@ export function FounderEditor({ draft, mode, change }: { draft: SettlementDraft;
       </div>
       <label className="field">Values (one per line, up to 4)<textarea rows={2} value={founder.values.join('\n')} onChange={event => edit({ values: event.target.value.split('\n').slice(0, 4) })}/></label>
       <label className="field">Temperament<input maxLength={120} value={founder.temperament} onChange={event => edit({ temperament: event.target.value })}/></label>
+      {founderAccepts('traits') && <label className="field">Traits (one per line, "trait: how this founder is")<textarea rows={3} aria-label="Traits"
+        value={traitDraft ?? traitsText(traits)} onChange={event => setTraitDraft(event.target.value)}
+        onBlur={() => { if (traitDraft !== null) { edit({ traits: parseTraits(traitDraft) } as Partial<FounderProfile>); setTraitDraft(null); } }}/></label>}
       <div className="founder-rows"><span>Skills (level 1 to 5)</span>
         {founder.skills.map((skill, index) => <div className="field-pair" key={index}>
           <input aria-label={'Skill ' + (index + 1)} maxLength={40} value={skill.name} onChange={event => edit({ skills: founder.skills.map((item, n) => n === index ? { ...item, name: event.target.value } : item) })}/>

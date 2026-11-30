@@ -1,87 +1,165 @@
 import type { World } from '../contracts/index.ts';
-import { forbiddenEffectWords, physicalEffectKinds, physicalVerbs, stocks } from '../contracts/settlement.ts';
-import type { ActionTerms, Archetype, Effect, Person, Place, WorldRuling } from '../contracts/settlement.ts';
+import { forbiddenEffectWords, physicalEffectKinds, physicalVerbs } from '../contracts/settlement.ts';
+import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Place, ResourceDraft, Verb, WorldRuling } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
-import { capacityFactor, damageChance, eventBudget, eventsPerTurn, offerBonus, repairConditionPenalty, skillBonusCap, skillBonusPerLevel, techTierMax, techTierPlaces } from './settlement-laws.ts';
+import {
+  capacityFactor, damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, offerBonus, percentScale, repairConditionPenalty,
+  skillBonusCap, skillBonusPerLevel, techSkillLevel, techTierOf, tolerance,
+} from './settlement-laws.ts';
 
-// The world agent decides physics, cost, timing and luck. This module is the engine's side of
-// that contract: it validates rulings, keys the template cache, adjusts odds locally and rolls.
+// Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
+// new kind of thing; this module validates what it writes (physical effects only, conservation, bounds relative to the
+// terrain's wild yield at the current tier), keys the ruling cache by codex kind and object text, adjusts odds locally
+// for each build and rolls.
 
-// HARDCODED E15 -> world: a keyword table collapses object wording into a class that keys the ruling cache (Stream A keys it by codex kind id).
-const classes: [RegExp, string][] = [
-  [/\b(grain|granary|silo|store|storehouse|barn|cellar|larder|storage)\b/, 'store'],
-  [/\b(well|cistern|spring|water|channel|ditch|irrigation)\b/, 'water'],
-  [/\b(field|farm|plot|garden|orchard|terrace|pasture|barley|wheat|crop)\b/, 'field'],
-  [/\b(house|home|hut|dwelling|longhouse|shelter|cottage)\b/, 'dwelling'],
-  [/\b(workshop|forge|kiln|smithy|mill|loom|tannery|pottery)\b/, 'workshop'],
-  [/\b(hall|meeting|council|lodge|school)\b/, 'hall'],
-  [/\b(shrine|temple|altar|grave|cairn|memorial)\b/, 'shrine'],
-  [/\b(wall|fence|palisade|dike|dyke|levee|embankment|hedge)\b/, 'wall'],
-  [/\b(dock|jetty|pier|landing|wharf|ferry|boat)\b/, 'dock'],
-  [/\b(path|road|track|bridge|causeway|ford)\b/, 'path'],
-];
-const archetypeOfClass: Record<string, Archetype> = { store: 'store', water: 'water', field: 'field', dwelling: 'dwelling', workshop: 'workshop',
-  hall: 'hall', shrine: 'shrine', wall: 'wall', dock: 'dock', path: 'path' };
-const stopWords = new Set(['a', 'an', 'the', 'of', 'for', 'our', 'my', 'new', 'small', 'big', 'large', 'raised', 'shared', 'and', 'to', 'on', 'in', 'by', 'with']);
+// ---------------------------------------------------------------- object text and the ruling cache (E14, E15)
 
-/** Normalized object class used in the ruling cache key. Known classes collapse wording ("raised grain store" and "granary"). */
-export function objectClass(object: string) {
-  const text = object.toLowerCase();
-  for (const [pattern, name] of classes) if (pattern.test(text)) return name;
-  const words = text.replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(word => word && !stopWords.has(word));
-  return words.slice(0, 2).join('-') || 'thing';
+/** PLUMBING E15: object text compared for the cache: lower case, single spaces, no punctuation, no leading article. Decides identity only, never an outcome. */
+export function normalizeObject(object: string) {
+  return object.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(a|an|the) /, '').slice(0, objectTextCap) || 'thing';
 }
-export const guessArchetype = (object: string): Archetype | null => archetypeOfClass[objectClass(object)] ?? null;
-export const exposureClass = (exposure: number) => exposure <= 0 ? 'sheltered' : exposure === 1 ? 'mild' : 'exposed';
-export function techTier(world: World) {
-  const standing = Object.values(world.places ?? {}).filter(place => place.status === 'in_use' || place.status === 'damaged').length;
-  return Math.min(techTierMax, Math.floor(standing / techTierPlaces));
-}
-/** Cache key: (verb, object class, site exposure class, hazard level, settlement tech tier). */
+/** Kept for existing callers (the study runner groups actions by it): the normalized object text, no keyword classes. */
+export const objectClass = normalizeObject;
+/** Verbs whose rulings are cached per kind. Explore, trade and other one-off stock effects are never cached (E15). */
+export const cachedVerbs: readonly Verb[] = ['build', 'repurpose', 'repair'];
+/**
+ * Cache key (E15). Builds and repurposings: the verb and the normalized object text (the cached ruling names the codex
+ * kind, so any later object the world maps to that kind reuses its numbers). Repairs: the kind of the place repaired.
+ * One-off verbs: unique to the season, so they are asked fresh every time.
+ */
 export function rulingKey(world: World, terms: ActionTerms) {
   const place = terms.place ? world.places?.[terms.place] : undefined;
-  const zone = terms.zone ? world.settlement!.zones[terms.zone] : place ? world.settlement!.zones[place.zone] : undefined;
-  const subject = place && (terms.verb === 'repair' || terms.verb === 'repurpose') ? place.archetype + ':' + objectClass(terms.object) : objectClass(terms.object);
-  return [terms.verb, subject, exposureClass(zone?.exposure ?? 1), world.settlement!.settings.hazard, 't' + techTier(world)].join('|');
+  if (terms.verb === 'repair') return 'repair|' + (place?.kind ?? place?.archetype ?? normalizeObject(terms.object));
+  if (cachedVerbs.includes(terms.verb)) return terms.verb + '|' + normalizeObject(terms.object);
+  return 'once|' + terms.verb + '|' + world.minute + '|' + normalizeObject(terms.object);
 }
+export const isCachedKey = (key: string) => !key.startsWith('once|');
+/** The render family a planned site shows before its ruling: its kind's family when the text is already in the cache, else null. */
+export function guessArchetype(object: string, world?: World): Archetype | null {
+  const kind = world?.rulingTemplates?.['build|' + normalizeObject(object)]?.kind;
+  return kind ? world!.codexKinds?.[kind]?.renderFamily ?? null : null;
+}
+export const exposureClass = (exposure: number) => exposure <= 0 ? 'sheltered' : exposure === 1 ? 'mild' : 'exposed';
 export const needsRuling = (terms: ActionTerms) => physicalVerbs.includes(terms.verb);
 
-/**
- * Physical-effects validator. A ruling may change stocks, places, condition, capacity, durations
- * and risks. It may not change an agreement, a role or a rule, or target a person.
- */
-export function validateRuling(world: World, ruling: WorldRuling): string[] {
+// ---------------------------------------------------------------- tier and baseline (E16)
+
+const standing = (place: Place) => place.status === 'in_use' || place.status === 'damaged';
+/** E16 (Law): tier from variety reached (distinct render families standing, distinct skills at the law level among the living), never from building count. */
+export function techTier(world: World) {
+  const families = new Set(Object.values(world.places ?? {}).filter(standing).map(place => (place.kind && world.codexKinds?.[place.kind]?.renderFamily) || place.archetype));
+  const skills = new Set(Object.values(world.people ?? {}).filter(person => person.alive).flatMap(person => Object.entries(person.skills).filter(([, skill]) => skill.level >= techSkillLevel).map(([name]) => name)));
+  return techTierOf(families.size, skills.size);
+}
+/** The terrain baseline: wild food one worker gathers in a season, averaged over the year (from the codex). */
+export function baselineYield(world: World) {
+  const wild = world.codexResources?.[foodResource]?.wild ?? [];
+  return wild.length ? wild.reduce((sum, value) => sum + value, 0) / wild.length : 1;
+}
+
+// ---------------------------------------------------------------- validation
+
+const knownResource = (world: World, extra: ResourceDraft[], id: string) => !!world.codexResources?.[id] || extra.some(item => item.id === id);
+const landResource = (world: World, extra: ResourceDraft[], id: string) => (world.codexResources?.[id]?.zones.length ?? extra.find(item => item.id === id)?.zones.length ?? 0) > 0;
+const total = (items: { amount: number }[]) => items.reduce((sum, item) => sum + item.amount, 0);
+const round2 = (value: number) => Math.round(value * percentScale) / percentScale;
+const mean = (values: number[] | null | undefined) => values?.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 1;
+
+/** Made resources a ruling adds: only the terrain has land resources, and only land resources regrow. */
+export function validateResources(world: World, drafts: ResourceDraft[]) {
   const problems: string[] = [];
-  const total = ruling.odds.success + ruling.odds.partial + ruling.odds.failure;
-  if (Math.abs(total - 100) > 1) problems.push('Odds must sum to 100, not ' + total + '.');
+  for (const item of drafts) {
+    if (world.codexResources?.[item.id]) problems.push('Resource ' + item.id + ' already exists; name it, do not redefine it.');
+    if (item.zones.length || item.regrowth > 0 || item.pool > 0 || item.wild.some(value => value > 0)) problems.push('Resource ' + item.id + ' would be found or regrow; a ruling may add only made resources.');
+  }
+  return problems;
+}
+/**
+ * A world-written kind (section 3b.1): known resources, conservation (outputs need inputs or tending; a made
+ * resource needs inputs; only land resources come from tending alone), and bounds relative to the terrain baseline
+ * at the current tier.
+ */
+export function validateKind(world: World, draft: KindDraft, extra: ResourceDraft[] = []): string[] {
+  const problems: string[] = [];
+  const tier = techTier(world);
+  for (const item of [...draft.cost, ...draft.upkeep, ...draft.inputs, ...draft.outputs]) if (!knownResource(world, extra, item.resource)) problems.push('Kind ' + draft.id + ' names unknown resource ' + item.resource + '.');
+  for (const id of draft.holds) if (!knownResource(world, extra, id)) problems.push('Kind ' + draft.id + ' holds unknown resource ' + id + '.');
+  if (draft.outputs.length && !draft.inputs.length && draft.operators === 0) problems.push('Kind ' + draft.id + ' makes something from nothing: outputs need inputs or workers.');
+  const made = draft.outputs.filter(item => !landResource(world, extra, item.resource));
+  if (made.length && !draft.inputs.length) problems.push('Kind ' + draft.id + ' makes ' + made.map(item => item.resource).join(', ') + ' with no inputs; only land resources come from work alone.');
+  const perSeason = total(draft.outputs) * mean(draft.seasonal);
+  const bound = total(draft.inputs) + draft.operators * kindBounds.outputMultiple[tier] * baselineYield(world);
+  if (perSeason > bound + tolerance) problems.push('Kind ' + draft.id + ' would produce ' + round2(perSeason) + ' a season; at tier ' + tier + ' the most is ' + round2(bound) + ' (its inputs plus ' + kindBounds.outputMultiple[tier] + 'x the wild yield per worker).');
+  if (draft.capacity > kindBounds.capacityCap[tier]) problems.push('Kind ' + draft.id + ' capacity ' + draft.capacity + ' is over the tier ' + tier + ' cap of ' + kindBounds.capacityCap[tier] + '.');
+  if (draft.operators > kindBounds.maxOperators) problems.push('Kind ' + draft.id + ' needs too many workers.');
+  if (draft.relieves.includes('shelter') && draft.capacity <= 0) problems.push('Kind ' + draft.id + ' relieves shelter but shelters no one.');
+  if (draft.relieves.includes(foodShortfall) && !draft.outputs.some(item => item.resource === foodResource) && !draft.holds.includes(foodResource)) problems.push('Kind ' + draft.id + ' relieves food but neither makes nor holds it.');
+  if (draft.preserves > 0 && !draft.holds.length) problems.push('Kind ' + draft.id + ' preserves but holds nothing.');
+  return problems;
+}
+/** The kind a ruling names: an existing kind id, a new entry, or (rules recorded before the kind fields) its objectClass when that is a known kind. */
+export function rulingKind(world: World, ruling: WorldRuling): { id: string; draft: KindDraft | null } | null {
+  if (ruling.newKind) return { id: ruling.newKind.id, draft: world.codexKinds?.[ruling.newKind.id] ? null : ruling.newKind };
+  if (ruling.kind && world.codexKinds?.[ruling.kind]) return { id: ruling.kind, draft: null };
+  const legacy = normalizeObject(ruling.objectClass).replace(/ /g, '-');
+  return world.codexKinds?.[legacy] ? { id: legacy, draft: null } : null;
+}
+/**
+ * Physical-effects validator. A ruling may change stocks, places, condition, capacity, durations and risks. It may not
+ * change an agreement, a role or a rule, or target a person. A feasible build or repurposing must name a kind (existing
+ * or new, validated); a one-off stock effect is bounded by the baseline. `context` is optional for callers that only
+ * check the effects.
+ */
+export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number } = {}): string[] {
+  const problems: string[] = [];
+  const sum = ruling.odds.success + ruling.odds.partial + ruling.odds.failure;
+  if (Math.abs(sum - percentScale) > 1) problems.push('Odds must sum to ' + percentScale + ', not ' + sum + '.');
   const people = new Set(Object.keys(world.people ?? {})), households = new Set(Object.keys(world.households ?? {}));
+  const extra = ruling.newResources ?? [];
+  problems.push(...validateResources(world, extra));
   for (const effect of ruling.effects) {
     const words = [effect.kind, effect.target ?? '', effect.stock ?? ''].join(' ').toLowerCase();
-    const social = forbiddenEffectWords.find(word => new RegExp('\\b' + word + 's?\\b').test(words.replace(/[_:-]/g, ' ')));
+    const social = forbiddenEffectWords.find(word => namesSocialThing(words, word));
     if (social) problems.push('Effect "' + effect.kind + '" would change ' + (['role', 'seat', 'heir', 'succession'].includes(social) ? 'a role' : ['rule', 'access', 'law', 'custom', 'owner', 'ownership'].includes(social) ? 'a rule' : 'an agreement') + ' (' + social + '); rulings are limited to physical effects.');
     else if (!(physicalEffectKinds as readonly string[]).includes(effect.kind)) problems.push('Effect kind "' + effect.kind + '" is not a physical effect.');
     if (effect.target && (people.has(effect.target) || households.has(effect.target))) problems.push('Effect "' + effect.kind + '" targets a person or household; rulings act on places and stocks.');
     if (effect.target && effect.target !== 'self' && !people.has(effect.target) && !households.has(effect.target) && !world.places?.[effect.target]) problems.push('Effect "' + effect.kind + '" targets an unknown place.');
-    if (['yield', 'storage', 'stock'].includes(effect.kind) && !(stocks as readonly string[]).includes(effect.stock ?? '')) problems.push('Effect "' + effect.kind + '" names an unknown stock.');
+    if (['yield', 'storage', 'stock'].includes(effect.kind) && !knownResource(world, extra, effect.stock ?? '')) problems.push('Effect "' + effect.kind + '" names an unknown stock.');
+  }
+  for (const item of ruling.cost.stocks) if (!knownResource(world, extra, item.stock)) problems.push('The cost names unknown resource ' + item.stock + '.');
+  if (ruling.newKind) problems.push(...validateKind(world, ruling.newKind, extra));
+  if (ruling.feasible && context.verb && (context.verb === 'build' || context.verb === 'repurpose') && !rulingKind(world, ruling)) problems.push('A build must name an existing kind or describe a new one.');
+  if (context.verb && !cachedVerbs.includes(context.verb)) {
+    const gain = ruling.effects.filter(effect => effect.kind === 'stock' && (effect.amount ?? 0) > 0).reduce((sum, effect) => sum + (effect.amount ?? 0), 0);
+    const cap = kindBounds.stockEffectMultiple[techTier(world)] * baselineYield(world) * Math.max(1, context.people ?? 1);
+    if (gain > cap + tolerance) problems.push('The one-off gain of ' + gain + ' is over the bound of ' + round2(cap) + ' for ' + (context.people ?? 1) + ' people at this tier.');
   }
   return problems;
 }
+/** A validated draft as a codex entry. */
+export function kindFromDraft(draft: KindDraft, createdBy: string, version = 1): KindEntry {
+  return { id: draft.id, name: draft.name, renderFamily: draft.renderFamily, description: draft.description, cost: draft.cost.map(item => ({ ...item })), labor: draft.labor,
+    seasons: draft.seasons, upkeep: draft.upkeep.map(item => ({ ...item })), wear: draft.wear, capacity: draft.capacity, holds: [...draft.holds], preserves: draft.preserves,
+    operators: draft.operators, inputs: draft.inputs.map(item => ({ ...item })), outputs: draft.outputs.map(item => ({ ...item })), seasonal: draft.seasonal ? [...draft.seasonal] : null,
+    relieves: [...draft.relieves], skills: [...draft.skills], vulnerability: Object.fromEntries(draft.vulnerability.map(item => [item.hazard.toLowerCase(), item.factor])),
+    repair: draft.repair, createdBy, version };
+}
 
-// HARDCODED A10 -> world: which skills count for which kind of place (the bonus size is a law).
-const relevantSkill: Record<string, RegExp> = {
-  field: /farm|field|grow|grain|crop|garden|herd/, water: /water|dig|well|build|mason/, default: /build|carpent|mason|stone|timber|wood|craft|joiner|thatch/,
-};
-export function skillBonus(people: Person[], archetype: Archetype) {
-  const pattern = relevantSkill[archetype] ?? relevantSkill.default;
-  const best = Math.max(1, ...people.flatMap(person => Object.entries(person.skills).filter(([name]) => pattern.test(name.toLowerCase())).map(([, skill]) => skill.level)));
+// ---------------------------------------------------------------- odds and rolls
+
+/** A10: the skills the kind names count (the world says which); the bonus size is a law. */
+export function skillBonus(people: Person[], skills: string[]) {
+  const wanted = skills.map(item => item.toLowerCase());
+  const best = Math.max(1, ...people.flatMap(person => Object.entries(person.skills).filter(([name]) => wanted.some(skill => name.toLowerCase() === skill || name.toLowerCase().includes(skill) || skill.includes(name.toLowerCase()))).map(([, skill]) => skill.level)));
   return Math.min(skillBonusCap, (best - 1) * skillBonusPerLevel);
 }
-/** Local adjustment of a ruling or cached template for skills, inputs and condition, so two granaries differ. */
-export function adjustOdds(ruling: WorldRuling, people: Person[], terms: ActionTerms, place?: Place) {
-  let shift = skillBonus(people, ruling.archetype) + (terms.offer ? offerBonus[terms.offer.share] : 0);
+/** Local adjustment of a ruling or cached template for skills, offers and condition, so two builds of one kind differ. */
+export function adjustOdds(ruling: WorldRuling, people: Person[], terms: ActionTerms, place?: Place, kind?: KindEntry) {
+  let shift = skillBonus(people, kind?.skills ?? []) + (terms.offer ? offerBonus[terms.offer.share] : 0);
   if (place && terms.verb === 'repair') shift -= Math.round((1 - place.condition) * repairConditionPenalty);
   let { success, partial, failure } = ruling.odds;
   if (shift > 0) {
+    // LAW A10: a positive shift takes half from failure first, the rest from partial.
     const fromFailure = Math.min(failure, Math.ceil(shift / 2)), fromPartial = Math.min(partial, shift - fromFailure);
     failure -= fromFailure; partial -= fromPartial; success += fromFailure + fromPartial;
   } else if (shift < 0) {
@@ -90,7 +168,7 @@ export function adjustOdds(ruling: WorldRuling, people: Person[], terms: ActionT
   }
   return { success, partial, failure };
 }
-export function roll(seed: string, key: string) { return seedNumber(seed + ':roll:' + key) % 100; }
+export function roll(seed: string, key: string) { return seedNumber(seed + ':roll:' + key) % percentScale; }
 export function outcomeOf(odds: WorldRuling['odds'], value: number) {
   return value < odds.success ? 'success' as const : value < odds.success + odds.partial ? 'partial' as const : 'failure' as const;
 }

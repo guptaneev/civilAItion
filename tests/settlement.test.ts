@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import type { Scene } from '../packages/contracts/index.ts';
 import { residentTurnSchema, settlementSetupSchema } from '../packages/contracts/settlement.ts';
 import type { ActionTerms, ResidentTurn, SettlementInput, WorldRuling, WorldTurn } from '../packages/contracts/settlement.ts';
-import { fixtureRulings, grainStoreSeed, grainStoreSetup, playScripted } from '../packages/scenarios/grain-store.ts';
+import { fixtureKinds, fixtureRulings, grainStoreSeed, grainStoreSetup, playScripted } from '../packages/scenarios/grain-store.ts';
 import { baseline, compareReplays, runScene } from '../packages/sim/index.ts';
 import { defaultFounders, initialSettlement, prepareSettlement, tooSmall } from '../packages/sim/settlement.ts';
 import { placeHistory, threadTranscript } from '../packages/sim/settlement-history.ts';
 import { residentView } from '../packages/sim/settlement-views.ts';
-import { validateRuling } from '../packages/sim/settlement-world.ts';
+import { roll, validateRuling } from '../packages/sim/settlement-world.ts';
 
 const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
 const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object' | 'people'>): ActionTerms => ({ zone: null, place: null, offer: null, rule: null, ...patch });
@@ -79,7 +79,8 @@ test('the grain-store fixture walks back from the store to the thread that built
   const transcript = threadTranscript(world, ruleThread.id, scenes.flatMap(scene => scene.events))!;
   assert.ok(transcript.messages.length > ruleThread.recent.length - 1);
   assert.ok(transcript.messages.some(message => message.kind === 'counter'));
-  assert.ok(transcript.messages.some(message => /denied grain/.test(message.text)));
+  // Rules '4' (Stream A): who goes short first follows the codex economy, so the reply that cites the denial may come from either side.
+  assert.ok(transcript.messages.some(message => /denied grain|hungry beside a full store/.test(message.text)));
 
   const claim = Object.values(world.threads!).find(thread => thread.kind === 'claim')!;
   assert.deepEqual(claim.parties, ['cato', 'ilse']);
@@ -91,7 +92,10 @@ test('the grain-store fixture walks back from the store to the thread that built
   assert.ok(flood.places.some(item => item.result === 'damaged'));
   assert.ok(Object.values(world.places!).some(place => place.history.some(line => line.kind === 'survived')));
   assert.equal(world.settlement!.events.used, 1);
-  assert.ok(world.settlement!.counters.rulingsFromTemplate >= 1, 'the second field reused the cached field ruling');
+  // Rules '4' (E15): the cache is keyed by kind and object text, so the hay field and the barley field are each ruled once, and the world maps both to one codex kind.
+  const fields = Object.values(world.settlementProjects!).filter(project => /field/.test(project.object) && project.verb === 'build');
+  assert.ok(fields.length >= 2 && fields.every(project => project.kind === 'field'), 'both fields are the one field kind');
+  assert.equal(Object.values(world.codexKinds!).filter(kind => kind.id === 'field').length, 1);
 });
 
 test('the validator only allows physical effects and rejects a ruling that edits an agreement', () => {
@@ -142,13 +146,18 @@ test('a too-small action gets feedback without a call, and a solo action skips c
     cato: { initiative: terms({ verb: 'build', object: 'a barley field', people: ['cato'], zone: 'terrace' }) },
   });
   const ari = world().people!.ari;
-  assert.match(ari.memory.feedback[0].text, /too small to matter in five years/);
+  // A2: the feedback states the five-year test only (no menu of verbs or objects).
+  assert.match(ari.memory.feedback[0].text, /would not matter to anyone five years from now/);
+  assert.doesNotMatch(ari.memory.feedback[0].text, /\bbuild\b|set a rule|teach|claim/);
   assert.equal(world().settlement!.counters.tooSmall, 1);
   assert.deepEqual(Object.keys(world().threads!), [], 'the solo build opened no thread');
   assert.equal(Object.values(world().settlementProjects!)[0].sponsor, 'cato');
+  // The vague-action fallback: Ari is asked again once this season, with his household's own shortfalls, never examples.
   const next = prepareSettlement(world(), 2);
-  assert.equal(next.kind, 'season', 'feedback does not wake anyone for an extra call');
-  assert.match(JSON.stringify(residentView(world(), { id: 'x', person: 'ari', seat: 'seat-1', reasons: [] }).you.feedback), /too small/);
+  assert.equal(next.kind, 'round');
+  assert.deepEqual(next.turns.map(turn => turn.person), ['ari']);
+  assert.match(next.turns[0].reasons.join(' '), /too small for the five-year test/);
+  assert.match(JSON.stringify(residentView(world(), { id: 'x', person: 'ari', seat: 'seat-1', reasons: [] }).you.feedback), /five years/);
 });
 
 test('routine threads close after one exchange; consequential threads cap at 3 rounds and park with reopen conditions', () => {
@@ -214,19 +223,23 @@ test('contested threads run up to 5 rounds only while terms keep changing; thrif
 
 test('rulings are cached as templates in run state and adjusted locally, and world turns respect event budgets', () => {
   const { play, world, season } = game('cache');
+  // Rules '4' (E15): the cache key is the kind's object text; the world maps different wording to one codex kind.
   play({ ari: { initiative: terms({ verb: 'build', object: 'a raised grain store', people: ['ari'], zone: 'high-ground' }) },
-    cato: { initiative: terms({ verb: 'build', object: 'a granary', people: ['cato'], zone: 'grove-edge' }) },
-    dara: { initiative: terms({ verb: 'build', object: 'a grain silo', people: ['dara'], zone: 'high-ground' }) } });
+    cato: { initiative: terms({ verb: 'build', object: 'A raised grain store!', people: ['cato'], zone: 'grove-edge' }) },
+    dara: { initiative: terms({ verb: 'build', object: 'a granary', people: ['dara'], zone: 'high-ground' }) } });
   let calls = 0;
-  season({ ruling: () => { calls++; return fixtureRulings.store; } });
-  assert.equal(calls, 2, 'different exposure classes need separate rulings; same-key projects share one');
+  season({ ruling: () => { calls++; return { ...fixtureRulings.store, kind: null, newKind: fixtureKinds.store, newResources: null }; } });
+  assert.equal(calls, 2, 'the same object text shares one ruling; new wording asks again');
   const projects = Object.values(world().settlementProjects!);
-  const store = projects.find(project => project.object === 'a raised grain store')!, silo = projects.find(project => project.object === 'a grain silo')!;
-  assert.equal(store.key, silo.key);
+  const store = projects.find(project => project.sponsor === 'ari')!, again = projects.find(project => project.sponsor === 'cato')!, granary = projects.find(project => project.sponsor === 'dara')!;
+  assert.equal(store.key, again.key);
+  assert.notEqual(store.key, granary.key);
   assert.equal(store.ruling?.source, 'scripted');
-  assert.equal(silo.ruling?.source, 'template');
-  assert.notDeepEqual(store.ruling!.adjusted, silo.ruling!.adjusted, 'skills change the adjusted odds');
-  assert.equal(world().rulingTemplates![silo.key].uses, 1);
+  assert.equal(again.ruling?.source, 'template');
+  assert.deepEqual([store.kind, again.kind, granary.kind], ['store', 'store', 'store'], 'one codex kind for all three');
+  assert.notDeepEqual(store.ruling!.adjusted, again.ruling!.adjusted, 'the kind\'s skills change the adjusted odds');
+  assert.notEqual(store.roll ?? roll(world().seed, store.id), roll(world().seed, again.id), 'each build rolls on its own');
+  assert.equal(world().rulingTemplates![again.key].uses, 1);
   assert.equal(world().settlement!.counters.rulingsFromTemplate, 1);
 
   // A world turn under normal hazard applies at most one event, and the run budget is finite.

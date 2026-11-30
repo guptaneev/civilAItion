@@ -72,7 +72,8 @@ const settlementInput = z.strictObject({
   worldTurn: call(z.union([worldTurnSchema, worldTurnSchemaR3])).optional(),
   narration: call(z.union([narratorSchema, narratorSchemaR3])).optional(),
   compilations: z.record(z.string().max(200), call(ruleCompileSchema)).optional(),
-  budget: z.strictObject({ thrift: z.boolean(), era: z.number().int().min(0).max(20) }).optional(),
+  // Paced live runs record the governor's allowance and whether the era envelope was spent (BudgetNote).
+  budget: z.strictObject({ thrift: z.boolean(), era: z.number().int().min(0).max(20), allowance: z.number().int().min(0).max(10_000).optional(), exhausted: z.boolean().optional() }).optional(),
   fork: forkChangeSchema.optional(),
 });
 const settlementManifest = z.object({
@@ -93,14 +94,17 @@ export function importSettlement(store: Store, document: unknown, options: { id?
   const file = settlementManifest.parse(document);
   if (file.run.head !== file.scenes.length - 1) throw new Error('The export does not include its stated final scene.');
   const scenes: Scene[] = [];
+  // The schema validates each scene input; replay and the input hash use the input exactly as recorded, since parsing
+  // can add defaults or reorder union members (a parsed copy would no longer hash to the recorded input).
+  const raw = (document as { scenes: { input: unknown }[] }).scenes;
   for (const [index, record] of file.scenes.entries()) {
     if (record.number !== index) throw new Error('The export has a missing or unordered scene.');
-    const input = record.input as unknown as Scene['input'] & { settlement?: SettlementInput };
+    const input = raw[index].input as Scene['input'] & { settlement?: SettlementInput };
     // Scene 0 is rebuilt by whichever engine version reproduces the recorded hash (a rules '3' export starts on the frozen engine).
     const scene = index === 0 ? Object.values(engines).map(engine => baseline(engine.initialSettlement(file.run.seed, file.run.settlement))).find(item => item.hash === record.hash)
       ?? baseline(currentEngine.initialSettlement(file.run.seed, file.run.settlement)) : runScene(scenes[index - 1].state, index, input).scene;
     if (scene.hash !== record.hash || scene.minute !== record.minute) throw new Error('Replay does not reproduce scene ' + index + '.');
-    if (record.inputHash && index > 0 && record.inputHash !== digest(record.input)) throw new Error('Recorded input differs at scene ' + index + '.');
+    if (record.inputHash && index > 0 && record.inputHash !== digest(input)) throw new Error('Recorded input differs at scene ' + index + '.');
     if (record.journalHash && record.journalHash !== digest(scene.events)) throw new Error('Replay does not reproduce journal evidence at scene ' + index + '.');
     scenes.push(scene);
   }

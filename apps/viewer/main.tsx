@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ChronicleSetup, Connector, Projection, ProjectionDelta, ProjectionStatus, RouteClosure, Run, Usage } from '../../packages/contracts/index.ts';
 import { reduce } from '../../packages/sim/reducer.ts';
 import { createSettlementRun, initialize, read, send, stream } from './api.ts';
+import { defaultSave } from './runs.ts';
+import { rememberedKey } from './ownKey.ts';
 import { Compare } from './Compare.tsx';
 import { EventDialog, ProviderDialog, RunDialog } from './Dialogs.tsx';
 import type { NewRun } from './Dialogs.tsx';
@@ -37,6 +39,7 @@ function App() {
   const [connector, setConnector] = useState<Connector | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [paceIndex, setPace] = useState(1);
+  const [capOpen, setCapOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,11 +79,14 @@ function App() {
       setSaves(result.saves);
       setFixtures(session.fixtures);
       setSocietyVersion(session.societyVersion ?? 'v2');
-      const lastGame = result.saves.find(run => run.setup?.chronicle?.society);
-      activeId.current = stored && result.saves.some(run => run.id === stored) ? stored : session.demo ?? lastGame?.id ?? result.saves[0]?.id ?? '';
+      // Open the run the tab last had open, else the newest settlement run (never a legacy save while one exists).
+      activeId.current = defaultSave(result.saves, stored, session.demo);
       setActive(activeId.current);
       if (!result.saves.length) void refreshUsage().catch(fail);
       setConnector(status);
+      // A key the player chose to remember in this browser reconnects on load (it never leaves this machine or enters an export).
+      const key = rememberedKey.read();
+      if (key && status.state === 'disconnected') void send<Connector>('/provider/connect', { secret: key, verify: false }).then(next => { if (alive) setConnector(next); }).catch(() => {});
     }).catch(fail);
     return () => { alive = false; };
   }, []);
@@ -151,7 +157,7 @@ function App() {
     await revoke().catch(() => {});
     seekSerial.current++;
     activeId.current = id;
-    setActive(id); setHead(null); setHistory(null); setScrub(null); setSelection(null); setTab('overview');
+    setActive(id); setHead(null); setHistory(null); setScrub(null); setSelection(null); setTab('overview'); setCapOpen(false);
     sessionStorage.setItem('civil:save', id);
   }
   async function step(routines = false) {
@@ -217,7 +223,12 @@ function App() {
     try {
       if (action === 'run-allowance') setUsage(await send<Usage>(scoped() + '/allowance', body));
       else if (action === 'budget') setUsage(await send<Usage>('/usage/periods', body));
-      else setConnector(await send<Connector>('/provider/' + action, body));
+      else {
+        const { remember, ...rest } = body as { remember?: boolean; secret?: string | null };
+        setConnector(await send<Connector>('/provider/' + action, rest));
+        if (action === 'connect' && rest.secret) { if (remember) rememberedKey.write(rest.secret); else rememberedKey.clear(); }
+        if (action === 'disconnect') rememberedKey.clear();
+      }
       await refreshUsage();
       return true;
     } catch (failure) { fail(failure); return false; } finally { setConnectionBusy(false); }
@@ -298,6 +309,7 @@ function App() {
           </div>}
           {run.mode === 'live' && <div className="study-actions">
             {usage?.run && <span>{usage.run.attempted} / {usage.run.limit} run requests</span>}
+            {settled !== undefined && <button className="button" onClick={() => setCapOpen(open => !open)}>Spending cap{usage?.run?.spendCap !== undefined ? ' ' + dollars(usage.run.spendCap) : ''}</button>}
             {liveBlocked && <button className="button" onClick={() => showModal('provider')}>{setupLabel}</button>}
           </div>}
         </div>
@@ -309,6 +321,7 @@ function App() {
         </div>}
         {settled !== undefined ? <SettlementView key={active} save={active} revision={projection.revision} world={projection.world} run={run} usage={usage}
           pause={atHead ? projection.frontier?.pause : undefined} pauseText={projection.frontier?.deferred}
+          watching={!!head?.playing && atHead} capOpen={capOpen} closeCap={() => setCapOpen(false)}
           resume={async () => { await refreshUsage(); await playback(); }}
           forked={async branch => { await refreshSaves(); await openSave(branch.id); setNotice(branch.label + ' is ready and paused.'); }}/> : chronicle ? <div className="chronicle-grid">
           <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement snapshot</span></div>}>

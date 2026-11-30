@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkCap, planRuns, readable, runSettlementStudy } from './evals/settlement-study.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { checkCap, planRuns, readable, runSettlementStudy, studyDatabase } from './evals/settlement-study.ts';
 import type { StudyOptions } from './evals/settlement-study.ts';
 import { settlementTransport } from './fixtures/settlement.ts';
 import { studyAgents } from './fixtures/settlement-study-agents.ts';
@@ -46,4 +50,29 @@ test('a tight cap pauses runs at their hard stop and the study total never excee
   const result = await runSettlementStudy({ ...base, seeds: ['tight'], years: 25, maxDollars: .1 });
   assert.ok(result.totalSpend <= .1, String(result.totalSpend));
   assert.ok(result.runs[0].paused, 'the run paused at its dollar cap');
+});
+
+test('the study reports the section 8.3 society gates and lists the ones that fail (a non-zero exit)', async () => {
+  const result = await runSettlementStudy({ ...base, years: 3 });
+  for (const gate of ['diversity', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'divergence', 'founderSwap', 'economySane',
+    'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'beats']) assert.ok(gate in result.gates, gate);
+  // Three years reach no era: the era gates are NOT MEASURED, never passed by default.
+  assert.equal(result.gates.diversity.pass, null);
+  assert.equal(result.gates.residentProduction.pass, null);
+  assert.ok(Array.isArray(result.failed));
+  for (const name of result.failed) assert.equal((result.gates as Record<string, { pass: boolean | null }>)[name].pass, false);
+  const text = readable(result);
+  assert.match(text, /NOT MEASURED diversity/);
+  if (result.failed.length) assert.match(text, /FAIL: \d+ society gate/);
+});
+
+test('a study never collides with a running dev server: it defaults to its own database, and a locked one fails clearly', async () => {
+  assert.match(studyDatabase('2026-11-30T10:00:00.000Z'), /^\.data\/studies\/study-2026-11-30T10-00-00-000Z\.sqlite$/);
+  const directory = mkdtempSync(join(tmpdir(), 'study-lock-'));
+  const path = join(directory, 'held.sqlite');
+  const holder = new DatabaseSync(path);
+  holder.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS hold(x); BEGIN EXCLUSIVE; INSERT INTO hold VALUES (1);');
+  try {
+    await assert.rejects(runSettlementStudy({ ...base, seeds: ['locked'], years: 1, database: path }), /locked by another process.*npm run dev/s);
+  } finally { holder.exec('ROLLBACK'); holder.close(); rmSync(directory, { recursive: true, force: true }); }
 });

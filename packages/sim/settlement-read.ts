@@ -1,10 +1,16 @@
 import type { World, WorldEvent } from '../contracts/index.ts';
 import { eraYears, seatIds } from '../contracts/settlement.ts';
 import type {
-  EraHighlight, EraSummary, ForkOptions, HouseholdSummary, Moment, MomentKind, MomentLine, MomentMarker, MomentPerson, MomentPlace, PersonSummary, SeatSummary, SettlementRule, ThreadMessage,
+  BeatCategory, CodexRevision, EraHighlight, EraSummary, KindEntry, RenderFamily, Resource, Technique, ForkOptions, HouseholdSummary, Moment, MomentKind, MomentLine, MomentMarker, MomentPerson, MomentPlace, PersonSummary, SeatSummary, SettlementRule, ThreadMessage,
 } from '../contracts/settlement.ts';
 import { eraOf, ownersHouseholds } from './settlement.ts';
 import { threadSignificance } from './settlement-history.ts';
+
+/** Founding seats first in their founding order, then granted seats by id. */
+const seatOrder = (a: string, b: string) => {
+  const x = (seatIds as readonly string[]).indexOf(a), y = (seatIds as readonly string[]).indexOf(b);
+  return (x < 0 ? Infinity : x) - (y < 0 ? Infinity : y) || a.localeCompare(b);
+};
 
 // Read side for the people panel, era summaries, replay moments and fork-from-here. Everything is
 // assembled locally from saved state and the journal; browsing never calls the model.
@@ -20,7 +26,9 @@ export function homeOf(world: World, house: string) {
 export function peopleAt(world: World): { people: PersonSummary[]; seats: SeatSummary[]; households: HouseholdSummary[]; defaults: SettlementRule[] } {
   const s = world.settlement!;
   const year = s.clock.year;
-  const heirTo = (id: string) => seatIds.filter(seat => s.seats[seat]?.heir === id);
+  // Seat ids are open (Stream C may grant more than the four founding seats).
+  const seatList = Object.keys(s.seats).sort(seatOrder);
+  const heirTo = (id: string) => seatList.filter(seat => s.seats[seat]?.heir === id);
   const people = Object.values(world.people ?? {}).filter(person => person.born <= year).map(person => ({
     id: person.id, name: person.name, born: person.born, age: (person.alive ? year : person.died ?? person.left ?? year) - person.born, alive: person.alive, died: person.died,
     generation: person.generation ?? 1, household: person.household, householdName: world.households?.[person.household]?.name ?? person.household, seat: person.seat, roles: person.roles,
@@ -28,10 +36,10 @@ export function peopleAt(world: World): { people: PersonSummary[]; seats: SeatSu
     skills: Object.entries(person.skills).map(([name, skill]) => ({ name, level: skill.level, teacher: skill.teacher, teacherName: nameOf(world, skill.teacher), year: skill.year })),
     parents: person.parents, children: person.children, heirTo: heirTo(person.id),
   }));
-  const seats = seatIds.map(id => s.seats[id]).filter(Boolean).map(seat => ({ id: seat.id, holder: seat.holder, holderName: nameOf(world, seat.holder), heir: seat.heir ?? null,
+  const seats = seatList.map(id => s.seats[id]).filter(Boolean).map(seat => ({ id: seat.id, holder: seat.holder, holderName: nameOf(world, seat.holder), heir: seat.heir ?? null,
     heirName: nameOf(world, seat.heir), history: seat.history }));
   const households = Object.values(world.households ?? {}).map(house => {
-    const seat = seatIds.find(id => s.seats[id]?.holder && world.people?.[s.seats[id].holder!]?.household === house.id) ?? null;
+    const seat = seatList.find(id => s.seats[id]?.holder && world.people?.[s.seats[id].holder!]?.household === house.id) ?? null;
     return { id: house.id, name: house.name, zone: house.zone, home: homeOf(world, house.id), members: house.members, living: house.members.filter(id => world.people?.[id]?.alive).length,
       seat, food: house.stocks.food, short: house.unmet > 0 };
   });
@@ -178,3 +186,114 @@ export function forkOptions(world: World): Omit<ForkOptions, 'revision'> {
     threads: Object.values(world.threads ?? {}).filter(thread => ['open', 'parked'].includes(thread.status)).map(thread => ({ id: thread.id, topic: thread.topic, status: thread.status, tier: thread.tier })),
   };
 }
+
+// ---------------------------------------------------------------- codex ("How this world works")
+
+/** Who or what created a codex entry, as a reader sees it: the project's action, the thread's topic, or the founding. */
+export function actionText(world: World, id: string): { record: string | null; text: string } {
+  if (!id || id === 'founding') return { record: null, text: 'Present at the founding' };
+  const project = world.settlementProjects?.[id];
+  if (project) return { record: project.place ?? project.thread ?? project.id, text: (nameOf(world, project.sponsor) ?? project.sponsor) + ': ' + project.verb.replace('_', ' ') + ' ' + project.object };
+  const thread = world.threads?.[id];
+  if (thread) return { record: thread.id, text: thread.topic };
+  const event = world.settlementEvents?.[id];
+  if (event) return { record: event.id, text: event.kind.replace('_', ' ') + ': ' + event.text };
+  const rule = world.settlementRules?.[id];
+  if (rule) return { record: rule.thread ?? rule.id, text: rule.text };
+  return { record: null, text: id };
+}
+export type CodexResourceView = Resource & { createdByText: string; createdByRecord: string | null };
+export type CodexKindView = KindEntry & { createdByText: string; createdByRecord: string | null; places: number; standing: number };
+export type CodexTechniqueView = Technique & { createdByText: string; createdByRecord: string | null };
+export type CodexRevisionView = CodexRevision & { name: string; byText: string; byRecord: string | null };
+export type CodexView = { resources: CodexResourceView[]; kinds: CodexKindView[]; techniques: CodexTechniqueView[]; revisions: CodexRevisionView[] };
+const placeKind = (world: World, placeId: string) => {
+  const place = world.places?.[placeId] as (World['places'] & {})[string] & { kind?: string | null } | undefined;
+  const project = place?.project ? world.settlementProjects?.[place.project] as { kind?: string | null } | undefined : undefined;
+  return place?.kind ?? project?.kind ?? null;
+};
+/** The codex at a scene: every resource, kind and technique with the action that created it, and the revision log. */
+export function codexAt(world: World): CodexView {
+  const by = (id: string) => { const action = actionText(world, id); return { createdByText: action.text, createdByRecord: action.record }; };
+  const places = Object.values(world.places ?? {});
+  const kinds = Object.values(world.codexKinds ?? {}).map(kind => {
+    const mine = places.filter(place => placeKind(world, place.id) === kind.id);
+    return { ...kind, ...by(kind.createdBy), places: mine.length, standing: mine.filter(place => place.status === 'in_use' || place.status === 'damaged').length };
+  });
+  const names: Record<string, string> = {};
+  for (const register of ['codexResources', 'codexKinds', 'codexTechniques'] as const) for (const entry of Object.values(world[register] ?? {})) names[register + ':' + entry.id] = entry.name;
+  const revisions = Object.values(world.codexRevisions ?? {}).map(revision => {
+    const action = actionText(world, revision.by);
+    return { ...revision, name: names[revision.entry.register + ':' + revision.entry.id] ?? revision.entry.id, byText: action.text, byRecord: action.record };
+  }).sort((a, b) => a.year - b.year || a.season - b.season || a.id.localeCompare(b.id));
+  return {
+    resources: Object.values(world.codexResources ?? {}).map(resource => ({ ...resource, ...by(resource.createdBy) })),
+    kinds: kinds.sort((a, b) => b.standing - a.standing || a.name.localeCompare(b.name)),
+    techniques: Object.values(world.codexTechniques ?? {}).map(technique => ({ ...technique, ...by(technique.createdBy) })),
+    revisions,
+  };
+}
+
+// ---------------------------------------------------------------- synthetic moments (codex kinds, beats, compiled rules)
+
+/**
+ * A moment built for a record the journal has no animation event for: a codex kind (its first place, or the kind on its
+ * own), a story beat, or a compiled rule or institution. `source` and `family` let the viewer pick a template for things
+ * that did not exist when the templates were written.
+ */
+export type MomentSource = 'journal' | 'codex' | 'beat' | 'rule' | 'event';
+// BeatView, beatsAt and the beat moments live in settlement-beats-read.ts: prompt and view builders import this file,
+// and beat text must never be reachable from them (Stream G's gate).
+export type MomentView = Moment & { source?: MomentSource; family?: RenderFamily | null; codexKind?: string | null; beatKind?: string | null; beatCategory?: BeatCategory | null; eventKind?: string | null };
+export const placeMoment = (world: World, id: string): MomentPlace | null => {
+  const place = world.places?.[id];
+  return place ? { id, name: place.name, archetype: place.archetype, zone: place.zone, position: place.position, before: null, after: { status: place.status, condition: place.condition } } : null;
+};
+export const momentPerson = (world: World, id: string, part: MomentPerson['part']): MomentPerson => ({ id, name: nameOf(world, id) ?? id, household: world.people?.[id]?.household ?? '', part });
+export const beatKinds: Record<BeatCategory, MomentKind> = { politics: 'dispute', economy: 'build', culture: 'gathering', memory: 'gathering', survival: 'damage', unusual: 'gathering' };
+export function codexMoment(world: World, kindId: string, scene: number): MomentView | null {
+  const kind = world.codexKinds?.[kindId];
+  if (!kind) return null;
+  const first = Object.values(world.places ?? {}).filter(place => placeKind(world, place.id) === kindId).sort((a, b) => (a.built ?? Infinity) - (b.built ?? Infinity) || a.id.localeCompare(b.id))[0];
+  const revision = Object.values(world.codexRevisions ?? {}).find(item => item.entry.register === 'codexKinds' && item.entry.id === kindId && item.change === 'created');
+  const year = first?.built ?? revision?.year ?? 0;
+  const project = first?.project ?? (world.settlementProjects?.[kind.createdBy] ? kind.createdBy : null);
+  return { id: kindId + '@codex', kind: 'build', record: kindId, scene, year, season: revision?.season ?? 0, title: 'A new kind of place: ' + kind.name,
+    places: first ? [placeMoment(world, first.id)!] : [], people: (first?.builders ?? []).map(id => momentPerson(world, id, 'builder')), lines: [],
+    thread: world.threads?.[kind.createdBy] ? kind.createdBy : null, event: null, project, durationMs: 6000,
+    source: 'codex', family: kind.renderFamily, codexKind: kind.id };
+}
+export function ruleMoment(world: World, ruleId: string, scene: number): MomentView | null {
+  const rule = world.settlementRules?.[ruleId];
+  if (!rule) return null;
+  const first = rule.revisions[0];
+  const places = rule.places.map(id => placeMoment(world, id)).filter((item): item is MomentPlace => !!item);
+  return { id: ruleId + '@rule', kind: 'gathering', record: ruleId, scene, year: first?.year ?? rule.start, season: first?.season ?? 0,
+    title: (rule.compiled ? 'Institution: ' : 'Rule: ') + rule.text, places, people: rule.parties.slice(0, 8).map(id => momentPerson(world, id, 'party')),
+    lines: rule.compiled ? [rule.compiled.who, rule.compiled.what, rule.compiled.when].filter(Boolean).map(text => ({ from: '', name: 'Compiled', kind: 'engine' as const, text, year: first?.year ?? 0, season: first?.season ?? 0, thread: rule.thread ?? '' })) : [],
+    thread: rule.thread, event: null, project: null, durationMs: 5000, source: 'rule', family: places[0]?.archetype ?? null };
+}
+// ---------------------------------------------------------------- "Still hardcoded" (docs/hardcoded-rules.md, read-only)
+
+export type LawRow = { id: string; rule: string; owner: string; status: string; where: string; section: string };
+/** The Law and Plumbing rows of the hardcoded-rules inventory (also every row still hardcoded, flagged by status). */
+export function parseHardcodedRules(markdown: string): { rows: LawRow[]; counts: Record<string, number> } {
+  const rows: LawRow[] = [];
+  let section = '';
+  for (const line of markdown.split('\n')) {
+    const heading = /^##\s+(.+)$/.exec(line);
+    if (heading) { section = heading[1].trim(); continue; }
+    const cells = line.split('|').slice(1, -1).map(cell => cell.trim());
+    if (cells.length !== 5 || !/^[A-Z]\d+$/.test(cells[0])) continue;
+    rows.push({ id: cells[0], rule: cells[1], owner: cells[2].replace(/\*\*/g, ''), status: cells[3], where: cells[4], section });
+  }
+  const counts: Record<string, number> = {};
+  for (const row of rows) { const key = statusKey(row.status); counts[key] = (counts[key] ?? 0) + 1; }
+  return { rows, counts };
+}
+/** The first word of a status cell: law, plumbing, hardcoded, moved or removed. */
+export const statusKey = (status: string) => (/^(law|plumbing|hardcoded|moved|removed)/i.exec(status.replace(/\*\*/g, '').trim())?.[1] ?? 'other').toLowerCase();
+
+// ---------------------------------------------------------------- live feed (new scenes since a revision)
+
+export type FeedScene = { number: number; year: number; season: number; markers: MomentMarker[] };

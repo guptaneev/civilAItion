@@ -7,7 +7,8 @@ import type { BehaviorProfile, ProfileRef } from '../contracts/settlement.ts';
 // `<id>.json` holds the current version of a profile, and `<id>@<version>.json` keeps a version a run has recorded
 // once the current file moves on. A run records the id and version it used, so replay and comparison stay exact.
 
-export const defaultProfileRef: ProfileRef = { id: 'default', version: '1' };
+/** New runs use this profile version. Version 1 (the rules '3' text, verbatim) is archived as default@1.json. */
+export const defaultProfileRef: ProfileRef = { id: 'default', version: '2' };
 const directory = new URL('../scenarios/profiles/', import.meta.url);
 const loaded = new Map<string, BehaviorProfile>();
 
@@ -32,3 +33,14 @@ export const profileOf = (world: World): BehaviorProfile => {
   const ref = world.settlement?.profile ?? defaultProfileRef;
   return loadProfile(ref.id, ref.version);
 };
+
+/** The live seat count, written into the resident instructions where the profile says `{seats}` (A3: never a fixed count). */
+export function seatPhrase(world: World) {
+  const seats = Object.values(world.settlement?.seats ?? {});
+  const held = seats.filter(seat => seat.holder && world.people?.[seat.holder]?.alive).length;
+  return seats.length + (seats.length === 1 ? ' seat' : ' seats') + (held === seats.length ? '' : ' (' + held + ' held)');
+}
+/** A profile's resident instructions for this world: placeholders filled from live state, nothing else changed. */
+export function residentInstructionsFor(world: World, profile: BehaviorProfile = profileOf(world)) {
+  return profile.residentInstructions.replaceAll('{seats}', seatPhrase(world));
+}

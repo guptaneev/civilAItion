@@ -162,7 +162,10 @@ test('each recorded moment kind picks a template, and the moment plays from its 
   const expected = { build: 'build', repair: 'repair', damage: 'damage', flood: 'damage', abandon: 'abandon', gathering: 'gathering', dispute: 'dispute',
     succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'gathering' } as const;
   for (const kind of momentKinds) assert.equal(momentTemplate(momentsByKind[kind]), expected[kind], kind);
-  assert.deepEqual([...new Set(Object.values(expected))].sort(), [...momentTemplates].sort());
+  // Recorded kinds cover the original templates; the v4 generic fallbacks (ceremony, invention, trade, event) are reached
+  // through codex kinds, beats, rules and open-ended events (tests/settlement-v4-viewer.test.ts).
+  const generic = ['ceremony', 'invention', 'trade', 'event'];
+  assert.deepEqual([...new Set([...Object.values(expected), ...generic])].sort(), [...momentTemplates].sort());
   for (const template of momentTemplates) for (const lines of [0, 2, 20]) {
     const seconds = momentDuration(template, lines);
     assert.ok(seconds >= 3 && seconds <= 8, template + ' ' + seconds);

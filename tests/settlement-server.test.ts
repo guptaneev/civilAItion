@@ -87,7 +87,7 @@ test('a live settlement run through the fake provider matches the offline story,
     const lines = (world: typeof live) => placeHistory(world, Object.values(world.places!).find(place => place.archetype === 'store')!.id)!.history.map(line => line.kind + ':' + line.text);
     assert.deepEqual(lines(live), lines(offline), 'the provider path tells the same story as the scripted path');
     const names = new Set(log.map(entry => entry.name));
-    assert.ok(names.has('civil_resident_turn_v1') && names.has('civil_world_ruling_v1') && names.has('civil_world_turn_v1'));
+    assert.ok(names.has('civil_resident_turn_v1') && names.has('civil_world_ruling_v2') && names.has('civil_world_turn_v2'));
     assert.ok(provider.peak >= 3 && provider.peak <= 4, 'a four-resident round ran in parallel (peak ' + provider.peak + ')');
     const buckets = store.bucketSpend(store.run(run.id)!.lineage);
     assert.ok(buckets['era-0'].calls > 20);

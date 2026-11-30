@@ -22,11 +22,12 @@ test('a rules 4 world carries the codex registers, and the journal diffs, reduce
   const world = initialSettlement(grainStoreSeed, grainStoreSetup);
   assert.equal(world.settlement!.versions.rules, settlementVersions.rules);
   assert.deepEqual(Object.keys(world.codexResources!).sort(), [...stocks].sort());
-  assert.deepEqual(world.codexKinds, {});
+  // Stream A (P3): the terrain's founding camp is the one kind at founding.
+  assert.deepEqual(Object.keys(world.codexKinds!), ['camp']);
   const journal = new Journal(world, 1);
   const event = journal.emit({ category: 'ruling', title: 'Codex: new kind', detail: 'test' }, draft => { draft.codexKinds![smokehouse.id] = smokehouse; });
   assert.deepEqual(Object.keys(event.change), ['codexKinds']);
-  assert.deepEqual(reduce(world, event).codexKinds, { [smokehouse.id]: smokehouse });
+  assert.deepEqual(reduce(world, event).codexKinds, { ...world.codexKinds, [smokehouse.id]: smokehouse });
   assert.notEqual(worldHash(journal.world), worldHash(world));
   const revised = journal.emit({ category: 'ruling', title: 'Codex: correction', detail: 'test' }, draft => { draft.codexKinds![smokehouse.id].version = 2; });
   assert.equal(revised.change.codexKinds![smokehouse.id].version, 2);

@@ -80,6 +80,79 @@ export type Tier = typeof tiers[number];
 export const roundCaps: Record<Tier, number> = { routine: 1, consequential: 3, contested: 5 };
 export const reopenLimitPerEra = 4;
 
+// ==== Stream A (codex schemas, placed here so the setup, ruling and world-turn schemas can use them; see the Stream A section)
+const codexId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+const amountsSchema = (max: number) => z.array(z.strictObject({ resource: codexId, amount: z.number().min(0).max(max) })).max(6);
+/** Physical shortfalls a kind can relieve. Views list a household's physical shortfalls only; never a menu of things to build. */
+export const shortfalls = ['food', 'shelter', 'water', 'materials', 'wear', 'sickness'] as const;
+/**
+ * A kind of place as the world writes it (E3, E7 to E14, P3, W4). Every number is the world's; the engine validates
+ * conservation and bounds (settlement-world.ts `validateKind`) and applies it each season without a call.
+ */
+export const kindDraftSchema = z.strictObject({
+  id: codexId, name: z.string().trim().min(1).max(60), renderFamily: archetypeSchema, description: z.string().max(240),
+  cost: amountsSchema(60), labor: z.number().int().min(0).max(40), seasons: z.number().int().min(1).max(16),
+  /** Paid once a year by the keeper (else the owners). */
+  upkeep: amountsSchema(20),
+  /** Condition lost per season. */
+  wear: z.number().min(0).max(.25),
+  capacity: z.number().int().min(0).max(200),
+  /** Resources a place of this kind can hold, and the fraction of spoilage it prevents for them. */
+  holds: z.array(codexId).max(6), preserves: z.number().min(0).max(1),
+  /** Workers it needs each season to run (0: it runs without tending). */
+  operators: z.number().int().min(0).max(12),
+  /** Per-season inputs and outputs (outputs are scaled by `seasonal`, one multiplier per season, null: flat). */
+  inputs: amountsSchema(40), outputs: amountsSchema(40), seasonal: z.array(z.number().min(0).max(4)).length(4).nullable(),
+  relieves: z.array(z.enum(shortfalls)).max(6),
+  /** Skill names that improve the odds of building it (A10: the world names them; the bonus size is a law). */
+  skills: z.array(z.string().trim().min(1).max(40)).max(4),
+  /** Damage multiplier per hazard name (0: immune, 1: baseline). */
+  vulnerability: z.array(z.strictObject({ hazard: z.string().min(1).max(40), factor: z.number().min(0).max(3) })).max(8),
+  /** Condition a successful repair restores (0 to 1); null: the repair ruling says. */
+  repair: z.number().min(0).max(1).nullable(),
+});
+export type KindDraft = z.infer<typeof kindDraftSchema>;
+/** A resource the world adds: land resources (with zones) come only from terrain; rulings add made resources. */
+export const resourceDraftSchema = z.strictObject({
+  id: codexId, name: z.string().trim().min(1).max(40), description: z.string().max(200),
+  zones: z.array(z.string().max(40)).max(12),
+  /** Units regrown per zone per season, the most a zone holds, units one worker gathers per season (spring to winter), spoilage per season. */
+  regrowth: z.number().min(0).max(40), pool: z.number().min(0).max(400), wild: z.array(z.number().min(0).max(6)).length(4), spoilage: z.number().min(0).max(1),
+});
+export type ResourceDraft = z.infer<typeof resourceDraftSchema>;
+/** A whole terrain (W8): zones, land resources, the founding camp's kind and the founders' starting stocks (E6). Presets and world-described terrains share it. */
+export const terrainSpecSchema = z.strictObject({
+  name: z.string().trim().min(1).max(60), description: z.string().max(300),
+  zones: z.array(z.strictObject({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), name: z.string().trim().min(1).max(40), center: z.array(z.number().min(-20).max(20)).length(2),
+    exposure: z.number().int().min(0).max(3), slots: z.number().int().min(1).max(8), description: z.string().max(200) })).min(3).max(8),
+  homes: z.array(z.string().max(40)).length(4),
+  resources: z.array(resourceDraftSchema).min(1).max(10),
+  camp: kindDraftSchema,
+  startingStocks: amountsSchema(80),
+});
+export type TerrainSpec = z.infer<typeof terrainSpecSchema>;
+/** Open-ended world events (W1 to W6): the world names the event and states its physical effects, bounded by severity caps (laws). */
+export const eventSchema = z.strictObject({
+  kind: z.string().trim().min(1).max(40), zone: recordId.nullable(), severity: z.number().int().min(1).max(3), text: z.string().trim().min(1).max(240),
+  /** Which places it can damage: by their exposure, all alike, or none. */
+  reach: z.enum(['exposed', 'all', 'none']).nullable().optional(),
+  /** Condition a damaged place loses before its kind's vulnerability (capped by severity). */
+  damage: z.number().min(0).max(1).nullable().optional(),
+  effects: z.array(z.strictObject({ kind: z.enum(['resource', 'modifier']), resource: codexId, zone: recordId.nullable(),
+    /** resource: units gained per household (negative: lost as a fraction via `factor`). modifier: `factor` on gathering and output for `seasons`. */
+    amount: z.number().min(-20).max(20).nullable(), factor: z.number().min(0).max(2).nullable(), seasons: z.number().int().min(0).max(12).nullable() })).max(4).nullable().optional(),
+  /** Newcomers the world describes; residents decide where they settle and whether they get a voice. */
+  arrivals: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), age: z.number().int().min(0).max(80), skills: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), level: z.number().int().min(1).max(5) })).max(3) })).max(6).nullable().optional(),
+});
+/** A world correction (section 3b.4): revised numbers for one kind or resource, versioned in codexRevisions. */
+export const correctionSchema = z.strictObject({
+  entry: z.enum(['kind', 'resource']), id: codexId, reason: z.string().trim().min(1).max(240),
+  outputs: amountsSchema(40).nullable(), inputs: amountsSchema(40).nullable(), upkeep: amountsSchema(20).nullable(),
+  wear: z.number().min(0).max(.25).nullable(), capacity: z.number().int().min(0).max(200).nullable(),
+  regrowth: z.number().min(0).max(40).nullable(), wild: z.array(z.number().min(0).max(6)).length(4).nullable(), spoilage: z.number().min(0).max(1).nullable(),
+});
+export type Correction = z.infer<typeof correctionSchema>;
+
 // ---------------------------------------------------------------- founder profile
 
 const shortText = (max: number) => z.string().trim().min(1).max(max);
@@ -95,6 +168,8 @@ export const founderProfileSchema = z.strictObject({
     members: z.array(z.strictObject({ name: shortText(40), age: z.number().int().min(0).max(80) })).max(6),
   }),
   stocks: z.partialRecord(stockSchema, z.number().int().min(0).max(80)),
+  /** Stream B: behavior traits as descriptions (trait name -> how this founder is), never numbers. */
+  traits: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(160)).optional(),
 });
 export type FounderProfile = z.infer<typeof founderProfileSchema>;
 
@@ -119,6 +194,12 @@ export const settlementSetupSchema = z.strictObject({
   profile: z.strictObject({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), version: z.string().regex(/^[a-z0-9.-]{1,20}$/) }).optional(),
   /** Terrain and zone set (a preset id from settlement terrains). */
   terrain: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
+  /** Stream A (W8): a world-written terrain from a one-line description, recorded here at founding so replay never calls. Wins over `terrain`. */
+  terrainSpec: terrainSpecSchema.optional(),
+  /** Stream A (W8): the player's one-line terrain description. Run creation turns it into `terrainSpec` with one world call (`world_terrain`) and records both. */
+  terrainPrompt: z.string().trim().min(1).max(200).optional(),
+  /** Stream A (E6): the scenario's starting stocks for every founding household (each founder's own `stocks` still win). */
+  startingStocks: z.record(codexId, z.number().int().min(0).max(80)).optional(),
   /** Starter scenario this setup came from, if any (starting conditions only). */
   scenario: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 });
@@ -134,6 +215,26 @@ export const ruleTermsSchema = z.strictObject({
   share: shareSchema,
 });
 export type RuleTerms = z.infer<typeof ruleTermsSchema>;
+// ==== Stream C (placed here so the resident-turn schema can extend it without a load-order error)
+/**
+ * Explicit action-term fields (rows O1, O2, O4, A8, A9). Every field is nullable: null (or absent) means the terms are
+ * silent and the Law fallback applies. Stream B adds `termsCFields` to the resident-turn schema (for example
+ * `actionTermsSchema.extend(termsCFields)`); the engine reads them through `ActionTerms`.
+ */
+export const termsCFields = {
+  /** Who owns what is built: households or persons (O1). Null: the sponsor's household. */
+  owners: z.array(z.strictObject({ kind: z.enum(['person', 'household']), id: recordId })).max(8).nullable(),
+  /** Who keeps (maintains) the place or takes the role (O2, A8). Null: the sponsor for a build; for a role, the role's taker. */
+  keeper: personIdSchema.nullable(),
+  /** How the output is divided among owner households, in parts (O4). Null: an even split among owners. */
+  shares: z.array(z.strictObject({ household: recordId, parts: z.number().int().min(0).max(100) })).max(8).nullable(),
+  /** The person named heir by a hand-over of succession (A9). */
+  heir: personIdSchema.nullable(),
+  /** The seat a seat action is about, or a new seat to create when a thread or institution grants one (A9, G1). */
+  seat: seatSchema.nullable(),
+  /** The full wording of a rule, custom, agreement or institution in plain language (compiled by the world). */
+  wording: z.string().trim().max(600).nullable(),
+};
 export const actionTermsSchema = z.strictObject({
   verb: verbSchema,
   object: z.string().trim().min(1).max(160),
@@ -143,24 +244,55 @@ export const actionTermsSchema = z.strictObject({
   offer: z.strictObject({ stock: stockSchema, share: shareSchema }).nullable(),
   rule: ruleTermsSchema.nullable(),
 });
-export type ActionTerms = z.infer<typeof actionTermsSchema>;
+/** Stream C adds optional ownership, keeper, shares, heir, seat and wording fields (see `ActionTermsC` in the Stream C section). */
+export type ActionTerms = z.infer<typeof actionTermsSchema> & ActionTermsC;
+// Stream B: the provider schema is strict (every field required, nullable when it may be empty); `withNulls` fills
+// fields a recorded or scripted turn left out with null before validation, so older turns still parse. The JSON schema
+// the model sees is the strict inner one.
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const withNulls = <T extends z.ZodType>(schema: T, keys: string[]) =>
+  z.preprocess(value => isRecord(value) ? { ...Object.fromEntries(keys.map(key => [key, null])), ...value } : value, schema);
+/** The action terms a resident may give: the base terms plus Stream C's explicit owners, keeper, shares, heir, seat and wording. */
+export const residentTermsSchema = withNulls(actionTermsSchema.extend(termsCFields), Object.keys(termsCFields));
 export const replySchema = z.strictObject({
   thread: recordId,
   kind: z.enum(['accept', 'decline', 'counter', 'say']),
   text: z.string().max(300),
-  terms: actionTermsSchema.nullable(),
+  terms: residentTermsSchema.nullable(),
 });
-export type Reply = z.infer<typeof replySchema>;
-export const residentTurnSchema = z.strictObject({
+export type Reply = Omit<z.infer<typeof replySchema>, 'terms'> & { terms: ActionTerms | null };
+/** Stream B: what a resident's own reasons may cite (the engine checks the citation against their own records). */
+export const whyKinds = ['value', 'temperament', 'trait', 'memory', 'note', 'promise', 'relationship', 'handover'] as const;
+export type WhyKind = typeof whyKinds[number];
+const sourcedText = (max: number) => z.strictObject({ text: z.string().trim().min(1).max(max), from: personIdSchema.nullable() });
+const residentTurnFields = {
   replies: z.array(replySchema).max(8),
-  initiative: actionTermsSchema.nullable(),
+  initiative: residentTermsSchema.nullable(),
+  /** Why this initiative: one line citing one of the resident's own values, traits, memories, promises or relationships. */
+  why: z.strictObject({ text: z.string().trim().min(1).max(200), cites: z.strictObject({ kind: z.enum(whyKinds), ref: z.string().trim().min(1).max(160) }).nullable() }).nullable(),
   messages: z.array(z.strictObject({ to: z.array(personIdSchema).min(1).max(4), text: z.string().trim().min(1).max(300), topic: z.string().max(80).nullable() })).max(3),
   social: z.strictObject({ to: personIdSchema, text: z.string().trim().min(1).max(300), tone: z.enum(['warm', 'neutral', 'cold']) }).nullable(),
   note: z.strictObject({ kind: z.enum(['hope', 'grudge', 'promise']), text: z.string().trim().min(1).max(200), about: personIdSchema.nullable() }).nullable(),
   /** A seat holder's word to whoever holds the seat next: an heir to name (or null), and what to pass on. Kept until succession. */
   handover: z.strictObject({ heir: personIdSchema.nullable(), message: z.string().trim().max(400), promises: z.array(z.string().trim().min(1).max(160)).max(4) }).nullable(),
-});
-export type ResidentTurn = z.infer<typeof residentTurnSchema>;
+  /** Stream B (P4): ask someone to make a household together; both asking each other forms it. */
+  partner: z.strictObject({ with: personIdSchema, text: z.string().trim().max(200) }).nullable(),
+  /** Stream B (P7): parents name their newborn children. */
+  names: z.array(z.strictObject({ child: personIdSchema, name: z.string().trim().min(1).max(40) })).max(2).nullable(),
+  /** Stream B (P8): at coming of age, who you have become: values, temperament and traits, each with whom it came from (null: your own). */
+  formation: z.strictObject({
+    values: z.array(sourcedText(80)).max(4),
+    temperament: sourcedText(120).nullable(),
+    traits: z.array(z.strictObject({ trait: z.string().trim().min(1).max(40), text: z.string().trim().min(1).max(160), from: personIdSchema.nullable() })).max(6),
+  }).nullable(),
+};
+export const residentTurnSchema = withNulls(z.strictObject(residentTurnFields), ['why', 'partner', 'names', 'formation']);
+type TurnShape = z.infer<z.ZodObject<typeof residentTurnFields>>;
+/** The fields Stream B added are optional in the type (older recorded and scripted turns omit them). */
+export type ResidentTurn = Omit<TurnShape, 'replies' | 'initiative' | 'why' | 'partner' | 'names' | 'formation'> & {
+  replies: Reply[]; initiative: ActionTerms | null;
+  why?: TurnShape['why']; partner?: TurnShape['partner']; names?: TurnShape['names']; formation?: TurnShape['formation'];
+};
 
 // ---------------------------------------------------------------- world agent
 
@@ -179,7 +311,7 @@ export type Effect = z.infer<typeof effectSchema>;
 export const physicalEffectKinds = ['capacity', 'condition', 'yield', 'storage', 'stock', 'duration', 'risk'] as const;
 export const forbiddenEffectWords = ['agreement', 'rule', 'role', 'access', 'owner', 'ownership', 'maintainer', 'succession', 'heir', 'thread',
   'consent', 'relationship', 'trust', 'promise', 'law', 'custom', 'seat', 'term', 'vote'];
-export const worldRulingSchema = z.strictObject({
+const worldRulingBase = z.strictObject({
   feasible: z.boolean(),
   reason: z.string().max(300),
   objectClass: z.string().trim().min(1).max(40),
@@ -191,11 +323,28 @@ export const worldRulingSchema = z.strictObject({
   effects: z.array(effectSchema).max(6),
   risks: z.array(z.strictObject({ hazard: z.enum(hazards), note: z.string().max(160) })).max(4),
 });
+/** Stream A (E14, E15): the ruling names the codex kind: an existing kind id, or a new kind entry (and any made resources it needs). */
+const rulingKindFields = { kind: codexId.nullable(), newKind: kindDraftSchema.nullable(), newResources: z.array(resourceDraftSchema).max(3).nullable() };
+/** What the engine accepts (rules recorded before the kind fields simply lack them). */
+export const worldRulingSchema = worldRulingBase.extend({ kind: rulingKindFields.kind.optional(), newKind: rulingKindFields.newKind.optional(), newResources: rulingKindFields.newResources.optional() });
+/** What the provider is asked for: every field required (nullable), as strict structured output needs. */
+export const worldRulingProviderSchema = worldRulingBase.extend(rulingKindFields);
 export type WorldRuling = z.infer<typeof worldRulingSchema>;
 export const worldTurnSchema = z.strictObject({
-  events: z.array(z.strictObject({ kind: eventKindSchema, zone: recordId.nullable(), severity: z.number().int().min(1).max(3), text: z.string().trim().min(1).max(240) })).max(2),
+  events: z.array(eventSchema).max(2),
   note: z.string().max(200),
+  /** Stream A: revisions the world makes when the run monitor asks for a correction (section 3b.4). */
+  corrections: z.array(correctionSchema).max(3).nullable().optional(),
 });
+/** Stream A: the provider asks for every field (nullable), as strict structured output needs. */
+export const worldTurnProviderSchema = z.strictObject({
+  events: z.array(eventSchema.extend({ reach: z.enum(['exposed', 'all', 'none']).nullable(), damage: z.number().min(0).max(1).nullable(),
+    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap() })).max(2),
+  note: z.string().max(200),
+  corrections: z.array(correctionSchema).max(3).nullable(),
+});
+/** Stream A (W8): the provider shape for a world-described terrain at founding. */
+export const worldTerrainSchema = terrainSpecSchema;
 export type WorldTurn = z.infer<typeof worldTurnSchema>;
 export const narratorSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
@@ -223,6 +372,8 @@ export type Person = {
   /** Stream B: behavior traits as descriptions (never numbers the model obeys), and where they came from. */
   traits?: PersonTraits;
   influences?: Influence[];
+  /** Stream B: see `PersonAgency` in the Stream B section (partner, yearly review, initiative year, formation, naming). */
+  agency?: PersonAgency;
   skills: Record<string, Skill>;
   memory: {
     relationships: Record<PersonId, number>;
@@ -246,7 +397,9 @@ export type Household = { id: string; name: string; members: PersonId[]; stocks:
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
   year: number; season: number;
-  kind: 'planned' | 'built' | 'partial' | 'failed' | 'rule' | 'maintained' | 'lapsed' | 'damaged' | 'survived' | 'repaired' | 'denied' | 'abandoned' | 'repurposed' | 'claimed' | 'event';
+  kind: 'planned' | 'built' | 'partial' | 'failed' | 'rule' | 'maintained' | 'lapsed' | 'damaged' | 'survived' | 'repaired' | 'denied' | 'abandoned' | 'repurposed' | 'claimed' | 'event'
+    /** Stream A: a planned site that cannot start yet; the text names what it waits on. */
+    | 'stalled' | 'resumed';
   text: string; threads: string[]; project?: string; rule?: string; event?: string;
   odds?: { success: number; partial: number; failure: number }; rolled?: 'success' | 'partial' | 'failure'; roll?: number;
 };
@@ -257,6 +410,12 @@ export type Place = {
   maintainers: { by: Owner; agreement: string | null; from: number; to: number | null; person?: PersonId | null }[];
   access: string | null; holdings: Partial<Stocks>; yield: Partial<Stocks>;
   built: number | null; project: string | null; history: HistoryLine[];
+  /** Stream A: the codex kind id the place was built as (absent on rules '3' saves and on unruled planned sites). */
+  kind?: string;
+  /** Stream A: output shares by owner household (fractions), from the build terms (Stream C's ownershipFromTerms). */
+  shares?: Record<string, number> | null;
+  /** Stream A: what the place actually produced, by era index (land regrowth and gathering are never recorded here). */
+  produced?: Record<string, Partial<Stocks>>;
 };
 export type ThreadMessage = { id: string; from: PersonId; kind: Reply['kind'] | 'open' | 'message' | 'engine'; text: string; year: number; season: number; revision: number };
 export type ReopenCondition = { kind: 'withdrawal_denied'; place: string } | { kind: 'damage'; place: string } | { kind: 'shortage'; household: string } | { kind: 'raised' };
@@ -275,6 +434,10 @@ export type Thread = {
   lastRound?: number;
   /** World minute at which the pacing governor last deferred this thread (counted once per season). */
   deferredAt?: number;
+  /** Stream B (G5): rounds run in the season `minute` (consequential and contested threads may run several a season). */
+  seasonRounds?: { minute: number; count: number };
+  /** Stream B: the proposer's reason for the initiative and what it cited (checked against their own records). */
+  why?: WhyRecord | null;
 };
 export type SettlementRule = {
   id: string; kind: 'access' | 'ownership' | 'sharing' | 'succession' | 'agreement' | 'custom' | 'role'; text: string;
@@ -282,30 +445,49 @@ export type SettlementRule = {
   engineDefault?: boolean;
   /** Stream C: the world's compiled form of the rule's text, in effect once every party has accepted it. */
   compiled?: CompiledRule | null;
+  /** Stream C: the compilation's progress (absent for rules that need none), and each time a compiled effect fired. */
+  compile?: CompileState;
+  applied?: RuleApplication[];
   terms: RuleTerms | null; parties: PersonId[]; places: string[]; zone: string | null; start: number; end: number | null; thread: string | null;
   revisions: { year: number; season: number; thread: string | null; text: string }[];
 };
 export type SettlementProject = {
   id: string; verb: Verb; object: string; sponsor: PersonId; people: PersonId[]; terms: ActionTerms; thread: string | null;
-  status: 'awaiting_ruling' | 'infeasible' | 'stalled' | 'building' | 'succeeded' | 'partial' | 'failed';
+  status: 'awaiting_ruling' | 'infeasible' | 'stalled' | 'building' | 'succeeded' | 'partial' | 'failed'
+    /** Stream A: folded into an earlier stalled build of the same kind (`resumes`), or left untouched too long while stalled. */
+    | 'merged' | 'abandoned';
   key: string; ruling: { source: 'provider' | 'scripted' | 'template'; ruling: WorldRuling; adjusted: WorldRuling['odds'] } | null;
   rejections: number; place: string | null; remaining: number; started: When | null; finished: When | null;
   roll: number | null; outcome: 'success' | 'partial' | 'failure' | null;
   /** Set by a fork-from-here change: the outcome replaces the roll. */
   forced?: 'success' | 'partial' | 'failure';
+  /** Stream A: the codex kind the ruling named. */
+  kind?: string;
+  /** Stream A: why a stalled build waits, since when, and when someone last touched it. */
+  stall?: ProjectStall | null;
+  /** Stream A: the stalled project this one resumed (status 'merged'). */
+  resumes?: string | null;
 };
 export type SettlementEventRecord = {
-  id: string; kind: EventKind; zone: string | null; severity: number; text: string; year: number; season: number;
+  /** Open-ended event kind (Stream A, W1): the world names it. */
+  id: string; kind: string; zone: string | null; severity: number; text: string; year: number; season: number;
   places: { place: string; result: 'damaged' | 'survived' | 'destroyed'; roll: number; chance: number }[]; people: PersonId[];
 };
-export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provider' | 'scripted'; year: number; uses: number };
+export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provider' | 'scripted'; year: number; uses: number;
+  /** Stream A: the codex kind this cached ruling builds or repairs. */
+  kind?: string };
 /** Trigger kinds that bring residents back. Each wake records its kind for the trigger-usefulness report. */
-export const triggerKinds = ['founding', 'completion', 'failure', 'damage', 'denied', 'shortage', 'infeasible', 'stalled', 'ruling', 'broken_promise', 'maintainer_death', 'succession', 'coming_of_age', 'death', 'inheritance'] as const;
+export const triggerKinds = ['founding', 'completion', 'failure', 'damage', 'denied', 'shortage', 'infeasible', 'stalled', 'ruling', 'broken_promise', 'maintainer_death', 'succession', 'coming_of_age', 'death', 'inheritance',
+  /** Stream A: upkeep could not be paid (O3: the parties decide whether a promise was broken), newcomers arrived, a stalled site was abandoned. */
+  'upkeep', 'arrival', 'abandoned',
+  /** Stream B: a newborn to name, a household asked for, a yearly review, a physical shortfall lasting two seasons or more. */
+  'birth', 'partner', 'review', 'shortfall'] as const;
 export type TriggerKind = typeof triggerKinds[number];
 export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null; kind?: TriggerKind; deferredAt?: number };
 export type SettlementClock = { year: number; season: number };
 export type SettlementSettings = { years: number; hazard: HazardLevel; voices: boolean; script: SettlementSetup['script'] | null; narrator?: boolean };
-export type Modifier = { kind: EventKind; zone: string | null; factor: number; until: number; event: string };
+/** Stream A: `resource` limits the factor to one resource's gathering and output (null: every land resource). Kinds are open. */
+export type Modifier = { kind: string; zone: string | null; factor: number; until: number; event: string; resource?: string | null };
 export type SettlementState = {
   settings: SettlementSettings; versions: SettlementVersions; modifiers: Modifier[];
   /** Stream B: the behavior profile the run was created with (rules '4' and later). */
@@ -332,6 +514,11 @@ export type SettlementState = {
   narrations?: Record<string, Narration>;
   /** The pacing governor: a per-season allowance of resident calls, set from the dollar envelope by the server. */
   governor?: Governor;
+  /** Stream B: agency tallies and bookkeeping (see `AgencyState` in the Stream B section). */
+  agency?: AgencyState;
+  /** Stream A: zone resource pools and the economy monitor (rules '4'). */
+  economy?: EconomyState;
+  monitor?: MonitorState;
 };
 /**
  * Pacing governor state. The server computes each season's allowance (resident calls) from the era's remaining dollars,
@@ -449,7 +636,10 @@ export type MomentIndexResponse = { revision: number; markers: MomentMarker[] };
 export const forkChangeSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('founder'), person: personIdSchema,
     values: z.array(shortText(80)).max(4).optional(), temperament: z.string().trim().max(120).optional(),
-    skills: z.array(z.strictObject({ name: shortText(40), level: z.number().int().min(0).max(5) })).max(6).optional() }),
+    skills: z.array(z.strictObject({ name: shortText(40), level: z.number().int().min(0).max(5) })).max(6).optional(),
+    /** Stream B founder swap: `replace` swaps the whole founder (name, values, temperament, traits, skills; memories and grudges cleared). */
+    replace: z.boolean().optional(), name: shortText(40).optional(),
+    traits: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(160)).optional() }),
   z.strictObject({ kind: z.literal('hazard'), hazard: z.enum(hazardLevels) }),
   z.strictObject({ kind: z.literal('outcome'), project: recordId, outcome: z.enum(['success', 'partial', 'failure']) }),
   z.strictObject({ kind: z.literal('thread'), thread: recordId, status: z.enum(['agreed', 'refused']) }),
@@ -482,24 +672,24 @@ export type PauseReason = typeof pauseReasons[number];
 // in run state and replayed exactly. They live in four World registers (packages/sim/reducer.ts `registers`):
 // codexResources, codexKinds, codexTechniques, and codexRevisions (the version log, one entry per change).
 
-/** Physical shortfalls a kind can relieve. Views list a household's physical shortfalls only; never a menu of things to build. */
-export const shortfalls = ['food', 'shelter', 'water', 'materials', 'wear', 'sickness'] as const;
 export type Shortfall = typeof shortfalls[number];
 export type Hazard = typeof hazards[number];
 /** The 10 archetypes stay only as render families for the viewer; kinds are open. */
 export const renderFamilies = archetypes;
 export type RenderFamily = Archetype;
 export type ResourceAmount = { resource: ResourceId; amount: number };
-/** A resource (E1, E4, E5): where it is found, how fast it regrows per season, and how fast it spoils. */
+/** A resource (E1, E2, E4, E5): where it is found, how fast it regrows, how much one worker gathers, and how fast it spoils. */
 export type Resource = {
   id: ResourceId; name: string;
   /** Zone ids where it can be gathered; empty when it is only made. */
   zones: string[];
   /** Units regrown per zone per season (only land resources regrow). */
   regrowth: number;
-  /** Fraction lost per season when held beyond what a household can keep. */
+  /** Fraction of a household's holding lost per season (places that hold it prevent their kind's `preserves` share). */
   spoilage: number;
-  /** Project, thread or record that created the entry ('founding' for the initial set). */
+  /** Most a zone holds (land resources), and units one worker gathers per season, spring to winter. */
+  pool?: number; wild?: number[];
+  /** Project, thread or record that created the entry ('founding' for the terrain's set). */
   createdBy: string; version: number; description?: string;
 };
 /** A kind of place (E3, E7 to E14, P3, W4): what it costs, needs, makes and protects against. */
@@ -509,14 +699,20 @@ export type KindEntry = {
   /** Per-year upkeep, and condition lost per season to wear. */
   upkeep: ResourceAmount[]; wear: number;
   capacity: number;
-  /** Resources a place of this kind can hold. */
-  holds: ResourceId[];
-  /** Per-season inputs and outputs. */
-  inputs: ResourceAmount[]; outputs: ResourceAmount[];
+  /** Resources a place of this kind can hold, and the fraction of their spoilage it prevents. */
+  holds: ResourceId[]; preserves?: number;
+  /** Workers needed each season to run it (0: runs untended). */
+  operators?: number;
+  /** Per-season inputs and outputs; outputs scale by `seasonal` (spring to winter) when present. */
+  inputs: ResourceAmount[]; outputs: ResourceAmount[]; seasonal?: number[] | null;
   relieves: Shortfall[];
-  /** Damage multiplier per hazard (0 = immune, 1 = baseline). */
-  vulnerability: Partial<Record<Hazard, number>>;
-  /** Project or thread id that created it. */
+  /** Skills that improve the odds of building it (A10). */
+  skills?: string[];
+  /** Damage multiplier per hazard name (0 = immune, 1 = baseline). Event kinds are open strings. */
+  vulnerability: Record<string, number>;
+  /** Condition a successful repair restores. */
+  repair?: number | null;
+  /** Project, thread or record that created it ('founding' for the terrain's camp). */
   createdBy: string; version: number; description?: string;
 };
 /** A technique (section 3a): what it unlocks, and which kinds or skills it improves. */
@@ -530,10 +726,28 @@ export type EventEffect = {
 export type CodexRevision = {
   id: string; entry: { register: 'codexResources' | 'codexKinds' | 'codexTechniques'; id: string }; version: number;
   change: 'created' | 'corrected' | 'retired'; by: string; reason: string; year: number; season: number;
+  /** The entry's numbers before a correction (absent for created entries). */
+  before?: unknown;
 };
-/** The initial resource set: the six stocks, recorded as codex resources at founding. The engine does not read them yet. */
-export const initialResources = (zones: string[]): Resource[] => stocks.map(id => ({ id, name: id, zones: id === 'food' || id === 'timber' ? zones : [],
-  regrowth: 0, spoilage: 0, createdBy: 'founding', version: 1 }));
+/** Zone resource pools, and a pending world correction requested by the monitor. */
+export type EconomyState = {
+  pools: Record<string, Record<ResourceId, number>>;
+  correction: { reason: string; metric: string; value: number; requested: When; kinds: string[] } | null;
+  /** Seeded rotation offset for shortage withdrawals (O5). */
+  rotation: number;
+  /** Last season's places that ran short of inputs (or hands), with what they lacked. */
+  short?: Record<string, string[]>;
+};
+/** The run monitor (section 3b.4): sane-bound breaches, and whether a correction fixed them. */
+export type MonitorState = {
+  breaches: { year: number; season: number; metric: string; value: number; low: number; high: number; corrected: boolean; revision?: string }[];
+  last: { year: number; foodPerPerson: number; totals: Record<ResourceId, number> } | null;
+};
+/** A stalled build: what it waits on, since when, and when it was last touched (abandoned after a law number of years). */
+export type ProjectStall = { reason: string; waitingOn: ResourceId[]; since: When; touched: When };
+/** The resources of a terrain, as codex entries. */
+export const initialResources = (resources: ResourceDraft[]): Resource[] => resources.map(item => ({ id: item.id, name: item.name, zones: [...item.zones],
+  regrowth: item.regrowth, spoilage: item.spoilage, pool: item.pool, wild: [...item.wild], createdBy: 'founding', version: 1, description: item.description }));
 
 // ==== Stream B: agency
 // Behavior profiles: every prompt and trait description as versioned data (packages/scenarios/profiles/<id>.json,
@@ -558,40 +772,103 @@ export type BehaviorProfile = z.infer<typeof behaviorProfileSchema>;
 export type PersonTraits = Record<string, string>;
 /** Where a value, temperament or trait came from: "values from Ari; fairness learned from Bryn". */
 export type Influence = { from: PersonId; what: string; year: number };
+/** A checked `why`: the kind and reference it cited, and whether the reference is one of the proposer's own records. */
+export type WhyRecord = { text: string; kind: WhyKind | null; ref: string | null; valid: boolean };
+/** Per-person agency bookkeeping (all optional; absent for rules '3' saves). */
+export type PersonAgency = {
+  /** P4: the person they made a household with (by both asking), and whom they have asked. */
+  partner?: PersonId | null; asked?: PersonId | null;
+  /** G2: the year of their last yearly review (any call in a year counts) and of their last initiative. */
+  reviewed?: number; initiated?: number;
+  /** P8: the year their values, temperament and traits formed (founders: 0), and how. */
+  formed?: number; formedBy?: 'turn' | 'law' | 'setup';
+  /** P7: the parent who named them. */
+  namedBy?: PersonId | null;
+  /** A: the minute the engine last re-asked after a too-small initiative (once a season). */
+  reprompted?: number;
+};
+/** Run-level agency tallies: initiatives and how many cited the resident's own records, yearly reviews, shortfall streaks. */
+export type AgencyState = {
+  initiatives: number; cited: number; citedBy: Partial<Record<WhyKind, number>>;
+  /** Initiatives by people without a seat. */
+  seatless: number;
+  /** Yearly reviews: folded into another call, or standalone from the people line (and its cap). */
+  reviews: { folded: number; standalone: number; cap: number };
+  /** Household -> shortfall kind -> consecutive seasons (G2: two or more wakes the household). */
+  streaks: Record<string, Record<string, number>>;
+  households: number; formations: { turn: number; law: number }; named: number;
+};
 
 // ==== Stream C: rules & governance
 // A resident rule, custom or institution in plain language is compiled by one world call into a small checkable
 // form, shown to the thread's parties, and in effect only once they all accept it. Compiled effects may move
 // stocks, grant or hold a seat, change access, or change teaching speed. Never trust, relationships or choices.
 
-export const compiledEffectKinds = ['stock_move', 'seat_grant', 'access', 'teaching_speed'] as const;
+/**
+ * The only effect kinds a compiled rule may have. Field use per kind (every other field null):
+ * - stock_move (each season), stock_move_yearly (once a year), stock_move_once (once, when accepted): `amount` units of
+ *   `resource` from `from` to `to`. `from` and `to` are a household id or a place id; a null `from` means each household
+ *   of the rule's parties.
+ * - seat_grant: `from` names the seat (null: a new seat), `to` the person who holds it.
+ * - seat_hold: `from` names the seat (null: a new seat), kept vacant for the residents to fill.
+ * - seat_remove: `from` names the seat; its holder steps down and the seat ends.
+ * - access: who may take `resource` from `place` each season: `to` a household (null: every household), `amount` the
+ *   fraction of the holding (0 to 1). Owners not named keep their access; an owner named is limited too.
+ * - teaching_speed: `skill` (null: every skill), `amount` the speed factor for teaching.
+ */
+export const compiledEffectKinds = ['stock_move', 'stock_move_yearly', 'stock_move_once', 'seat_grant', 'seat_hold', 'seat_remove', 'access', 'teaching_speed'] as const;
 export type CompiledEffectKind = typeof compiledEffectKinds[number];
-export type CompiledEffect =
-  | { kind: 'stock_move'; from: string; to: string; resource: ResourceId; amount: number; every: 'season' | 'year' | 'once' }
-  | { kind: 'seat_grant'; seat: SeatId; to: string }
-  | { kind: 'access'; place: string; who: 'everyone' | 'owners' | 'named'; households: string[]; share: Share }
-  | { kind: 'teaching_speed'; skill: string | null; factor: number };
+export const compiledEffectSchema = z.strictObject({ kind: z.enum(compiledEffectKinds), from: z.string().max(90).nullable(), to: z.string().max(90).nullable(),
+  resource: z.string().max(40).nullable(), amount: z.number().min(-200).max(200).nullable(), place: z.string().max(90).nullable(), skill: z.string().max(40).nullable() });
+export type CompiledEffect = z.infer<typeof compiledEffectSchema>;
 export type CompiledRule = {
   who: string; what: string; amount: string; when: string; breach: string;
   effects: CompiledEffect[];
   /** Parties who have accepted the compiled form; it takes effect when every party has. */
   acceptedBy: PersonId[];
 };
-/** Provider shape `rule_compile` (placeholder: Stream C owns its final form and the engine path that requests it). */
+/**
+ * Where a rule's compilation stands. pending: awaiting the world call (`key` in SettlementInput.compilations);
+ * shown: compiled and put to the parties as a thread revision (`thread`, `revision`); accepted: in effect;
+ * empty: compiled with no enforceable effect (a record only); rejected: the world's form broke the limits (`reason`);
+ * failed: the world call failed too often; superseded: a later revision replaced it.
+ */
+export type CompileState = {
+  status: 'pending' | 'shown' | 'accepted' | 'empty' | 'rejected' | 'failed' | 'superseded';
+  key: string; attempts: number; text: string; sponsor: PersonId;
+  thread: string | null; revision: number | null; reason: string | null; requested: When; accepted: When | null;
+  /** The compiled form put to the parties (it replaces `SettlementRule.compiled` once they all accept). */
+  proposal: CompiledRule | null;
+};
+/** One time a compiled effect fired (Stream G's "institutions matter" gate reads this). */
+export type RuleApplication = { year: number; season: number; effect: CompiledEffectKind; place: string | null; resource: string | null; amount: number | null;
+  from: string | null; to: string | null; seat: SeatId | null; breach: boolean };
+/** Provider shape `rule_compile`: the world's compiled form of one plain-language rule, custom or institution. */
 export const ruleCompileSchema = z.strictObject({
   who: z.string().max(200), what: z.string().max(300), amount: z.string().max(120), when: z.string().max(120), breach: z.string().max(300),
-  effects: z.array(z.strictObject({ kind: z.enum(compiledEffectKinds), from: z.string().max(90).nullable(), to: z.string().max(90).nullable(),
-    resource: z.string().max(40).nullable(), amount: z.number().min(-200).max(200).nullable(), place: z.string().max(90).nullable(), skill: z.string().max(40).nullable() })).max(6),
+  effects: z.array(compiledEffectSchema).max(6),
   note: z.string().max(300),
 });
 export type RuleCompile = z.infer<typeof ruleCompileSchema>;
+
+// Stream C: `termsCFields` is defined above `actionTermsSchema` (the resident-turn block extends it).
+export const termsCSchema = z.strictObject(termsCFields);
+export type ActionTermsC = Partial<z.infer<typeof termsCSchema>>;
+/** What `ownershipFromTerms` returns: owners, the keeper (household and person) and output shares (fractions summing to 1). */
+export type Ownership = { owners: Owner[]; keeper: { household: string; person: PersonId } | null; shares: Record<string, number> | null };
 
 // ==== Stream G: beats
 // Story beats are detected from the records afterwards (no model calls) and are read-side only: they are never stored
 // in run state and never reach a prompt. Kinds are open strings (faction, power_concentration, feud, unusual, ...).
 
+export const beatCategories = ['politics', 'economy', 'culture', 'memory', 'survival', 'unusual'] as const;
+export type BeatCategory = typeof beatCategories[number];
 export type Beat = {
   id: string; kind: string; year: number; season: number;
+  /** Section 4c family the beat belongs to (the cross-seed gate needs at least one political beat). */
+  category: BeatCategory;
+  /** True for the "unusual" flag: a rare verb, an unprecedented kind, an outlier rule. */
+  unusual?: boolean;
   /** Record ids (threads, rules, places, events, people) the beat was detected from. */
   records: string[]; people: PersonId[]; summary: string;
 };

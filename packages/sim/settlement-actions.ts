@@ -1,12 +1,13 @@
 import type { World } from '../contracts/index.ts';
-import type { ActionTerms, Owner, Place, SeatId, SettlementRule } from '../contracts/settlement.ts';
+import type { ActionTerms, Owner, Ownership, Place, SeatId, SettlementProject, SettlementRule } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import {
   describeRule, describeTerms, eraOf, feedback, householdName, line, nameOf, order, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
   uniqueId, w, wake, when, zeros,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { seasonsPerYear } from './settlement-laws.ts';
+import { handoverPromiseCap, legacyRoleWords, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap } from './settlement-laws.ts';
+import { confirmCompiled, nextSeatId, requestCompile, teachingFactor } from './settlement-compiler.ts';
 import { threadMessage } from './settlement-threads.ts';
 import { guessArchetype, rulingKey } from './settlement-world.ts';
 
@@ -15,16 +16,52 @@ import { guessArchetype, rulingKey } from './settlement-world.ts';
 // are recorded as the residents agreed them.
 
 function owner(world: World, person: string): Owner { return { kind: 'household', id: world.people![person].household }; }
+const ownerHousehold = (world: World, item: Owner) => item.kind === 'household' ? item.id : world.people?.[item.id]?.household;
+/**
+ * Owners, keeper and output shares of a finished project, read from the agreed terms (rows O1, O2, O4). Law fallback
+ * when the terms are silent (or name no one who exists): the sponsor's household owns, the sponsor keeps, and the
+ * output is split evenly among the owner households.
+ */
+export function ownershipFromTerms(world: World, project: Pick<SettlementProject, 'sponsor' | 'terms'>): Ownership {
+  const terms = project.terms;
+  const exists = (item: Owner) => item.kind === 'household' ? !!world.households?.[item.id] : !!world.people?.[item.id];
+  const named = (terms.owners ?? []).filter(exists);
+  const sponsorHouse = world.people?.[project.sponsor]?.household;
+  // LAW O1: silent terms -> the sponsor's household owns.
+  const owners: Owner[] = named.length ? [...new Map(named.map(item => [item.kind + ':' + item.id, { kind: item.kind, id: item.id }])).values()]
+    : sponsorHouse ? [{ kind: 'household', id: sponsorHouse }] : [];
+  // LAW O2: silent terms -> the sponsor keeps.
+  const keeperId = terms.keeper && world.people?.[terms.keeper]?.alive ? terms.keeper : world.people?.[project.sponsor] ? project.sponsor : null;
+  const keeper = keeperId ? { household: world.people![keeperId].household, person: keeperId } : null;
+  const houses = [...new Set(owners.map(item => ownerHousehold(world, item)).filter((id): id is string => !!id))];
+  // LAW O4: silent terms -> an even split among owner households; named parts are normalized to fractions.
+  const parts = (terms.shares ?? []).filter(item => houses.includes(item.household) && item.parts > 0);
+  const total = parts.reduce((sum, item) => sum + item.parts, 0);
+  const shares = !houses.length ? null : total > 0
+    ? Object.fromEntries(houses.map(house => [house, round2(parts.filter(item => item.household === house).reduce((sum, item) => sum + item.parts, 0) / total)]))
+    : Object.fromEntries(houses.map(house => [house, round2(1 / houses.length)]));
+  return { owners, keeper, shares };
+}
+/** LAW G7: competing claimants are ordered by the run's seed (per claim), never by seat order. */
+export function claimOrder(world: World, people: Iterable<string>, salt: string) {
+  return [...new Set(people)].sort((a, b) => seedNumber(world.seed + ':claim:' + salt + ':' + a) - seedNumber(world.seed + ':claim:' + salt + ':' + b) || a.localeCompare(b));
+}
+/** Plain-language wording to compile, when the terms carry one (rules, customs, agreements, institutions). */
+const wordingOf = (terms: ActionTerms) => terms.wording?.trim() || null;
+const sameRuleTerms = (a: SettlementRule['terms'], b: SettlementRule['terms']) =>
+  JSON.stringify(a ? { ...a, households: [...a.households].sort() } : null) === JSON.stringify(b ? { ...b, households: [...b.households].sort() } : null);
 function placePosition(world: World, zoneId: string, index: number): [number, number] {
   const zone = st(world).zones[zoneId];
-  const angle = index * 2.399963 + (seedNumber(world.seed + ':place:' + zoneId) % 628) / 100;
-  const radius = 1.6 + 1.3 * Math.sqrt(index);
+  const angle = index * placeLayout.angle + (seedNumber(world.seed + ':place:' + zoneId) % placeLayout.offsets) / placeLayout.offsetScale;
+  const radius = placeLayout.radius + placeLayout.step * Math.sqrt(index);
   return [round2(zone.center[0] + Math.cos(angle) * radius), round2(zone.center[1] + Math.sin(angle) * radius)];
 }
 function ruleText(world: World, terms: ActionTerms) {
   return terms.rule ? describeRule(world, terms.rule) : terms.object;
 }
 export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string | null) {
+  // An agreed confirmation of a compiled rule puts the rule in force; it is not a new action.
+  if (thread && confirmCompiled(ctx, thread)) return;
   const world = w(ctx);
   const threads = thread ? [thread] : [];
   const links = [...threads];
@@ -39,13 +76,13 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
         const zone = terms.zone!;
         const index = Object.values(world.places ?? {}).filter(item => item.zone === zone).length;
         place = 'place:' + ctx.number + ':' + (Object.keys(world.places ?? {}).filter(id => id.startsWith('place:' + ctx.number + ':')).length + 1);
-        // HARDCODED E14 -> world: an unmatched build becomes a 'workshop'.
-        const archetype = guessArchetype(terms.object) ?? 'workshop';
+        // E14 (world): the codex kind decides; until the ruling, an unknown object is drawn with a placeholder family (plumbing).
+        const archetype = guessArchetype(terms.object, world) ?? plannedRenderFamily;
         const newPlace: Place = {
           id: place, name: terms.object.replace(/^(a|an|the)\s+/i, '').replace(/^./, char => char.toUpperCase()), purpose: terms.object, archetype, zone,
           position: placePosition(world, zone, index), capacity: 0, condition: 0, status: 'planned', exposure: st(world).zones[zone].exposure,
-          // HARDCODED O1 -> residents: owners are every builder's household (law fallback when terms are silent: the sponsor's household).
-          owners: [...new Map(people.map(id => [world.people![id].household, owner(world, id)])).values()], builders: [...people],
+          // O1 (residents; LAW fallback in ownershipFromTerms): the build terms name the owners.
+          owners: ownershipFromTerms(world, { sponsor, terms }).owners, builders: [...people],
           maintainers: [], access: null, holdings: {}, yield: {}, built: null, project, history: [],
         };
         ctx.journal.emit({ category: 'work', title: 'Planned: ' + newPlace.name, detail: describeTerms(world, terms), person: sponsor, subject: place, links: [place, project, ...threads] }, draft => {
@@ -74,14 +111,27 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
     case 'set_rule': case 'change_rule': setRule(ctx, sponsor, terms, thread, terms.verb === 'set_rule' ? 'set' : 'change'); return;
     case 'form_agreement': case 'amend_agreement': case 'end_agreement': case 'found_custom': {
       // PLUMBING A13: customs and agreements are deduplicated by exact text.
-      const existing = Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && rule.text === terms.object);
+      const wording = wordingOf(terms);
+      const text = wording ?? terms.object;
+      const existing = Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (rule.text === terms.object || rule.text === text));
       const id = existing?.id ?? 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
-      ctx.journal.emit({ category: 'agreement', title: (terms.verb === 'found_custom' ? 'Custom founded: ' : 'Agreement ' + terms.verb.split('_')[0] + 'ed: ') + terms.object, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
+      const ending = terms.verb === 'end_agreement';
+      // Item 5: the same text again is a reaffirmation, never a change.
+      if (existing && !ending && existing.text === text) {
+        ctx.journal.emit({ category: 'agreement', title: 'Reaffirmed: ' + existing.text, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
+          draft.settlementRules![id].parties = [...new Set([...draft.settlementRules![id].parties, ...people])];
+          if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };
+        });
+        return;
+      }
+      ctx.journal.emit({ category: 'agreement', title: (terms.verb === 'found_custom' ? 'Custom founded: ' : 'Agreement ' + terms.verb.split('_')[0] + 'ed: ') + text, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
         const prior = draft.settlementRules![id];
-        draft.settlementRules![id] = prior ? { ...prior, end: terms.verb === 'end_agreement' ? st(draft).clock.year : prior.end,
-          revisions: [...prior.revisions, { ...when(draft), thread, text: terms.object }] } : {
-          id, kind: terms.verb === 'found_custom' ? 'custom' : 'agreement', text: terms.object, terms: terms.rule, parties: [...people], places: placeId ? [placeId] : [], zone: terms.zone,
-          start: st(draft).clock.year, end: terms.verb === 'end_agreement' ? st(draft).clock.year : null, thread, revisions: [{ ...when(draft), thread, text: terms.object }] };
+        draft.settlementRules![id] = prior ? { ...prior, text: ending ? prior.text : text, end: ending ? st(draft).clock.year : prior.end, parties: [...new Set([...prior.parties, ...people])],
+          revisions: [...prior.revisions, { ...when(draft), thread, text }] } : {
+          id, kind: terms.verb === 'found_custom' ? 'custom' : 'agreement', text, terms: terms.rule, parties: [...people], places: placeId ? [placeId] : [], zone: terms.zone,
+          start: st(draft).clock.year, end: ending ? st(draft).clock.year : null, thread, revisions: [{ ...when(draft), thread, text }] };
+        // Customs and agreements are compiled by the world; what they enforce takes effect once every party accepts.
+        if (!ending) requestCompile(draft, id, sponsor, text, thread);
         if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };
       });
       return;
@@ -89,9 +139,12 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
     case 'take_role': case 'hand_over_role': case 'refuse_role': {
       const role = terms.object.trim().toLowerCase();
       if (seatRole(ctx, sponsor, terms, thread)) return;
-      const keeper = terms.verb === 'take_role' ? sponsor : terms.verb === 'hand_over_role' ? people.find(id => id !== sponsor) : undefined;
-      // HARDCODED A8 -> residents: a keeper is found by keeping words (Stream B/C: an explicit keeper field).
-      if (placeId && keeper && /\b(maint\w*|upkeep|keep\w*|care\w*|tend\w*|steward\w*|warden)\b/.test(role)) takeUpkeep(ctx, placeId, keeper, thread);
+      // A8 (residents): the terms name the keeper. Only terms that predate the field fall back to keeping words (legacyRoleWords, transitional).
+      if (terms.keeper !== undefined) { if (placeId && terms.keeper && world.people?.[terms.keeper]?.alive) takeUpkeep(ctx, placeId, terms.keeper, thread); }
+      else {
+        const keeper = terms.verb === 'take_role' ? sponsor : terms.verb === 'hand_over_role' ? people.find(id => id !== sponsor) : undefined;
+        if (placeId && keeper && legacyRoleWords.keeper.test(role)) takeUpkeep(ctx, placeId, keeper, thread);
+      }
       ctx.journal.emit({ category: 'agreement', title: nameOf(world, sponsor) + ' · ' + terms.verb.replaceAll('_', ' ') + ': ' + role, detail: describeTerms(world, terms), person: sponsor, links }, draft => {
         const gain = terms.verb === 'take_role' ? [sponsor] : terms.verb === 'hand_over_role' ? people.filter(id => id !== sponsor) : [];
         for (const id of gain) draft.people![id].roles = [...new Set([...draft.people![id].roles, role])];
@@ -109,7 +162,9 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
           moment: { kind: 'teaching', record: learner, people: [{ id: sponsor, part: 'speaker' }, { id: learner, part: 'subject' }] } }, draft => {
           const person = draft.people![learner];
           const current = person.skills[skill]?.level ?? 0;
-          person.skills[skill] = { level: Math.max(current, level - 1, 1), teacher: sponsor, year: st(draft).clock.year };
+          // Rules in force may change teaching speed (a compiled teaching_speed effect; Law bounds in teachingSpeedRange).
+          const factor = teachingFactor(draft, sponsor, learner, skill);
+          person.skills[skill] = { level: Math.max(current, Math.min(level, Math.round((level - 1) * factor)), 1), teacher: sponsor, year: st(draft).clock.year };
           remember(person, 'Learned ' + skill + ' from ' + nameOf(draft, sponsor) + ' in year ' + st(draft).clock.year);
         });
       }
@@ -135,6 +190,15 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
   const world = w(ctx);
   if (terms.rule?.kind === 'succession') {
     const text = describeRule(world, terms.rule);
+    const current = world.settlementRules![successionRuleId];
+    // Item 5: the same succession terms again are a reaffirmation, never a change (the world default becomes the residents' own rule).
+    if (!current.engineDefault && sameRuleTerms(current.terms, terms.rule)) {
+      ctx.journal.emit({ category: 'agreement', title: 'Succession rule reaffirmed', detail: text, person: sponsor, subject: successionRuleId, links: [successionRuleId, ...(thread ? [thread] : [])] }, draft => {
+        draft.settlementRules![successionRuleId].parties = [...new Set([...draft.settlementRules![successionRuleId].parties, ...terms.people])];
+        if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: successionRuleId };
+      });
+      return;
+    }
     ctx.journal.emit({ category: 'agreement', title: 'Succession rule ' + (mode === 'set' ? 'set' : 'changed'), detail: text, person: sponsor, subject: successionRuleId, links: [successionRuleId, ...(thread ? [thread] : [])] }, draft => {
       const prior = draft.settlementRules![successionRuleId];
       draft.settlementRules![successionRuleId] = { ...prior, terms: terms.rule, text, thread, engineDefault: false, parties: [...new Set([...prior.parties, ...terms.people])],
@@ -147,9 +211,17 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
   const place = world.places![placeId];
   const prior = place.access ? world.settlementRules?.[place.access] : undefined;
   const id = prior?.id ?? 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
-  const text = ruleText(world, terms);
+  const wording = wordingOf(terms);
+  const text = wording ?? ruleText(world, terms);
   const threads = thread ? [thread] : [];
   const changed = !!prior;
+  if (prior && prior.end === null && sameRuleTerms(prior.terms, terms.rule) && prior.text === text) {
+    ctx.journal.emit({ category: 'agreement', title: 'Rule reaffirmed at ' + place.name, detail: text, person: sponsor, subject: id, links: [id, placeId, ...threads] }, draft => {
+      draft.settlementRules![id].parties = [...new Set([...draft.settlementRules![id].parties, ...terms.people])];
+      if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };
+    });
+    return;
+  }
   ctx.journal.emit({ category: 'agreement', title: (changed ? 'Rule changed at ' : 'Rule set at ') + place.name, detail: text, person: sponsor, subject: id, links: [id, placeId, ...threads] }, draft => {
     const rule: SettlementRule = prior ? { ...draft.settlementRules![id], kind: terms.rule!.kind, terms: terms.rule, text,
       parties: [...new Set([...prior.parties, ...terms.people])], revisions: [...prior.revisions, { ...when(draft), thread, text }] } : {
@@ -157,6 +229,7 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
       revisions: [{ ...when(draft), thread, text }] };
     draft.settlementRules![id] = rule;
     draft.places![placeId].access = id;
+    if (wording) requestCompile(draft, id, sponsor, wording, thread);
     const now = draft.minute;
     const shortage = Object.values(draft.households ?? {}).some(house => house.unmet > 0)
       || draft.places![placeId].history.some(entry => entry.kind === 'denied' && entry.year * seasonsPerYear + entry.season >= now - seasonsPerYear);
@@ -246,20 +319,24 @@ function takeUpkeep(ctx: Ctx, placeId: string, keeper: string, thread: string | 
     line(draft, placeId, { kind: 'maintained', text: 'Upkeep taken on by ' + nameOf(draft, keeper), threads: thread ? [thread] : [] });
   });
 }
-/** Naming an heir, handing a seat over, refusing to be heir, or taking a vacant seat. Returns false for other roles. */
+/**
+ * Naming an heir, handing a seat over, refusing to be heir, taking a vacant seat, or creating a new seat. Returns false
+ * for other roles. A9 (residents): the terms' `heir` and `seat` fields say what the role is about; only terms that
+ * predate the fields fall back to the role's words (legacyRoleWords, transitional).
+ */
 function seatRole(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string | null) {
   const world = w(ctx);
+  const explicit = terms.heir !== undefined || terms.seat !== undefined;
   const role = terms.object.toLowerCase();
-  // HARDCODED A9 -> residents: heir, successor and seat roles are detected by words (Stream B/C: explicit fields).
-  const heirWords = /\b(heir|successor|succession|inherit\w*)\b/.test(role), seatWords = /\bseat\b/.test(role);
+  const mentioned = explicit ? terms.seat ?? undefined : legacyRoleWords.seatId.exec(role)?.[0];
+  const heirWords = explicit ? !!terms.heir : legacyRoleWords.heir.test(role);
+  const seatWords = explicit ? !!terms.seat : legacyRoleWords.seat.test(role);
   if (!heirWords && !seatWords) return false;
-  // Seat ids are open (`seat-N`); a named seat counts only if it exists.
-  const mentioned = /seat-[a-z0-9]+(?:-[a-z0-9]+)*/.exec(role)?.[0];
   const named: SeatId | undefined = mentioned && st(world).seats[mentioned] ? mentioned : undefined;
   const own = world.people![sponsor].seat;
-  const other = terms.people.find(id => id !== sponsor && world.people?.[id]?.alive);
+  const other = (explicit && terms.heir && world.people?.[terms.heir]?.alive ? terms.heir : undefined) ?? terms.people.find(id => id !== sponsor && world.people?.[id]?.alive);
   if (terms.verb === 'refuse_role') {
-    const seats = seatOrder(world).filter(seat => st(world).seats[seat].heir === sponsor);
+    const seats = seatOrder(world).filter(seat => st(world).seats[seat].heir === sponsor && (!named || seat === named));
     if (!seats.length) return false;
     ctx.journal.emit({ category: 'agreement', title: nameOf(world, sponsor) + ' refused to be heir', detail: seats.join(', '), person: sponsor, links: thread ? [thread] : [] }, draft => {
       for (const seat of seats) { st(draft).seats[seat].heir = null; wake(draft, st(draft).seats[seat].holder, nameOf(draft, sponsor) + ' refused to be your heir.', seat, null, 'succession'); }
@@ -272,8 +349,23 @@ function seatRole(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string 
     return true;
   }
   if (terms.verb === 'take_role' && seatWords) {
-    const seat = named && !st(world).seats[named].holder ? named : seatOrder(world).find(item => !st(world).seats[item].holder);
     const taker = own ? other : sponsor;
+    // G1 (residents): a seat that does not exist yet is created when every seat holder agreed in a contested thread (cap: seatCap, plumbing).
+    if (explicit && mentioned && !named) {
+      const record = thread ? world.threads?.[thread] : undefined;
+      const allAgreed = !!record && record.tier === 'contested' && seatHolders(world).every(holder => record.parties.includes(holder) && record.responses[holder] === 'accept');
+      const problem = !allAgreed ? 'A new seat needs every seat holder to agree in a contested thread.'
+        : Object.keys(st(world).seats).length >= seatCap ? 'The settlement already has ' + seatCap + ' seats.'
+        : !taker || world.people![taker].seat ? 'Name who takes the new seat (someone without one).' : null;
+      if (problem) { feedback(ctx, sponsor, problem, thread ? [thread] : []); return true; }
+      const seat = st(world).seats[mentioned] ? nextSeatId(world) : mentioned;
+      ctx.journal.emit({ category: 'agreement', title: 'New seat ' + seat, detail: describeTerms(world, terms), person: sponsor, subject: seat, links: thread ? [thread] : [] }, draft => {
+        st(draft).seats[seat] = { id: seat, holder: null, heir: null, handover: null, history: [] };
+      });
+      succeed(ctx, seat, taker!, 'chosen by the residents', thread);
+      return true;
+    }
+    const seat = named && !st(world).seats[named].holder ? named : seatOrder(world).find(item => !st(world).seats[item].holder);
     if (!seat || !taker || world.people![taker].seat) { feedback(ctx, sponsor, 'There is no vacant seat to take (or the person already holds one).', thread ? [thread] : []); return true; }
     succeed(ctx, seat, taker, 'chosen by the residents', thread);
     return true;
@@ -319,7 +411,7 @@ export function succeed(ctx: Ctx, seat: SeatId, heir: string, reason: string, th
     if (out) {
       const matters = out.memory.openMatters;
       next.memory.openMatters = [...new Set([...next.memory.openMatters, ...matters])];
-      next.memory.handover = { from: outgoing!, seat, year, message: handover?.message ?? '', promises: [...(handover?.promises ?? []), ...(out.memory.promises ?? []).filter(item => item.kept === null).map(item => item.text)].slice(0, 8),
+      next.memory.handover = { from: outgoing!, seat, year, message: handover?.message ?? '', promises: [...(handover?.promises ?? []), ...(out.memory.promises ?? []).filter(item => item.kept === null).map(item => item.text)].slice(0, handoverPromiseCap),
         openMatters: matters, values: out.values };
       for (const item of Object.values(draft.threads ?? {})) {
         if (!['open', 'parked'].includes(item.status) || !item.parties.includes(outgoing!)) continue;

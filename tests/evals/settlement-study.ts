@@ -13,6 +13,8 @@ import { budgetConfig, eraStatus } from '../../packages/sim/settlement-budget.ts
 import type { Spend } from '../../packages/sim/settlement-budget.ts';
 import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
 import { chattyAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
+import { failedGates, societyGates } from './settlement-gates.ts';
+import type { GateRun } from './settlement-gates.ts';
 
 // The settlement-v1 study runner: N seeds for Y years (plus repeats and change-one-founder variants), under an
 // explicit total dollar cap it refuses to exceed. Offline by default with a fake transport; it makes live calls
@@ -34,8 +36,14 @@ export type StudyOptions = {
 };
 /** The live phase 3 average cost per call on gpt-5.4-mini, used to project a century from a measured call rate. */
 export const liveCallCost = .0044;
-/** Default study database, so runs can be opened in the viewer afterwards. */
-export const defaultStudyDatabase = '.data/settlements.sqlite';
+/**
+ * Each study writes its own database file by default, so it never collides with a running dev server's database
+ * ("database is locked"). Pass --database .data/settlements.sqlite to write into the viewer's database instead
+ * (with the dev server stopped), or open the study file with `CIVIL_DB=<file> npm run dev`.
+ */
+export const studyDatabase = (stamp = new Date().toISOString()) => '.data/studies/study-' + stamp.replace(/[:.]/g, '-') + '.sqlite';
+/** The dev server's database: a study may write there only when nothing else holds it. */
+export const sharedDatabase = '.data/settlements.sqlite';
 /** A run paused by a provider fault is retried this many times (with backoff) before the study gives up on it. */
 const providerRetries = 12;
 type RunResult = Awaited<ReturnType<typeof studyRun>>;
@@ -100,7 +108,8 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const bindings = store.attemptsForRun(run.id).map(row => String(row.binding));
   const duplicateBindings = bindings.length - new Set(bindings).size;
   const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status) }));
-  return { plan, run: store.run(run.id)!, world: head.state, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
+  const scenes = store.history(run.id, head.number);
+  return { plan, run: store.run(run.id)!, world: head.state, scenes, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
 }
 
 // ---------------------------------------------------------------- metrics
@@ -201,6 +210,11 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
   const all = <T>(test: (run: typeof runs[number]) => T) => runs.map(test);
   const measured = (target: string, values: (number | null)[], ok: (value: number) => boolean) =>
     ({ target, value: values, pass: values.length && values.every(value => value !== null) ? values.every(value => ok(value!)) : null, ...(values.some(value => value === null) ? { note: 'not measured: the runs did not reach the eras this gate compares' } : {}) });
+  // Section 8.3 society gates (Stream G): hard FAIL gates on what the residents actually built, chose and diverged on.
+  const scenario = scenarioById(options.scenario);
+  const scenarioText = scenario ? [scenario.title, scenario.description] : [];
+  const gateRuns: GateRun[] = results.map(result => ({ label: result.plan.label, seed: result.plan.seed, arm: result.plan.arm, world: result.world, scenes: result.scenes, corpus: scenarioText }));
+  const society = societyGates(gateRuns);
   const gates = {
     blendedPerCall: { target: '≤ $0.011', value: calls ? round(totalSpend / calls, 5) : 0, pass: calls ? totalSpend / calls <= .011 : null },
     projectedCentury: { target: '≤ $16 (hard ≤ $25)', value: all(run => run.projectedCentury), pass: all(run => run.projectedCentury <= 16).every(Boolean), hard: all(run => run.projectedCentury <= 25).every(Boolean) },
@@ -215,6 +229,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
     traceToDecision: { target: '≥ 80% of standing places and rules', value: all(run => run.trace.share), pass: all(run => run.trace.share >= .8).every(Boolean) },
     verify: { target: '< 30 s', value: all(run => run.verifySeconds), pass: options.verify === false ? null : all(run => run.verified && run.verifySeconds < 30).every(Boolean) },
     ...(variantGate ? { changeOneFounder: { target: 'variants differ from baselines more than baselines differ', value: variantGate, pass: variantGate.pass } } : {}),
+    ...society,
   };
   const triggers: Record<string, { wakes: number; changed: number; useful: number }> = {};
   for (const run of runs) for (const [kind, item] of Object.entries(run.triggers)) {
@@ -223,7 +238,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
   for (const item of Object.values(triggers)) item.useful = item.wakes ? round(item.changed / item.wakes, 3) : 0;
   return { live: options.live, scenario: options.scenario, years: options.years, maxDollars: options.maxDollars, perRunCap: $(perRunCap), totalSpend: round(totalSpend), calls,
     duplicateBindings: results.reduce((sum, result) => sum + result.duplicateBindings, 0),
-    runs, triggerUsefulness: triggers, repeats, gates };
+    runs, triggerUsefulness: triggers, repeats, gates, failed: failedGates(society) };
 }
 
 export async function runSettlementStudy(options: StudyOptions) {
@@ -232,7 +247,10 @@ export async function runSettlementStudy(options: StudyOptions) {
   if (!options.live && !options.transport) options.transport = options.agents === 'chatty' ? settlementTransport(chattyAgents, { usage: liveLikeUsage }) : settlementTransport(studyAgents);
   if (options.database && options.database !== ':memory:') mkdirSync(dirname(resolve(options.database)), { recursive: true });
   // Live transport is the real fetch; offline it is the fake, which never leaves the process.
-  const built = buildServer({ database: options.database ?? ':memory:', transport: options.live ? fetch : options.transport, envKey: options.live ? options.key : 'sk-study-offline-0000000000', fixtures: true, clock: options.clock });
+  let built: ReturnType<typeof buildServer>;
+  try {
+    built = buildServer({ database: options.database ?? ':memory:', transport: options.live ? fetch : options.transport, envKey: options.live ? options.key : 'sk-study-offline-0000000000', fixtures: true, clock: options.clock });
+  } catch (error) { throw lockedError(error, options.database); }
   try {
     await built.provider.connect(null, false, randomUUID());
     if ((await built.provider.test(randomUUID())).state !== 'ready') throw new Error('The provider is not ready.');
@@ -240,13 +258,21 @@ export async function runSettlementStudy(options: StudyOptions) {
     built.store.nextBudget(Math.max(usage.limit, requestLimits.maxInstallation), Math.min(requestLimits.maxSpend, Math.max(usage.spendLimit, Math.ceil(options.maxDollars * 1_000_000))));
     options.log?.('Study: ' + plans.length + ' runs × ' + options.years + ' years, $' + options.maxDollars + ' total cap ($' + round($(perRun), 2) + ' per run), ' + (options.live ? 'LIVE' : 'offline fake transport'));
     const results: RunResult[] = [];
+    built.store.list();
     if (options.parallel) results.push(...await Promise.all(plans.map(plan => studyRun(built, plan, perRun, options))));
     else for (const plan of plans) { options.log?.('Run ' + plan.label); results.push(await studyRun(built, plan, perRun, options)); }
     const spent = built.store.usage(null);
     const result = report(results, options, perRun);
     if (result.totalSpend > options.maxDollars + 1e-6) throw new Error('Spend exceeded the study cap (' + result.totalSpend + ' > ' + options.maxDollars + ').');
     return { ...result, ledger: { confirmed: $(spent.confirmed), reserved: $(spent.reserved) } };
-  } finally { await built.app.close(); }
+  } catch (error) { throw lockedError(error, options.database); } finally { await built.app.close(); }
+}
+
+/** A clear message for a database another process (usually `npm run dev`) holds. */
+function lockedError(error: unknown, database: string | undefined) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!/database is locked|SQLITE_BUSY/i.test(message)) return error;
+  return new Error('The study database ' + (database ?? '') + ' is locked by another process (is `npm run dev` running?). Stop it, or run the study on its own file: omit --database (the default writes .data/studies/study-<time>.sqlite).');
 }
 
 export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>) {
@@ -259,7 +285,12 @@ export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>)
     if (Object.keys(run.resumed).length) lines.push('  resumed: ' + Object.entries(run.resumed).map(([code, count]) => count + ' × ' + code).join(', '));
   }
   lines.push('', 'Gates:');
-  for (const [name, gate] of Object.entries(result.gates)) lines.push('  ' + (gate.pass === null ? ('note' in gate ? 'NOT MEASURED' : '–') : gate.pass ? 'PASS' : 'FAIL') + ' ' + name + ' (' + gate.target + '): ' + JSON.stringify(gate.value));
+  for (const [name, gate] of Object.entries(result.gates)) {
+    const severity = 'severity' in gate ? gate.severity : null;
+    lines.push('  ' + (gate.pass === null ? ('note' in gate ? 'NOT MEASURED' : '–') : gate.pass ? 'PASS' : severity === 'soft' ? 'FAIL (soft)' : 'FAIL') + ' ' + name + ' (' + gate.target + ')'
+      + ('note' in gate && gate.note ? ' — ' + gate.note : '') + ': ' + JSON.stringify(gate.value).slice(0, severity ? 400 : 4000));
+  }
+  if (result.failed.length) lines.push('', 'FAIL: ' + result.failed.length + ' society gate' + (result.failed.length > 1 ? 's' : '') + ' failed (' + result.failed.join(', ') + ').');
   lines.push('', 'Trigger usefulness: ' + Object.entries(result.triggerUsefulness).map(([kind, item]) => kind + ' ' + item.changed + '/' + item.wakes).join(', '));
   return lines.join('\n');
 }
@@ -268,7 +299,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const { values } = parseArgs({ options: {
     seeds: { type: 'string', default: '3' }, 'seed-list': { type: 'string' }, years: { type: 'string', default: '25' }, 'max-dollars': { type: 'string' },
     repeats: { type: 'string', default: '1' }, 'variant-seat': { type: 'string' }, scenario: { type: 'string', default: 'riverbank' }, hazard: { type: 'string' },
-    live: { type: 'boolean', default: false }, database: { type: 'string', default: defaultStudyDatabase }, parallel: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
+    live: { type: 'boolean', default: false }, database: { type: 'string' }, parallel: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
     chatty: { type: 'boolean', default: false }, 'project-at': { type: 'string' },
     output: { type: 'string' }, json: { type: 'boolean', default: false },
   } });
@@ -280,11 +311,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (values.hazard && !['calm', 'normal', 'harsh'].includes(values.hazard)) throw new Error('Hazard is calm, normal or harsh.');
   if (values['max-dollars'] === undefined) throw new Error('Pass --max-dollars: the study refuses to run without an explicit total cap.');
   const options: StudyOptions = { seeds, years, repeats, maxDollars: Number(values['max-dollars']), variantSeat: values['variant-seat'] === undefined ? null : Number(values['variant-seat']),
-    scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, key: process.env.OPENAI_API_KEY, database: values.database,
+    scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, key: process.env.OPENAI_API_KEY, database: values.database ?? studyDatabase(),
     parallel: values.parallel!, narrator: values.narrator!, log: line => console.error(line), agents: values.chatty ? 'chatty' : 'study',
     ...(values['project-at'] ? { projectAt: Number(values['project-at']) } : {}) };
   if (options.variantSeat !== null && !(options.variantSeat >= 0 && options.variantSeat <= 3)) throw new Error('--variant-seat is 0 to 3.');
   const result = await runSettlementStudy(options);
   if (values.output) writeFileSync(values.output, JSON.stringify(result, null, 2));
   console.log(values.json ? JSON.stringify(result, null, 2) : readable(result));
+  console.error('Study database: ' + options.database + ' (open it with CIVIL_DB=' + options.database + ' npm run dev)');
+  // A failing society gate fails the run.
+  if (result.failed.length) process.exitCode = 1;
 }

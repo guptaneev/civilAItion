@@ -30,6 +30,7 @@
     "rule:review-protection": "node tests/evals/review-protection.ts",
     "scenario:grain-store": "node tests/evals/grain-store.ts",
     "eval:settlement": "node --env-file-if-exists=.env tests/evals/settlement-study.ts",
+    "eval:tuning": "node tests/evals/settlement-tuning.ts",
     "record:settlement": "node tests/evals/settlement-record.ts"
   },
   "dependencies": {

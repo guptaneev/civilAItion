@@ -1,13 +1,15 @@
 import type { World } from '../contracts/index.ts';
-import type { FounderProfile, Person, SeatId } from '../contracts/settlement.ts';
+import type { FounderProfile, Influence, Person, ResidentTurn, SeatId } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import { householdEmptied, succeed } from './settlement-actions.ts';
 import {
-  ageOf, householdName, isAdult, line, nameOf, placeOwnerVoices, remember, seatHolderOf, seatHolders, seatOrder, slug, st, successionRuleId, uniqueId, w, wake,
+  ageOf, feedback, householdName, isAdult, line, nameOf, order, ownersHouseholds, placeOwnerVoices, remember, seatHolderOf, seatHolders, seatOrder, slug, st, successionRuleId, uniqueId, w, wake,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { adultAge, birthChance, carerMaxAge, causeAges, departure, mortality } from './settlement-laws.ts';
-import { callable } from './settlement-threads.ts';
+import { adultAge, apprenticeLevel, autoCouple, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons } from './settlement-laws.ts';
+import { demographyFor, householdShortfalls } from './settlement-needs.ts';
+import { shelterCapacity } from './settlement-economy.ts';
+import { agencyOf, callable } from './settlement-threads.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -20,29 +22,28 @@ export function tally(world: World, key: Tally) {
   s.demography = { births: 0, deaths: 0, departures: 0, successions: 0, comingOfAge: 0, ...s.demography };
   s.demography[key]++;
 }
-const chance = (seed: string, key: string) => (seedNumber(seed + ':people:' + key) % 10000) / 10000;
+const chance = (seed: string, key: string) => (seedNumber(seed + ':people:' + key) % chanceResolution) / chanceResolution;
 /** P1 and P2 are laws (settlement-laws.ts); re-exported here for existing callers. */
 export { birthChance, mortality };
 
+/**
+ * A new person. Founders carry their setup profile (values, temperament, traits, skills). Newborns start blank and form at
+ * coming of age from their parents' and teachers' recorded influence (P8, `formPerson`); newcomers are described by the world.
+ */
 export function newPerson(id: string, name: string, born: number, household: string, seat: SeatId | null, profile?: FounderProfile, generation = 1): Person {
-  // HARDCODED P8 -> residents: newborns and newcomers start blank (no values, temperament or skills); Stream B forms them from parents and teachers.
   return {
     id, name, born, household, seat, parents: [], children: [], alive: true, died: null, roles: [], generation,
     values: profile?.values ?? [], temperament: profile?.temperament ?? '',
+    ...(profile ? { traits: Object.fromEntries(Object.entries(profile.traits ?? {}).map(([trait, text]) => [trait.toLowerCase(), text])), agency: { formed: 0, formedBy: 'setup' as const } } : {}),
     skills: Object.fromEntries((profile?.skills ?? []).map(skill => [skill.name.toLowerCase(), { level: skill.level, teacher: null, year: 0 }])),
     memory: { relationships: {}, notes: [], openMatters: [], events: [], feedback: [], inbox: [], stances: {}, promises: [], handover: null },
   };
 }
 
-// HARDCODED P3 -> world: 5 free camp places per household, each dwelling counted at 2 to 8 (half when damaged).
-/** Room for people: the camp shelter every household starts with (about five), plus the dwellings it owns. */
-export function housing(world: World, house: string) {
-  const dwellings = Object.values(world.places ?? {}).filter(place => place.archetype === 'dwelling' && ['in_use', 'damaged'].includes(place.status) &&
-    place.owners.some(owner => owner.kind === 'household' && owner.id === house));
-  return 5 + dwellings.reduce((sum, place) => sum + Math.min(8, Math.max(2, place.capacity)) * (place.status === 'damaged' ? .5 : 1), 0);
-}
+/** P3 (world): room for people is the shelter the household's places give (Stream A's codex: kinds that relieve shelter, the founding camp among them). */
+export const housing = (world: World, house: string) => shelterCapacity(world, house);
 
-// HARDCODED P7 -> residents: children are named from 24 syllables (Stream B: parents name them on the birth wake).
+// LAW P7 (fallback): a newborn's provisional name from 24 syllables; parents name the child on the birth wake (`nameChildren`).
 const syllables = ['ar', 'be', 'cal', 'da', 'el', 'fen', 'ga', 'hal', 'is', 'jo', 'ka', 'lin', 'ma', 'nor', 'os', 'pe', 'ra', 'sel', 'ta', 'ul', 'ver', 'wen', 'yr', 'zo'];
 function childName(world: World, key: string) {
   const a = seedNumber(world.seed + ':name:' + key), b = seedNumber(world.seed + ':name2:' + key);
@@ -50,12 +51,18 @@ function childName(world: World, key: string) {
   return name[0].toUpperCase() + name.slice(1);
 }
 const related = (world: World, a: Person, b: Person) => a.parents.includes(b.id) || b.parents.includes(a.id) || a.parents.some(id => b.parents.includes(id));
-// HARDCODED P4 -> residents: couples form automatically from unrelated adults aged 18 to 45 in one household.
-/** A pair of unrelated adults of child-bearing age sharing a household. Who lives with whom is the residents' choice. */
+const partnerOf = (world: World, person: Person) => { const id = person.agency?.partner; return id && world.people?.[id]?.alive ? world.people[id] : null; };
+/**
+ * The couple of a household for births. Residents' own choice comes first (P4: two people who both asked to make a
+ * household together); the Law fallback pairs unrelated adults of child-bearing age who have chosen nobody.
+ */
+// LAW P4 (fallback): when nobody has chosen, an unrelated pair aged 18 to 45 sharing a household is a couple.
 function couple(world: World, house: string): [Person, Person] | null {
-  const adults = (world.households![house].members.map(id => world.people![id]).filter(person => person?.alive && ageOf(world, person) >= 18 && ageOf(world, person) <= 45))
+  const adults = (world.households![house].members.map(id => world.people![id]).filter(person => person?.alive && ageOf(world, person) >= autoCouple.minAge && ageOf(world, person) <= autoCouple.maxAge))
     .sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
-  for (let i = 0; i < adults.length; i++) for (let j = i + 1; j < adults.length; j++) if (!related(world, adults[i], adults[j])) return [adults[i], adults[j]];
+  for (const person of adults) { const partner = partnerOf(world, person); if (partner && adults.includes(partner)) return [person, partner]; }
+  const free = adults.filter(person => !partnerOf(world, person));
+  for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) if (!related(world, free[i], free[j])) return [free[i], free[j]];
   return null;
 }
 
@@ -104,9 +111,10 @@ export function die(ctx: Ctx, id: string, cause: string, departure = false) {
     if (!record.seat) wake(draft, seatHolderOf(draft, record.household), record.name + (departure ? ' left the settlement (' : ' died (') + cause + ').', id, null, 'death');
   });
   const seat = world.people![id].seat;
+  inheritanceReview(ctx, id, departure);
   if (seat) {
     const next = successorFor(w(ctx), seat, id);
-    if (next.person) succeed(ctx, seat, next.person, next.reason, null);
+    if (next.person) { succeed(ctx, seat, next.person, next.reason, null); inheritanceWake(ctx, next.person, id, departure); }
     else ctx.journal.emit({ category: 'agreement', title: seat + ' is empty', detail: 'No heir or successor under the succession rule. The residents decide who takes it.', subject: seat, links: [id],
       moment: { kind: 'succession', record: seat, people: [{ id, part: 'outgoing' }] } }, draft => {
       const record = st(draft).seats[seat];
@@ -143,6 +151,10 @@ export function yearEnd(ctx: Ctx, year: number) {
       remember(draft.people![person.id], 'Came of age in year ' + st(draft).clock.year);
     });
   }
+  // P8 (Law fallback): an adult who never formed (no coming-of-age call, or it formed nothing) forms from parents and teachers.
+  for (const person of Object.values(w(ctx).people ?? {}).filter(item => item.alive).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (needsFormation(w(ctx), person.id) && !st(w(ctx)).wakes.some(item => item.person === person.id && item.kind === 'coming_of_age')) formPerson(ctx, person.id, null);
+  }
   // Deaths.
   for (const person of Object.values(w(ctx).people ?? {}).filter(item => item.alive).sort((a, b) => a.id.localeCompare(b.id))) {
     const world = w(ctx);
@@ -150,7 +162,8 @@ export function yearEnd(ctx: Ctx, year: number) {
     const house = world.households![person.household];
     const age = ageOf(world, person);
     const carers = house.members.filter(id => id !== person.id && world.people![id]?.alive && ageOf(world, world.people![id]) >= adultAge && ageOf(world, world.people![id]) < carerMaxAge).length;
-    if (chance(seed, 'death:' + person.id + ':' + year) >= mortality(age, house.shortSeasons ?? 0, carers === 0)) continue;
+    // P1: the Law base, times Stream A's codex modifiers (crowding, and places that relieve shelter, water or sickness).
+    if (chance(seed, 'death:' + person.id + ':' + year) >= mortality(age, house.shortSeasons ?? 0, carers === 0) * demographyFor(world, house.id).mortality) continue;
     const s = st(world);
     if (person.seat && (s.exempt?.used ?? 0) < (s.exempt?.cap ?? 0)) {
       ctx.journal.emit({ category: 'world', title: person.name + ' is failing', detail: causeOf(world, person), person: person.id, subject: person.id }, draft => {
@@ -165,7 +178,7 @@ export function yearEnd(ctx: Ctx, year: number) {
     const pair = couple(world, house.id);
     if (!pair) continue;
     const living = house.members.filter(id => world.people![id]?.alive).length;
-    if (chance(seed, 'birth:' + house.id + ':' + year) >= birthChance(house.shortSeasons ?? 0, living >= housing(world, house.id))) continue;
+    if (chance(seed, 'birth:' + house.id + ':' + year) >= birthChance(house.shortSeasons ?? 0, demographyFor(world, house.id).crowded || living >= housing(world, house.id))) continue;
     const name = childName(world, house.id + ':' + year);
     const id = uniqueId(slug(name), new Set(Object.keys(world.people ?? {})));
     const generation = 1 + Math.max(...pair.map(parent => parent.generation ?? 1));
@@ -179,6 +192,9 @@ export function yearEnd(ctx: Ctx, year: number) {
         remember(draft.people![parent.id], name + ' was born in year ' + year);
       }
       tally(draft, 'births');
+      // P7: the parents name the child. One parent is asked (a seat holder first); the provisional name stays if neither does.
+      const asked = order(draft, pair.map(parent => parent.id))[0];
+      wake(draft, asked, 'Your child was born (' + id + ', called ' + name + ' for now). You may name the child.', id, null, 'birth', true);
     });
   }
   // Departures: hunger or crowding drives young adults without a seat away.
@@ -192,7 +208,10 @@ export function yearEnd(ctx: Ctx, year: number) {
       const person = w(ctx).people![id];
       const age = ageOf(w(ctx), person);
       if (person.seat || age < adultAge || age > departure.maxAge) continue;
-      if (chance(seed, 'leave:' + id + ':' + year) < (short >= departure.hungerSeasons ? departure.hungerChance : departure.crowdChance)) die(ctx, id, short >= departure.hungerSeasons ? 'hunger' : 'no room at home', true);
+      // P5: a role, or an initiative this year, ties a person to the place.
+      const engaged = person.roles.length > 0 || person.agency?.initiated === year;
+      const base = short >= departure.hungerSeasons ? departure.hungerChance : departure.crowdChance;
+      if (chance(seed, 'leave:' + id + ':' + year) < base * (engaged ? departure.engagedFactor : 1)) die(ctx, id, short >= departure.hungerSeasons ? 'hunger' : 'no room at home', true);
     }
   }
   if (Object.values(w(ctx).households ?? {}).some(house => house.shortSeasons && house.members.some(id => w(ctx).people![id]?.alive))) {
@@ -206,5 +225,202 @@ export function yearEnd(ctx: Ctx, year: number) {
     for (const house of Object.values(draft.households ?? {})) house.shortSeasons = 0;
     const s = st(draft);
     s.wakes = s.wakes.filter(item => item.kind !== 'coming_of_age' || draft.people![item.person]?.seat || callable(draft, item.person));
+  });
+}
+
+// ---------------------------------------------------------------- inheritance, households, names and formation (Stream B)
+
+/** Places and rules a person held, in short: what an heir reviews. */
+function holdings(world: World, id: string) {
+  const person = world.people![id];
+  const places = Object.values(world.places ?? {}).filter(place => place.status !== 'abandoned' && (place.builders.includes(id)
+    || place.maintainers.some(item => item.person === id) || place.owners.some(owner => owner.id === id || owner.id === person.household)));
+  const rules = Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null && rule.parties.includes(id));
+  return { places, rules };
+}
+/** Wakes one heir for their inheritance review (G2: in their first year as heir). */
+function inheritanceWake(ctx: Ctx, heir: string, from: string, departure: boolean) {
+  const world = w(ctx);
+  if (!world.people?.[heir]?.alive) return;
+  const { places, rules } = holdings(world, from);
+  const held = [places.length ? places.length + ' place' + (places.length > 1 ? 's' : '') : '', rules.length ? rules.length + ' rule' + (rules.length > 1 ? 's' : '') : ''].filter(Boolean).join(' and ');
+  ctx.journal.emit({ category: 'world', title: 'Inheritance review for ' + nameOf(world, heir), detail: 'After ' + nameOf(world, from) + (departure ? ' left' : ' died') + (held ? ': ' + held + '.' : '.'), person: heir, subject: heir, links: [from, ...places.map(place => place.id)] }, draft => {
+    wake(draft, heir, 'Inheritance review: ' + nameOf(draft, from) + (departure ? ' has left' : ' has died') + '. What they held' + (held ? ' (' + held + ')' : '') + ' is yours and your household’s to decide on.', from, null, 'inheritance', true);
+  });
+}
+/** The adult children in the household inherit; each gets a review in their first year (the seat's successor is woken separately). */
+function inheritanceReview(ctx: Ctx, id: string, departure: boolean) {
+  const world = w(ctx);
+  const person = world.people![id];
+  const heirs = person.children.filter(child => isAdult(world, world.people?.[child]) && world.people![child].household === person.household);
+  for (const heir of order(world, heirs)) inheritanceWake(ctx, heir, id, departure);
+}
+
+/**
+ * P4: making a household together is the residents' choice. A person asks; when the other has asked them too, they become
+ * partners, and if they live apart one moves in with the other (a seat holder keeps their household; otherwise the one
+ * who asked second moves to the first).
+ */
+export function askPartner(ctx: Ctx, person: string, ask: NonNullable<ResidentTurn['partner']>) {
+  const world = w(ctx);
+  const me = world.people![person], other = world.people?.[ask.with];
+  if (!other?.alive || other.id === person || !isAdult(world, other)) { feedback(ctx, person, 'There is no living adult ' + ask.with + ' to make a household with.'); return; }
+  if (related(world, me, other)) { feedback(ctx, person, nameOf(world, other.id) + ' is close family.'); return; }
+  if (partnerOf(world, me) || partnerOf(world, other)) { feedback(ctx, person, (partnerOf(world, me) ? 'You already have' : nameOf(world, other.id) + ' already has') + ' a partner.'); return; }
+  if (other.agency?.asked !== person) {
+    ctx.journal.emit({ category: 'message', title: me.name + ' asks ' + other.name + ' to make a household together', detail: ask.text || 'No words.', person, subject: other.id, links: [other.id] }, draft => {
+      draft.people![person].agency = { ...draft.people![person].agency, asked: other.id };
+      wake(draft, other.id, me.name + ' (' + person + ') asks you to make a household together' + (ask.text ? ': ' + ask.text : '.'), person, null, 'partner', true);
+    });
+    return;
+  }
+  const mover = me.household === other.household ? null : me.seat && other.seat ? null : me.seat ? other : other.seat ? me : me;
+  const host = mover ? (mover.id === me.id ? other : me) : null;
+  const from = mover?.household ?? null;
+  ctx.journal.emit({ category: 'agreement', title: me.name + ' and ' + other.name + ' make a household together', detail: mover ? mover.name + ' moves into ' + householdName(world, host!.household) + '.' : 'They stay where they live.',
+    person, subject: other.id, links: [person, other.id], moment: { kind: 'gathering', record: other.id, people: [{ id: person, part: 'party' }, { id: other.id, part: 'party' }] } }, draft => {
+    for (const [a, b] of [[person, other.id], [other.id, person]]) draft.people![a].agency = { ...draft.people![a].agency, partner: b, asked: null };
+    remember(draft.people![person], 'Made a household with ' + other.name + ' in year ' + st(draft).clock.year);
+    remember(draft.people![other.id], 'Made a household with ' + me.name + ' in year ' + st(draft).clock.year);
+    agencyOf(draft).households++;
+    if (mover && host) {
+      draft.households![mover.household].members = draft.households![mover.household].members.filter(id => id !== mover.id);
+      draft.households![host.household].members = [...draft.households![host.household].members, mover.id];
+      draft.people![mover.id].household = host.household;
+    }
+  });
+  if (from) householdEmptied(ctx, from);
+}
+
+/** P7: a parent names a newborn child (once, within its first year). */
+export function nameChildren(ctx: Ctx, person: string, names: NonNullable<ResidentTurn['names']>) {
+  for (const item of names) {
+    const world = w(ctx);
+    const child = world.people?.[item.child];
+    if (!child?.alive || !child.parents.includes(person) || ageOf(world, child) > 1 || child.agency?.namedBy) { feedback(ctx, person, 'You cannot name ' + item.child + ' now.'); continue; }
+    ctx.journal.emit({ category: 'world', title: nameOf(world, person) + ' named their child ' + item.name, detail: 'Called ' + child.name + ' until now.', person, subject: child.id, links: [child.id] }, draft => {
+      const record = draft.people![child.id];
+      record.name = item.name;
+      record.agency = { ...record.agency, namedBy: person };
+      agencyOf(draft).named++;
+    });
+  }
+}
+
+/** Who shaped a person: their parents and the people who taught them a skill (recorded influence for P8). */
+export function shapersOf(world: World, id: string) {
+  const person = world.people![id];
+  const teachers = Object.values(person.skills).map(skill => skill.teacher).filter((teacher): teacher is string => !!teacher && teacher !== id && !person.parents.includes(teacher));
+  // Someone with no recorded parents (a child present at the founding) was raised by the household's adults.
+  const raisers = person.parents.length ? [] : (world.households?.[person.household]?.members ?? [])
+    .filter(member => member !== id && !teachers.includes(member) && world.people?.[member] && isAdult(world, world.people[member]) && world.people[member].born < person.born);
+  return [...person.parents.map(parent => ({ id: parent, relation: 'parent' as const })), ...raisers.map(member => ({ id: member, relation: 'household' as const })),
+    ...[...new Set(teachers)].map(teacher => ({ id: teacher, relation: 'teacher' as const }))]
+    .filter(item => world.people?.[item.id]);
+}
+/** A person who has come of age and not yet formed their values, temperament and traits. */
+export function needsFormation(world: World, id: string) {
+  const person = world.people?.[id];
+  // Born here or a child at the founding (generation 2 and later); adults present at the founding are already formed.
+  return !!person?.alive && isAdult(world, person) && person.agency?.formed === undefined && (person.parents.length > 0 || (person.generation ?? 1) > 1);
+}
+/**
+ * P8: who a youth becomes at coming of age. From their own coming-of-age turn when they said (each value, temperament
+ * and trait citing a parent or teacher, or their own), else by the Law fallback: seeded draws from their parents (and a
+ * value from a teacher). Either way the provenance goes into `influences`, and household skills pass by apprenticeship.
+ */
+export function formPerson(ctx: Ctx, id: string, formation: ResidentTurn['formation'] | null) {
+  const world = w(ctx);
+  const person = world.people![id];
+  const year = st(world).clock.year;
+  const shapers = shapersOf(world, id);
+  const known = new Set(shapers.map(item => item.id));
+  const influences: Influence[] = [];
+  const source = (from: string | null | undefined) => from && known.has(from) ? from : id;
+  let values: string[] = [], temperament = '', traits: Record<string, string> = {};
+  const how: 'turn' | 'law' = formation && (formation.values.length || formation.temperament || formation.traits.length) ? 'turn' : 'law';
+  if (formation && how === 'turn') {
+    for (const item of formation.values.slice(0, turnCaps.formationValues)) { values.push(item.text); influences.push({ from: source(item.from), what: 'value: ' + item.text, year }); }
+    if (formation.temperament) { temperament = formation.temperament.text; influences.push({ from: source(formation.temperament.from), what: 'temperament: ' + temperament, year }); }
+    for (const item of formation.traits.slice(0, turnCaps.formationTraits)) { traits[item.trait.toLowerCase()] = item.text; influences.push({ from: source(item.from), what: 'trait ' + item.trait.toLowerCase() + ': ' + item.text, year }); }
+  } else {
+    // LAW P8 (fallback): seeded draws from the parents, plus one value from a teacher.
+    const draw = (key: string, size: number) => size ? seedNumber(world.seed + ':form:' + id + ':' + key) % size : 0;
+    const parents = shapers.filter(item => item.relation !== 'teacher').map(item => world.people![item.id]);
+    const pool = parents.flatMap(parent => parent.values.map(value => ({ value, from: parent.id })));
+    const seen = new Set<string>();
+    for (let index = 0; pool.length && values.length < inheritance.values && index < pool.length + inheritance.values; index++) {
+      const pick = pool[draw('value:' + index, pool.length)];
+      if (seen.has(pick.value.toLowerCase())) continue;
+      seen.add(pick.value.toLowerCase());
+      values.push(pick.value);
+      influences.push({ from: pick.from, what: 'value: ' + pick.value, year });
+    }
+    for (const teacher of shapers.filter(item => item.relation === 'teacher').slice(0, inheritance.teacherValues)) {
+      const value = world.people![teacher.id].values.find(item => !seen.has(item.toLowerCase()));
+      if (value) { values.push(value); seen.add(value.toLowerCase()); influences.push({ from: teacher.id, what: 'value: ' + value, year }); }
+    }
+    const tempered = parents.filter(parent => parent.temperament);
+    if (tempered.length) { const parent = tempered[draw('temperament', tempered.length)]; temperament = parent.temperament; influences.push({ from: parent.id, what: 'temperament: ' + temperament, year }); }
+    const names = [...new Set(parents.flatMap(parent => Object.keys(parent.traits ?? {})))].sort();
+    for (const trait of names) {
+      const holders = parents.filter(parent => parent.traits?.[trait]);
+      const parent = holders[draw('trait:' + trait, holders.length)];
+      traits[trait] = parent.traits![trait];
+      influences.push({ from: parent.id, what: 'trait ' + trait + ': ' + traits[trait], year });
+    }
+  }
+  // P8 (Law): household skills pass by apprenticeship, from the household adult who holds each at the highest level (parents first).
+  const household = world.households?.[person.household]?.members.map(member => world.people![member]).filter(member => member && member.id !== id && isAdult(world, member)) ?? [];
+  const skills: Record<string, { level: number; teacher: string; year: number }> = {};
+  for (const member of household.sort((a, b) => Number(person.parents.includes(b.id)) - Number(person.parents.includes(a.id)) || a.id.localeCompare(b.id))) {
+    for (const [skill, held] of Object.entries(member.skills)) {
+      if (person.skills[skill] || skills[skill] || held.level < apprenticeLevel) continue;
+      skills[skill] = { level: apprenticeLevel, teacher: member.id, year };
+      influences.push({ from: member.id, what: 'apprenticed in ' + skill, year });
+    }
+  }
+  const provenance = [...new Map(influences.map(item => [item.from, item])).keys()].map(from => {
+    const what = influences.filter(item => item.from === from).map(item => item.what.split(':')[0]);
+    return [...new Set(what)].join(', ') + (from === id ? ' of their own' : ' from ' + nameOf(world, from));
+  }).join('; ');
+  ctx.journal.emit({ category: 'world', title: person.name + ' has become their own person', detail: provenance || 'Nothing passed on.', person: id, subject: id, links: [...new Set(influences.map(item => item.from))] }, draft => {
+    const record = draft.people![id];
+    if (values.length) record.values = values;
+    if (temperament) record.temperament = temperament;
+    record.traits = { ...(record.traits ?? {}), ...traits };
+    record.skills = { ...skills, ...record.skills };
+    record.influences = [...(record.influences ?? []), ...influences].slice(-memoryCaps.influences);
+    record.agency = { ...record.agency, formed: st(draft).clock.year, formedBy: how };
+    agencyOf(draft).formations[how]++;
+  });
+}
+
+/**
+ * G2: once a season, each household's physical shortfalls (Stream A's `householdShortfalls`) are counted in a row; a
+ * shortfall lasting `shortfallWakeSeasons` seasons wakes the household's voice (its seat holder, else its oldest adult).
+ * Stream A calls this at the end of every season.
+ */
+export function shortfallSeasonEnd(ctx: Ctx) {
+  const world = w(ctx);
+  const before = st(world).agency?.streaks ?? {};
+  const streaks: Record<string, Record<string, number>> = {};
+  const woken: { house: string; voice: string; text: string }[] = [];
+  for (const house of Object.values(world.households ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
+    const living = house.members.filter(id => world.people?.[id]?.alive);
+    if (!living.length) continue;
+    const found = householdShortfalls(world, house.id);
+    if (!found.length) continue;
+    streaks[house.id] = {};
+    for (const item of found) streaks[house.id][item.kind] = (before[house.id]?.[item.kind] ?? 0) + 1;
+    const due = found.filter(item => streaks[house.id][item.kind] === shortfallWakeSeasons);
+    if (!due.length) continue;
+    const voice = seatHolderOf(world, house.id) ?? living.map(id => world.people![id]).filter(person => isAdult(world, person)).sort((a, b) => a.born - b.born || a.id.localeCompare(b.id))[0]?.id;
+    if (voice) woken.push({ house: house.id, voice, text: due.map(item => item.kind + ', ' + item.detail).join('; ') });
+  }
+  if (JSON.stringify(streaks) === JSON.stringify(before) && !woken.length) return;
+  ctx.journal.emit({ category: 'world', title: woken.length ? 'Lasting shortfalls' : 'Shortfalls tallied', detail: woken.map(item => householdName(world, item.house) + ': ' + item.text).join(' | ') || 'Season tally.' }, draft => {
+    agencyOf(draft).streaks = streaks;
+    for (const item of woken) wake(draft, item.voice, 'Your household has gone short for ' + shortfallWakeSeasons + ' seasons in a row: ' + item.text + '.', item.house, null, 'shortfall', true);
   });
 }

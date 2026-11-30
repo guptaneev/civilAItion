@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import type { Scene, World } from '../packages/contracts/index.ts';
+import type { ActionTerms, Household, KindEntry, Person, Place, ResidentTurn, SettlementRule, Thread } from '../packages/contracts/settlement.ts';
+import { detectBeats } from '../packages/sim/settlement-beats.ts';
+import { failedGates, phrases, silentStalls, societyGates } from './evals/settlement-gates.ts';
+import type { Gate, GateRun } from './evals/settlement-gates.ts';
+
+// Stream G: the section 8.3 society gates must FAIL hollow runs (last night's grain-store century) and PASS a healthy one.
+// Built from records only, so these tests do not depend on the engine.
+
+// ---------------------------------------------------------------- tiny world builder
+
+const memory = (): Person['memory'] => ({ relationships: {}, notes: [], openMatters: [], events: [], feedback: [], inbox: [], stances: {}, promises: [] });
+function person(id: string, household: string, patch: Partial<Person> = {}): Person {
+  return { id, name: id[0].toUpperCase() + id.slice(1), born: -30, household, seat: null, parents: [], children: [], alive: true, died: null, roles: [], values: ['keeping promises'], temperament: 'steady',
+    generation: 1, skills: {}, memory: memory(), ...patch };
+}
+const stocks = () => ({ food: 6, timber: 3, stone: 1, reeds: 1, clay: 1, tools: 1 });
+function place(id: string, patch: Partial<Place> & { kind?: string; produced?: Record<string, Record<string, number>> } = {}): Place {
+  return { id, name: id, purpose: '', archetype: 'store', zone: 'z1', position: [0, 0], capacity: 10, condition: 1, status: 'in_use', exposure: 0, owners: [{ kind: 'household', id: 'h1' }], builders: ['ari'],
+    maintainers: [], access: null, holdings: {}, yield: {}, built: 5, project: 'p-' + id, history: [{ year: 4, season: 0, kind: 'planned', text: 'Planned', threads: [] }, { year: 5, season: 0, kind: 'built', text: 'Built', threads: [] }], ...patch } as Place;
+}
+const terms = (verb: ActionTerms['verb'], object: string, people: string[], patch: Partial<ActionTerms> = {}): ActionTerms => ({ verb, object, people, zone: null, place: null, offer: null, rule: null, ...patch });
+function thread(id: string, proposer: string, t: ActionTerms, year: number, patch: Partial<Thread> = {}): Thread {
+  return { id, topic: t.object, kind: 'action', tier: 'routine', status: 'agreed', proposer, parties: t.people, awaiting: [], responses: { [proposer]: 'accept' }, revisions: [{ n: 1, by: proposer, terms: t, year, season: 0 }],
+    rounds: 1, reopenings: { era: 0, count: 0 }, reopen: [], places: [], opened: { year, season: 0 }, closed: { year, season: 1 }, charge: 0, recent: [], messageCount: 1, produced: {}, ...patch };
+}
+function kind(id: string, renderFamily: KindEntry['renderFamily'], relieves: KindEntry['relieves'], outputs: string[], holds: string[] = [], inputs: string[] = []): KindEntry {
+  return { id, name: id, renderFamily, cost: [], labor: 1, seasons: 1, upkeep: [], wear: 0, capacity: 5, holds, inputs: inputs.map(resource => ({ resource, amount: 1 })), outputs: outputs.map(resource => ({ resource, amount: 1 })),
+    relieves, vulnerability: {}, createdBy: 'thread-' + id, version: 1 };
+}
+type Spec = { year: number; people: Person[]; households: Household[]; places: Place[]; threads: Thread[]; rules?: SettlementRule[]; kinds?: KindEntry[]; triggers?: Record<string, { wakes: number; changed: number }>;
+  monitor?: unknown; seats?: Record<string, { id: string; holder: string | null; history: { holder: string; from: number; to: number | null; reason: string }[] }>; profile?: { id: string; version: string } };
+function world(spec: Spec): World {
+  const s = { clock: { year: spec.year, season: 0 }, seats: spec.seats ?? {}, zones: { z1: { id: 'z1', name: 'Meadow', center: [0, 0], exposure: 0, slots: 9, description: '', claimedBy: [] } }, triggers: spec.triggers ?? {},
+    counters: {}, settings: { years: 100 }, ...(spec.profile ? { profile: spec.profile } : {}), ...(spec.monitor ? { monitor: spec.monitor } : {}) };
+  const projects = Object.fromEntries(spec.places.filter(item => item.project).map(item => [item.project!, { id: item.project!, sponsor: item.builders[0] ?? 'ari', object: item.name, started: item.status === 'planned' ? null : { year: item.built ?? 0, season: 0 }, place: item.id }]));
+  return { minute: spec.year * 4, settlement: s, people: Object.fromEntries(spec.people.map(item => [item.id, item])), households: Object.fromEntries(spec.households.map(item => [item.id, item])),
+    places: Object.fromEntries(spec.places.map(item => [item.id, item])), threads: Object.fromEntries(spec.threads.map(item => [item.id, item])), settlementRules: Object.fromEntries((spec.rules ?? []).map(item => [item.id, item])),
+    settlementProjects: projects, settlementEvents: {}, codexKinds: Object.fromEntries((spec.kinds ?? []).map(item => [item.id, item])), codexRevisions: {} } as unknown as World;
+}
+const household = (id: string, members: string[]): Household => ({ id, name: id, members, stocks: stocks(), home: null, zone: 'z1', unmet: 0 });
+
+// ---------------------------------------------------------------- the hollow world: last night's century
+
+/** Year 50, eleven grain stores (nine ghost plans at 0%), every initiative a grain store echoed from the prompt, only seat holders acting. */
+export function hollowWorld(seed = 1): World {
+  const people = ['ari', 'bryn', 'cato', 'dara'].map((id, index) => person(id, 'h' + (index + 1), { seat: 'seat-' + (index + 1) }));
+  const kids = ['eli', 'fen', 'gus'].map((id, index) => person(id, 'h' + (index + 1), { born: 10, generation: 2, parents: [people[index].id] }));
+  const names = ['Raised grain store', 'Terrace grain store', 'Raised grain store by the river', 'Second raised grain store', 'Raised grain store on high ground', 'Raised grain store (east)',
+    'Raised grain store (west)', 'Stone raised grain store', 'Reed raised grain store', 'Big raised grain store', 'Small raised grain store'];
+  const places = names.map((name, index) => place('store-' + index, { name, holdings: { food: 5 }, ...(index >= 2 ? { status: 'planned', built: null, condition: 0, history: [{ year: 3 + index, season: 0, kind: 'planned', text: 'Planned', threads: [] }] } : {}) }));
+  const threads: Thread[] = [];
+  for (let index = 0; index < 40; index++) {
+    const proposer = people[index % 4].id;
+    threads.push(thread('t' + seed + '-' + index, proposer, terms(index % 3 ? 'build' : 'repair', (index % 3 ? 'a raised grain store ' : 'the raised grain store ') + (index % 5 ? 'by the river' : ''), [proposer]), 1 + index));
+  }
+  return world({ year: 50, people: [...people, ...kids], households: [1, 2, 3, 4].map(index => household('h' + index, [people[index - 1].id, ...(kids[index - 1] ? [kids[index - 1].id] : [])])),
+    places, threads, triggers: { review: { wakes: 200, changed: 30 } } });
+}
+
+test('the gates FAIL a hollow year-50 world: one kind, one verb, prompt echo, ghost plans', () => {
+  const runs: GateRun[] = [1, 2, 3].map(seed => ({ label: 'hollow ' + seed, seed: 's' + seed, arm: 'baseline', world: hollowWorld(seed) }));
+  const gates: Record<string, Gate> = societyGates(runs);
+  for (const name of ['diversity', 'noPromptEcho', 'noSilentStalls', 'residentProduction', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'divergence', 'economySane', 'citesOwnValues', 'distinctMixes'])
+    assert.equal(gates[name].pass, false, name + ' should FAIL a hollow world: ' + JSON.stringify(gates[name]).slice(0, 300));
+  assert.ok(failedGates(gates).length >= 10);
+  assert.match(gates.noPromptEcho.note ?? '', /raised grain store/, 'the echo report names the anchored phrase');
+  assert.equal(silentStalls(runs[0].world).length, 9);
+});
+
+test('naming variants cannot game the diversity gate: eleven differently named stores are one kind', () => {
+  const gates: Record<string, Gate> = societyGates([{ label: 'hollow', seed: 's', arm: 'baseline', world: hollowWorld() }]);
+  const value = (gates.diversity.value as { value: { kinds: number; families: number } }[])[0].value;
+  assert.equal(value.kinds, 1);
+  assert.equal(value.families, 1);
+  // Even with codex kinds, three "kinds" that relieve the same shortfall with the same inputs and outputs count once.
+  const w = hollowWorld();
+  w.codexKinds = { a: kind('a', 'store', ['food'], [], ['food']), b: kind('b', 'store', ['food'], [], ['food']), c: kind('c', 'store', ['food'], [], ['food']) };
+  Object.values(w.places!).forEach((item, index) => Object.assign(item, { kind: 'abc'[index % 3] }));
+  const again = (societyGates([{ label: 'variants', seed: 's', arm: 'baseline', world: w }]).diversity.value as { value: { kinds: number } }[])[0].value;
+  assert.equal(again.kinds, 1);
+});
+
+test('NOT MEASURED only when the run did not reach the era; early runs still fail what they can show', () => {
+  const young = hollowWorld();
+  young.settlement!.clock.year = 12;
+  const gates: Record<string, Gate> = societyGates([{ label: 'young', seed: 's', arm: 'baseline', world: young }]);
+  assert.equal(gates.diversity.pass, null);
+  assert.match(gates.diversity.note ?? '', /not measured/);
+  assert.equal(gates.residentProduction.pass, null);
+  assert.equal(gates.noSilentStalls.pass, false, 'ghost plans fail at any age');
+  assert.equal(gates.noPromptEcho.pass, false, 'echo fails at any age');
+});
+
+// ---------------------------------------------------------------- a healthy world
+
+function healthyWorld(seed: number): World {
+  const kinds = [
+    kind('k-house-' + seed, 'dwelling', ['shelter'], []),
+    kind('k-field-' + seed, 'field', ['food'], ['food']),
+    // Each seed's society invents different crafts.
+    kind('k-kiln-' + seed, 'workshop', ['materials'], ['pots-' + seed], [], ['clay']),
+    kind('k-loom-' + seed, 'workshop', ['wear'], ['cloth-' + seed], [], ['reeds']),
+    kind('k-well-' + seed, 'water', ['water'], ['water']),
+    kind('k-smithy-' + seed, 'workshop', ['materials'], ['blades-' + seed], [], ['stone']),
+    kind('k-shrine-' + seed, 'shrine', [], []),
+    kind('k-hall-' + seed, 'hall', ['sickness'], []),
+  ].slice(0, 6 + seed % 3);
+  const temperaments = ['bold and restless', 'careful planner', 'generous host', 'proud loner'];
+  const founders = ['ari', 'bryn', 'cato', 'dara'].map((id, index) => person(id, 'h' + (index + 1), { seat: 'seat-' + (index + 1), values: ['value ' + id + ' ' + seed], temperament: temperaments[index], alive: index !== 3, died: index === 3 ? 30 : null }));
+  const kids = ['eli', 'fen', 'gus', 'hana'].map((id, index) => person(id, 'h' + (index + 1), { born: 5, generation: 2, parents: [founders[index].id], values: ['value ' + id], temperament: temperaments[(index + 1) % 4] }));
+  kids[0].name = 'Ari';
+  const leavers = ['ivo', 'jun', 'kai'].map(id => person(id, 'h4', { alive: false, left: 40, generation: 2, born: 10 }));
+  const people = [...founders, ...kids, ...leavers];
+  const places: Place[] = [];
+  kinds.forEach((entry, index) => {
+    for (let copy = 0; copy < 2; copy++) places.push(place('pl-' + entry.id + '-' + copy, { kind: entry.id, archetype: entry.renderFamily, built: 10 + index, holdings: {},
+      history: [{ year: 9 + index, season: 0, kind: 'planned', text: 'Planned', threads: [] }, { year: 10 + index, season: 0, kind: 'built', text: 'Built', threads: [] }],
+      owners: [{ kind: 'household', id: 'h' + ((index + copy) % 4 + 1) }], builders: [founders[(index + copy) % 4].id], maintainers: entry.renderFamily === 'shrine' ? [{ by: { kind: 'household', id: 'h1' }, agreement: null, from: 20, to: null }] : [],
+      produced: { '1': Object.fromEntries(entry.outputs.map(output => [output.resource, 4])) } }));
+  });
+  // Initiatives: every adult acts, each with their own mix and a why that cites their own values.
+  const verbs: ActionTerms['verb'][] = ['build', 'teach', 'form_agreement', 'set_rule', 'found_custom', 'open_trade', 'take_role', 'explore', 'repair'];
+  const threads: Thread[] = [];
+  const scenes: Scene[] = [];
+  const adults = [...founders.slice(0, 3), ...kids];
+  let n = 0;
+  for (let year = 1; year < 55; year++) {
+    const turns: Record<string, { value: ResidentTurn & { why: unknown }; attempts: number[]; source: 'scripted' }> = {};
+    for (const [index, who] of adults.entries()) {
+      if (who.generation === 2 && year < 21) continue;
+      const verb = verbs[(index * 3 + year + seed) % verbs.length];
+      const target = places[(index * 5 + year) % places.length];
+      const t = terms(verb, 'plan ' + n + ' of ' + who.id, [who.id, adults[(index + 1) % adults.length].id], verb === 'build' || verb === 'repair' ? { place: target.id } : {});
+      turns['s' + year + ':turn:' + who.id] = { value: { replies: [], initiative: t, messages: [], social: null, note: null, handover: null, why: { text: 'because', cites: { kind: 'value', ref: who.values[0] } } }, attempts: [], source: 'scripted' };
+      threads.push(thread('t' + seed + '-' + n++, who.id, t, year, { produced: verb === 'build' ? { place: target.id } : {}, parties: t.people, status: verb === 'open_trade' || verb === 'take_role' ? 'agreed' : 'agreed' }));
+    }
+    const state = world({ year, people, households: [], places: [], threads: [] });
+    scenes.push({ number: year * 2 - 1, minute: year * 4, hash: '', state, events: [], input: { decisions: [], rulings: {}, routines: false } });
+    scenes.push({ number: year * 2, minute: year * 4, hash: '', state, events: [], input: { decisions: [], rulings: {}, routines: false, settlement: { kind: 'round', turns, rulings: {} } } } as unknown as Scene);
+  }
+  const rules = [{ id: 'rule-tithe-' + seed, kind: (['custom', 'agreement', 'sharing'] as const)[seed % 3], text: 'A share of each harvest to the hall', engineDefault: false, terms: null, parties: ['dara'], places: [], zone: null, start: 20, end: null, thread: null, revisions: [],
+    compiled: { who: '', what: '', amount: '', when: '', breach: '', effects: [{ kind: 'stock_move', from: 'h1', to: 'h2', resource: 'food', amount: 1, every: 'year' }], acceptedBy: ['dara'] },
+    compile: { status: 'accepted' }, applied: [{ year: 30, season: 0, effect: 'stock_move', amount: 1 }] },
+  ...(seed % 2 ? [{ id: 'rule-council-' + seed, kind: 'role', text: 'A council of elders', engineDefault: false, terms: null, parties: ['ari'], places: [], zone: null, start: 25, end: null, thread: null, revisions: [],
+    compiled: { who: '', what: '', amount: '', when: '', breach: '', effects: [{ kind: 'seat_grant', seat: 'seat-5', to: 'eli' }], acceptedBy: ['ari'] } }] : []),
+  { id: 'rule-teach-' + seed, kind: seed === 3 ? 'custom' : 'access', text: 'Apprentices learn at the kiln', engineDefault: false, terms: null, parties: ['bryn'], places: [], zone: null, start: 22, end: null, thread: null, revisions: [],
+    compiled: { who: '', what: '', amount: '', when: '', breach: '', effects: [{ kind: seed === 3 ? 'teaching_speed' : 'access', skill: null, factor: 2 }], acceptedBy: ['bryn'] } }] as unknown as SettlementRule[];
+  const w = world({ year: 55, people, households: [1, 2, 3, 4].map(index => household('h' + index, people.filter(item => item.household === 'h' + index).map(item => item.id))), places, threads, rules, kinds,
+    triggers: { review: { wakes: 100, changed: 70 }, thread: { wakes: 80, changed: 50 } }, monitor: { breaches: [{ year: 12, metric: 'food per person', value: 9, low: 1, high: 8, corrected: true }] }, profile: { id: 'healthy-test', version: '1' } });
+  w.settlement!.seats = { 'seat-1': { id: 'seat-1', holder: 'ari', history: [{ holder: 'ari', from: 0, to: null, reason: 'founding' }] }, 'seat-5': { id: 'seat-5', holder: 'eli', history: [{ holder: 'eli', from: 26, to: null, reason: 'granted' }] } };
+  for (const scene of scenes) scene.state = { ...w, settlement: { ...w.settlement!, clock: { year: scene.minute / 4, season: 0 } } } as World;
+  scenes.push({ number: scenes.length + 1, minute: 220, hash: '', state: w, events: [], input: { decisions: [], rulings: {}, routines: false } });
+  return Object.assign(w, { scenesForTest: scenes });
+}
+// Same top shortfall for every household each year, so temperaments can be compared.
+const shortfalls = (_world: World, _household: string) => [{ kind: 'food' as const, detail: 'thin harvest', severity: 1 }];
+
+test('a synthetic healthy society passes every hard gate', () => {
+  const runs: GateRun[] = [1, 2, 3].map(seed => { const w = healthyWorld(seed) as World & { scenesForTest: Scene[] }; return { label: 'healthy ' + seed, seed: 's' + seed, arm: 'baseline', world: w, scenes: w.scenesForTest }; });
+  const gates: Record<string, Gate> = societyGates(runs, { shortfalls });
+  const failed = failedGates(gates);
+  assert.deepEqual(failed, [], failed.map(name => name + ': ' + JSON.stringify(gates[name]).slice(0, 400)).join('\n'));
+  for (const name of ['diversity', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'divergence', 'economySane', 'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'beats'])
+    assert.equal(gates[name].pass, true, name + ': ' + JSON.stringify(gates[name]).slice(0, 400));
+});
+
+test('a society is not hollow just because one stream is: each gate flips on its own evidence', () => {
+  const w = healthyWorld(1) as World & { scenesForTest: Scene[] };
+  const run = (world: World, scenes?: Scene[]): GateRun[] => [{ label: 'one', seed: 's1', arm: 'baseline', world, scenes }];
+  // A monitor breach nobody corrected fails the economy gate.
+  (w.settlement as unknown as { monitor: { breaches: { corrected: boolean }[] } }).monitor.breaches[0].corrected = false;
+  assert.equal(societyGates(run(w, w.scenesForTest), { shortfalls }).economySane.pass, false);
+  // A rule that was compiled but never fired does not make institutions matter.
+  for (const rule of Object.values(w.settlementRules!)) (rule as unknown as { applied: unknown[] }).applied = [];
+  assert.equal(societyGates(run(w, w.scenesForTest), { shortfalls }).institutionsMatter.pass, false);
+  // Citing a value the resident does not hold is not a citation.
+  for (const scene of w.scenesForTest) for (const turn of Object.values(scene.input.settlement?.turns ?? {})) (turn.value as unknown as { why: { cites: { ref: string } } }).why.cites.ref = 'somebody else entirely';
+  assert.equal(societyGates(run(w, w.scenesForTest), { shortfalls }).citesOwnValues.pass, false);
+});
+
+test('a place planned for more than two years needs a stall line', () => {
+  const w = hollowWorld();
+  for (const item of Object.values(w.places!)) if (item.status === 'planned') item.history.push({ year: item.history[0].year + 1, season: 0, kind: 'stalled' as never, text: 'Short of stone', threads: [] });
+  assert.equal(silentStalls(w).length, 0);
+});
+
+test('phrase matching ignores stopword glue but catches content phrases', () => {
+  assert.deepEqual([...phrases('build a raised grain store')], ['build a raised', 'a raised grain', 'raised grain store']);
+  assert.equal(phrases('one of the').size, 0);
+});
+
+// ---------------------------------------------------------------- beats
+
+test('detectBeats finds politics, culture, economy, memory and survival beats and links records', () => {
+  const w = healthyWorld(1);
+  const beats = detectBeats(w);
+  const kinds = new Set(beats.map(item => item.kind));
+  for (const kind of ['new_kind', 'named_after_founder', 'place_kept_for_meaning', 'schism', 'governance_invented', 'custom_outlives_founders']) assert.ok(kinds.has(kind), kind + ' in ' + [...kinds].join(', '));
+  for (const item of beats) { assert.ok(item.records.length > 0, item.id); assert.ok(item.category); }
+  assert.equal(new Set(beats.map(item => item.id)).size, beats.length, 'beat ids are unique');
+  assert.deepEqual(detectBeats(w), beats, 'pure and deterministic');
+});
+
+test('a faction is households that side together in split threads, and a hollow world has no political beats', () => {
+  const people = ['ari', 'bryn', 'cato', 'dara'].map((id, index) => person(id, 'h' + (index + 1)));
+  const threads = [0, 1, 2, 3].map(index => thread('f' + index, 'ari', terms('set_rule', 'x' + index, ['ari', 'bryn', 'cato']), 5 + index, { responses: { ari: 'accept', bryn: 'accept', cato: 'decline' } }));
+  const w = world({ year: 10, people, households: [1, 2, 3, 4].map(index => household('h' + index, [people[index - 1].id])), places: [], threads });
+  const factions = detectBeats(w).filter(item => item.kind === 'faction');
+  assert.equal(factions.length, 1);
+  assert.deepEqual(factions[0].records.filter(id => id.startsWith('h')), ['h1', 'h2']);
+  assert.equal(detectBeats(hollowWorld()).filter(item => item.category === 'politics').length, 0);
+});
+
+/** Every module a file reaches through relative imports (static and dynamic), as absolute file URLs. */
+function reachable(entry: URL) {
+  const seen = new Set<string>(), queue = [entry.href];
+  while (queue.length) {
+    const href = queue.pop()!;
+    if (seen.has(href)) continue;
+    seen.add(href);
+    let text = '';
+    try { text = readFileSync(new URL(href), 'utf8'); } catch { continue; }
+    for (const match of text.matchAll(/(?:from|import\()\s*['"](\.{1,2}\/[^'"]+)['"]/g)) queue.push(new URL(match[1], href).href);
+  }
+  return seen;
+}
+test('beat text never reaches a prompt: no view or prompt builder reaches settlement-beats, even indirectly', () => {
+  const beats = new URL('../packages/sim/settlement-beats.ts', import.meta.url).href;
+  // The modules that build what a model sees: views, the provider that sends them, profiles, and the scripted inputs.
+  const builders = ['../packages/sim/settlement-views.ts', '../packages/sim/settlement-profiles.ts', '../packages/agency/provider.ts', '../packages/sim/settlement-r3/settlement-views.ts']
+    .map(path => new URL(path, import.meta.url));
+  for (const builder of builders) assert.ok(!reachable(builder).has(beats), builder.pathname + ' reaches settlement-beats');
+  // The engine itself never imports beats either (beats are never stored in run state).
+  const engine = new URL('../packages/sim/settlement.ts', import.meta.url);
+  assert.ok(!reachable(engine).has(beats), 'the settlement engine reaches settlement-beats');
+  // Sanity: the check does see real imports.
+  assert.ok(reachable(new URL('./evals/settlement-gates.ts', import.meta.url)).has(beats));
+});

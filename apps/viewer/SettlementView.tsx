@@ -1,24 +1,25 @@
-import { BookOpen, Clapperboard, GitCompare, GitFork, Landmark, LoaderCircle, Users } from 'lucide-react';
+import { BookMarked, BookOpen, Clapperboard, GitCompare, GitFork, Landmark, LoaderCircle, Lock, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Run, Usage, World } from '../../packages/contracts/index.ts';
 import type { PauseReason } from '../../packages/contracts/settlement.ts';
 import type { ErasResponse, HistoryLine, Moment, PeopleResponse } from '../../packages/contracts/settlement.ts';
-import { forkSettlement, raiseSpendCap, settlementEras, settlementForkOptions, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlaces } from './api.ts';
-import type { PlacesResponse } from './api.ts';
+import { forkSettlement, raiseSpendCap, settlementBeats, settlementCodex, settlementEras, settlementForkOptions, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlaceViews } from './api.ts';
+import type { BeatView, PlacesView } from './api.ts';
+import { BeatTimeline, CodexPanel, LawsPanel, LiveFeed } from './WorldPanels.tsx';
 import { EraPanel } from './EraSummaries.tsx';
 import { ForkPanel } from './ForkPanel.tsx';
 import { MomentPanel } from './MomentPlayer.tsx';
 import { PeoplePanel } from './PeoplePanel.tsx';
 import { PlaceHistoryPanel, PlaceList } from './PlaceHistory.tsx';
-import { baselineYear, eraOf, generationDiff, pinYear, raiseAndResume, sliderMarkers, sliderTicks, villagerLayout, yearView } from './play.ts';
-import type { DiffEntry } from './play.ts';
+import { baselineYear, eraOf, generationDiff, peopleDiff, pinYear, raiseAndResume, sliderMarkers, sliderTicks, villagerLayout, yearView } from './play.ts';
+import type { DiffEntry, PeopleDiff } from './play.ts';
 import { whenLabel } from './settlement.ts';
 import { SpendCapControl } from './SpendCap.tsx';
 import { YearSlider } from './YearSlider.tsx';
 
 const SettlementMap = lazy(() => import('./SettlementMap.tsx'));
 
-type Side = { kind: 'places' } | { kind: 'people' } | { kind: 'eras' } | { kind: 'moments' } | { kind: 'fork' }
+type Side = { kind: 'places' } | { kind: 'people' } | { kind: 'eras' } | { kind: 'moments' } | { kind: 'fork' } | { kind: 'codex' } | { kind: 'laws' }
   | { kind: 'place'; id: string } | { kind: 'thread'; id: string } | { kind: 'moment'; moment: Moment };
 const message = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback;
 
@@ -35,9 +36,14 @@ function useLoad<T>(key: string | null, load: () => Promise<T>) {
   return state;
 }
 
-export function DiffList({ entries, baseline, open }: { entries: DiffEntry[]; baseline: number; open: (id: string) => void }) {
+export function DiffList({ entries, baseline, open, people, openPerson }: { entries: DiffEntry[]; baseline: number; open: (id: string) => void; people?: PeopleDiff; openPerson?: (id: string) => void }) {
   return <div className="diff-list" data-baseline={baseline}>
-    <p className="place-summary">Since year {baseline}: {(['new', 'damaged', 'abandoned'] as const).map(kind => entries.filter(entry => entry.kind === kind).length + ' ' + kind).join(' · ')}</p>
+    <p className="place-summary">Since year {baseline}: {(['new', 'damaged', 'abandoned'] as const).map(kind => entries.filter(entry => entry.kind === kind).length + ' ' + kind).join(' · ')}
+      {people && ' · ' + people.born.length + ' born · ' + people.died.length + ' died'}</p>
+    {people && (people.born.length > 0 || people.died.length > 0) && <ul className="place-list people-diff">
+      {people.born.map(person => <li key={'b' + person.id} data-diff="born"><button type="button" onClick={() => openPerson?.(person.id)}><strong>{person.name}</strong><span>born year {person.born} · {person.householdName}</span></button></li>)}
+      {people.died.map(person => <li key={'d' + person.id} data-diff="died"><button type="button" onClick={() => openPerson?.(person.id)}><strong>{person.name}</strong><span>died year {person.died} · {person.householdName}</span></button></li>)}
+    </ul>}
     <ul className="place-list">{entries.map(entry => <li key={entry.id} data-diff={entry.kind}>
       <button type="button" onClick={() => open(entry.id)}><strong>{entry.name}</strong><span>{entry.kind} · {entry.detail}</span></button></li>)}</ul>
   </div>;
@@ -46,9 +52,13 @@ export function DiffList({ entries, baseline, open }: { entries: DiffEntry[]; ba
 /** The settlement-v1 play surface: year slider, map, places, people, eras, moments, generation diff and fork from here. */
 /** Pauses that raising the run's dollar cap clears. */
 export const capPauses: PauseReason[] = ['spend_cap', 'envelope'];
-export function SettlementView({ save, revision, world, run, usage, pause, pauseText, resume, forked }: {
+export function SettlementView({ save, revision, world, run, usage, pause, pauseText, resume, forked, watching = false, capOpen = false, closeCap }: {
   save: string; revision: number; world: World; run?: Run; usage?: Usage | null; pause?: PauseReason | null; pauseText?: string;
   resume?: () => Promise<void> | void; forked?: (run: Run) => Promise<void> | void;
+  /** The run is generating (playing): the live feed polls for new scenes. */
+  watching?: boolean;
+  /** The player asked to raise the spending cap from the toolbar, whether or not the run is paused at it. */
+  capOpen?: boolean; closeCap?: () => void;
 }) {
   const settlement = world.settlement;
   const headYear = settlement?.clock.year ?? 0;
@@ -59,7 +69,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
-  const places = useLoad<PlacesResponse>(atKey, () => settlementPlaces(save, at));
+  const places = useLoad<PlacesView>(atKey, () => settlementPlaceViews(save, at));
   const people = useLoad<PeopleResponse>(atKey, () => settlementPeople(save, at));
   // Generation ticks need everyone born by the head year; when following the head, the year's people are that list.
   const headOnly = useLoad<PeopleResponse>(following ? null : 'head:' + revision, () => settlementPeople(save, { at: revision }));
@@ -67,12 +77,16 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
   const eras = useLoad<ErasResponse>('eras:' + revision, () => settlementEras(save, revision));
   const yearMoments = useLoad(atKey, () => settlementMoments(save, { year }));
   const baseline = baselineYear(year);
-  const previous = useLoad<PlacesResponse>(diffOn && baseline < year ? 'year:' + baseline + '@' + revision : null, () => settlementPlaces(save, { year: baseline }));
+  const previous = useLoad<PlacesView>(diffOn && baseline < year ? 'year:' + baseline + '@' + revision : null, () => settlementPlaceViews(save, { year: baseline }));
+  const codex = useLoad(side.kind === 'codex' ? 'codex:' + atKey : null, () => settlementCodex(save, at));
+  const laws = useLoad(side.kind === 'laws' ? 'laws' : null, settlementLaws);
+  const beats = useLoad('beats:' + revision, () => settlementBeats(save, revision));
   const placeId = side.kind === 'place' ? side.id : null;
   const placeMoments = useLoad(placeId ? placeId + '@' + revision : null, () => settlementMoments(save, { record: placeId! }));
 
   const shown = places.value;
   const diff = useMemo(() => diffOn && previous.value && shown ? generationDiff(previous.value.places, shown.places) : null, [diffOn, previous.value, shown]);
+  const bornDied = useMemo(() => diffOn && people.value && baseline < year ? peopleDiff(people.value.people, baseline, year) : undefined, [diffOn, people.value, baseline, year]);
   const diffMap = useMemo(() => diff ? new Map(diff.map(entry => [entry.id, entry.kind])) : undefined, [diff]);
   const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, settlement?.zones ?? {}) : [],
     [people.value, shown, settlement?.zones]);
@@ -89,6 +103,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
       if (moment) setSide({ kind: 'moment', moment }); else setActionError('No moment is recorded for ' + id + '.');
     } catch (failure) { setActionError(message(failure, 'The moment could not load.')); }
   }
+  function openBeat(beat: BeatView) { setPinned(pinYear(beat.year, headYear)); void openRecord(beat.id, beat.year); }
   const momentFor = (line: HistoryLine) => placeMoments.value?.moments.find(moment => moment.year === line.year && moment.season === line.season)?.id;
   const playMoment = (id: string) => { const moment = placeMoments.value?.moments.find(item => item.id === id); if (moment) setSide({ kind: 'moment', moment }); };
   async function fork(request: Parameters<typeof forkSettlement>[1]) {
@@ -96,21 +111,27 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
     try { const branch = await forkSettlement(save, request); await forked?.(branch); }
     catch (failure) { setActionError(message(failure, 'The fork failed.')); } finally { setBusy(false); }
   }
+  /** Raises the cap; resumes playback only when the run is paused at its cap (a cap raised from the toolbar just raises it). */
   async function raise(dollars: number) {
     setBusy(true); setActionError('');
-    try { await raiseAndResume(spendCap => raiseSpendCap(save, spendCap), () => resume?.(), dollars, usage?.run?.spendCap ?? run?.spendCap); }
+    const atCap = !!pause && capPauses.includes(pause);
+    try { await raiseAndResume(spendCap => raiseSpendCap(save, spendCap), () => atCap ? resume?.() : undefined, dollars, usage?.run?.spendCap ?? run?.spendCap); closeCap?.(); }
     catch (failure) { setActionError(message(failure, 'The cap could not be raised.')); } finally { setBusy(false); }
   }
 
   const live = run?.mode === 'live';
-  const capReached = live && !!pause && capPauses.includes(pause);
+  const capReached = live && (capOpen || (!!pause && capPauses.includes(pause)));
   const subtitle = shown ? whenLabel(shown.year, shown.season) + ' · scene ' + shown.revision : 'Loading places';
   const forkAt = shown?.revision ?? revision;
-  const tabs: [Side['kind'], string, typeof Landmark][] = [['places', 'Places', Landmark], ['people', 'People', Users], ['eras', 'Eras', BookOpen], ['moments', 'Moments', Clapperboard], ['fork', 'Fork', GitFork]];
+  const tabs: [Side['kind'], string, typeof Landmark][] = [['places', 'Places', Landmark], ['people', 'People', Users], ['eras', 'Eras', BookOpen], ['moments', 'Moments', Clapperboard],
+    ['codex', 'How it works', BookMarked], ['laws', 'Hardcoded', Lock], ['fork', 'Fork', GitFork]];
   return <>
-    {capReached && <SpendCapControl spend={usage?.run?.spend} spendCap={usage?.run?.spendCap ?? run?.spendCap} reason={pauseText} busy={busy} submit={dollars => void raise(dollars)}/>}
+    {capReached && <SpendCapControl spend={usage?.run?.spend} spendCap={usage?.run?.spendCap ?? run?.spendCap} reason={pause ? pauseText : 'Raise this run\'s spending cap.'} busy={busy}
+      submit={dollars => void raise(dollars)} close={pause && capPauses.includes(pause) ? undefined : closeCap}/>}
     <YearSlider year={year} max={headYear} ticks={ticks} markers={markers} following={following}
       change={next => setPinned(pinYear(next, headYear))} latest={() => setPinned(null)} openMoment={marker => void openRecord(marker.record, marker.year, marker.id)}/>
+    <BeatTimeline beats={beats.value?.beats ?? (beats.error ? [] : null)} max={Math.max(1, headYear)} open={openBeat}/>
+    <LiveFeed key={save} save={save} revision={revision} watching={watching} open={(record, inYear, moment) => void openRecord(record, inYear, moment)}/>
     {actionError && <div className="notice danger" role="alert">{actionError}<button aria-label="Dismiss error" onClick={() => setActionError('')}>×</button></div>}
     <div className="chronicle-grid">
       <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement map</span></div>}>
@@ -126,6 +147,8 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
             close={() => setSide({ kind: 'places' })} momentFor={momentFor} playMoment={playMoment}/>
           : side.kind === 'people' ? <PeoplePanel data={people.value} year={year} error={people.error} openRecord={id => void openRecord(id)}/>
           : side.kind === 'eras' ? <EraPanel eras={eras.value?.eras ?? null} current={eraOf(year)} error={eras.error} open={id => void openRecord(id)} jump={next => setPinned(pinYear(next, headYear))}/>
+          : side.kind === 'codex' ? <CodexPanel codex={codex.value} error={codex.error} play={id => void openRecord(id)} open={id => void openRecord(id)}/>
+          : side.kind === 'laws' ? <LawsPanel laws={laws.value} error={laws.error}/>
           : side.kind === 'moment' ? <MomentPanel moment={side.moment} close={() => setSide({ kind: 'moments' })}/>
           : side.kind === 'fork' ? <ForkPanel key={forkAt} load={settlementForkOptions.bind(null, save)} at={forkAt} year={year} defaultLabel={(run?.label ?? 'Settlement').slice(0, 60) + ' · year ' + year}
             mode={live ? 'live' : 'scripted'} live={live} busy={busy} submit={request => void fork(request)} close={() => setSide({ kind: 'places' })}/>
@@ -141,7 +164,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
             <div className="place-body">
               {places.error && <div className="notice danger" role="alert">{places.error}</div>}
               {diffOn && baseline >= year && <p className="place-summary">No earlier era to compare with yet.</p>}
-              {diff && <DiffList entries={diff} baseline={baseline} open={id => setSide({ kind: 'place', id })}/>}
+              {diff && <DiffList entries={diff} baseline={baseline} open={id => setSide({ kind: 'place', id })} people={bornDied} openPerson={id => void openRecord(id)}/>}
               {shown ? <PlaceList places={shown.places} select={id => setSide({ kind: 'place', id })}/> : !places.error && <p className="place-summary"><LoaderCircle className="spin" size={15}/> Loading places…</p>}
             </div>
           </section>}

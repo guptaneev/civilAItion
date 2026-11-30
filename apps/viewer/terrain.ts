@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Actor, Point, Resident, World } from '../../packages/contracts/index.ts';
 import type { Archetype, PlaceStatus } from '../../packages/contracts/settlement.ts';
+import type { Variation } from './play.ts';
 import { atSlot, routePoint } from '../../packages/sim/navigation.ts';
 
 const palette = { land: 0x647456, hill: 0x788265, bank: 0x8e8c68, deep: 0x436c76, edge: 0x484e42, path: 0xb7a67a };
@@ -237,8 +238,11 @@ export function shotToken(isExchange: boolean) {
   return group;
 }
 
-/** One settlement-v1 place, by archetype, scaled by capacity and weathered by `wear` (0 fresh to 1 ruined; see weathering() in play.ts). */
-export function archetypeModel(archetype: Archetype, capacity: number, wear: number) {
+/**
+ * One settlement-v1 place, by render family, scaled by capacity, varied by its codex kind (`variation`, from
+ * kindVariation() in play.ts) and weathered by `wear` (0 fresh to 1 ruined; see weathering() in play.ts).
+ */
+export function archetypeModel(archetype: Archetype, capacity: number, wear: number, variation?: Variation) {
   const building = new THREE.Group();
   const size = Math.min(2.6, .9 + Math.sqrt(Math.max(0, capacity)) * .25), worn = wear > .55;
   if (archetype === 'dwelling' || archetype === 'store' || archetype === 'water' || archetype === 'field') lowPoly(building, archetype, size, worn);
@@ -258,8 +262,51 @@ export function archetypeModel(archetype: Archetype, capacity: number, wear: num
     piece(building, new THREE.BoxGeometry(size * .8, .1, size * 1.8), worn ? 0x6f604c : 0x9c7f58, 0, .2, 0);
     for (const dx of [-.35, .35]) for (const dz of [-.8, .8]) piece(building, new THREE.CylinderGeometry(.07, .07, .5, 5), 0x5f513f, dx * size, 0, dz * size);
   } else piece(building, new THREE.BoxGeometry(size * .7, .05, size * 2.2), 0xb7a67a, 0, .04, 0);
+  if (variation) vary(building, archetype, size, variation);
   weather(building, wear);
+  building.userData.family = archetype;
   return building;
+}
+const flatFamilies: Archetype[] = ['field', 'path', 'water', 'dock'];
+/** Applies a kind's variation: proportions, roof style, a colour shift and one decoration. Flat families keep their height. */
+function vary(building: THREE.Group, archetype: Archetype, size: number, variation: Variation) {
+  const flat = flatFamilies.includes(archetype);
+  building.scale.set(variation.width, flat ? 1 : variation.height, flat ? variation.width : 2 - variation.width);
+  building.traverse(object => {
+    if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshStandardMaterial)) return;
+    object.material.color.offsetHSL(variation.hue, 0, 0);
+    if (object.geometry instanceof THREE.ConeGeometry && archetype !== 'shrine') {
+      if (variation.roof === 'flat') object.scale.y = .3;
+      else if (variation.roof === 'hip') object.rotation.y = 0;
+      else if (variation.roof === 'dome') object.scale.set(.85, 1.25, .85);
+    }
+  });
+  const top = flat ? .3 : size * .95;
+  if (variation.roof === 'dome' && !flat && archetype !== 'dwelling' && archetype !== 'hall') piece(building, new THREE.SphereGeometry(size * .32, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), 0xb3a58a, 0, top, 0);
+  const corner = size * .55;
+  if (variation.decoration === 'chimney' && !flat) piece(building, new THREE.BoxGeometry(.16, .5, .16), 0x6f625a, corner * .6, top, -corner * .4);
+  else if (variation.decoration === 'banner') {
+    piece(building, new THREE.CylinderGeometry(.03, .03, 1.1, 4), 0xd8d2c4, -corner, .55, corner);
+    piece(building, new THREE.BoxGeometry(.03, .28, .36), new THREE.Color().setHSL(((variation.seed % 360) / 360), .45, .55).getHex(), -corner, .95, corner + .18);
+  } else if (variation.decoration === 'fence') {
+    for (const dx of [-1, 0, 1]) piece(building, new THREE.BoxGeometry(.06, .3, .06), 0x8d7656, dx * corner, .15, corner * 1.25);
+    piece(building, new THREE.BoxGeometry(corner * 2.1, .05, .05), 0xa38c66, 0, .24, corner * 1.25);
+  } else if (variation.decoration === 'pots') for (const dx of [-.25, .1]) piece(building, new THREE.IcosahedronGeometry(.12, 0), 0xb07a52, corner + dx, .12, corner);
+  else if (variation.decoration === 'lantern') {
+    const glow = piece(building, new THREE.BoxGeometry(.14, .18, .14), 0xf3d58a, corner, flat ? .4 : size * .55, corner);
+    (glow.material as THREE.MeshStandardMaterial).emissive = new THREE.Color(0x8a6a20);
+  }
+}
+/** A stalled site: scaffold poles and a hanging marker over the unfinished build. */
+function stallMarker(group: THREE.Group, x: number, y: number, z: number) {
+  const marker = new THREE.Group();
+  for (const [dx, dz] of [[-.8, -.6], [.8, -.6], [-.8, .6], [.8, .6]]) piece(marker, new THREE.CylinderGeometry(.04, .04, 1.3, 4), 0xa08a68, dx, .65, dz);
+  piece(marker, new THREE.BoxGeometry(1.7, .05, .05), 0xa08a68, 0, 1.28, -.6);
+  piece(marker, new THREE.OctahedronGeometry(.22, 0), 0xe0904f, 0, 1.75, 0);
+  marker.position.set(x, y, z);
+  marker.userData.stalled = true;
+  group.add(marker);
+  return marker;
 }
 const weathered = new THREE.Color(0x6c665d);
 /** Fades colours toward grey and tilts a badly worn building a little, so wear reads on both renderers. */
@@ -271,23 +318,24 @@ function weather(building: THREE.Group, wear: number) {
   if (amount > .6) { building.rotation.z = (amount - .6) * .18; building.scale.y = 1 - (amount - .6) * .35; }
 }
 const unbuilt: PlaceStatus[] = ['planned', 'building'];
-type PlaceShape = { id: string; archetype: Archetype; position: [number, number]; capacity: number; condition: number; status: PlaceStatus; built?: number | null };
+type PlaceShape = { id: string; archetype: Archetype; position: [number, number]; capacity: number; condition: number; status: PlaceStatus; built?: number | null; stalled?: unknown };
 const diffColors = { new: 0xa3e7c0, damaged: 0xe8af65, abandoned: 0xe4a19b } as const;
 /**
  * Places by archetype with wear, plus a flag over each rule-governed place and a ring under each place in the
  * generation diff. `wearOf` maps a place to 0..1 (play.ts weathering()).
  */
-export function placeObjects(places: PlaceShape[], options: { wearOf?: (place: PlaceShape) => number; ruled?: Set<string>; diff?: Map<string, keyof typeof diffColors> } = {}) {
+export function placeObjects<T extends PlaceShape>(places: T[], options: { wearOf?: (place: T) => number; variationOf?: (place: T) => Variation | undefined; ruled?: Set<string>; diff?: Map<string, keyof typeof diffColors> } = {}) {
   const group = new THREE.Group();
   for (const place of places) {
     const [x, z] = place.position;
     const y = Math.max(ground(x, z), -.2);
     const wear = options.wearOf ? options.wearOf(place) : place.status === 'abandoned' ? 1 : 1 - place.condition;
-    const building = archetypeModel(place.archetype, place.capacity, wear);
+    const building = archetypeModel(place.archetype, place.capacity, wear, options.variationOf?.(place));
     building.position.set(x, y, z);
-    if (unbuilt.includes(place.status)) building.scale.y = place.status === 'planned' ? .15 : .5;
+    if (unbuilt.includes(place.status)) building.scale.y *= place.status === 'planned' ? .15 : .5;
     building.traverse(object => { object.userData.place = place.id; });
     group.add(building);
+    if (place.stalled) stallMarker(group, x, y, z).traverse(object => { object.userData.place = place.id; });
     if (options.ruled?.has(place.id)) {
       const flag = new THREE.Group();
       piece(flag, new THREE.CylinderGeometry(.04, .04, 1.4, 5), 0xd8d2c4, 0, .7, 0);
@@ -305,12 +353,13 @@ export function placeObjects(places: PlaceShape[], options: { wearOf?: (place: P
   return group;
 }
 /** One small figure per villager, coloured by household; children are smaller. */
-export function villagerObjects(villagers: { id: string; x: number; z: number; color: string; child: boolean }[]) {
+export function villagerObjects(villagers: { id: string; x: number; z: number; color: string; child: boolean; elder?: boolean }[]) {
   const group = new THREE.Group();
   for (const villager of villagers) {
-    const figure = new THREE.Group(), scale = villager.child ? .65 : 1;
+    const figure = new THREE.Group(), scale = villager.child ? .65 : villager.elder ? .9 : 1;
     piece(figure, new THREE.ConeGeometry(.22 * scale, .6 * scale, 5), villager.color, 0, .3 * scale, 0);
-    piece(figure, new THREE.IcosahedronGeometry(.14 * scale, 0), 0xe9d6bf, 0, .7 * scale, 0);
+    piece(figure, new THREE.IcosahedronGeometry(.14 * scale, 0), villager.elder ? 0xd9d6d0 : 0xe9d6bf, villager.elder ? .06 : 0, .7 * scale, 0);
+    if (villager.elder) figure.rotation.z = .12;
     figure.position.set(villager.x, Math.max(ground(villager.x, villager.z), -.2), villager.z);
     figure.userData.person = villager.id;
     group.add(figure);

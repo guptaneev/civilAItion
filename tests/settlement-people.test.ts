@@ -127,7 +127,8 @@ test('extra voices: an adult named in a contested thread gets a turn, counted ag
         turn.initiative = terms({ verb: 'set_rule', object: 'heirs come from the households that farm', people: ['ari', 'lio'], rule: { kind: 'succession', who: 'named', households: ['h-cato'], share: 'all' } });
       return turn;
     };
-    const scenes = playScripted('voices-1', { years: 2, hazard: 'calm', founders: defaultFounders, voices }, agents(resident));
+    // One year: from year 1 Lio also has a yearly review of his own (G2), which is not an extra-voice turn.
+    const scenes = playScripted('voices-1', { years: 1, hazard: 'calm', founders: defaultFounders, voices }, agents(resident));
     return { lioTurns, world: last(scenes) };
   };
   const on = run(true), off = run(false);
@@ -139,7 +140,7 @@ test('extra voices: an adult named in a contested thread gets a turn, counted ag
 
 function ctxOf(world: World, number: number): Ctx { return { journal: new Journal(world, number), frozen: world, number, input: { kind: 'season', turns: {}, rulings: {} } }; }
 
-test('a keeper’s death lets upkeep lapse and wakes the owners; failing an upkeep agreement is a broken promise', () => {
+test('a keeper’s death lets upkeep lapse and wakes the owners; failing upkeep wakes the parties without declaring a broken promise', () => {
   const scenes = playScripted(grainStoreSeed, grainStoreSetup);
   const world = last(scenes);
   const store = Object.values(world.places!).find(place => place.archetype === 'store')!;
@@ -164,9 +165,11 @@ test('a keeper’s death lets upkeep lapse and wakes the owners; failing an upke
     const input = scriptedSettlementInput(previous.state, previous.number + 1, scripts.quiet);
     run.push(runScene(previous.state, previous.number + 1, { decisions: [], rulings: {}, routines: false, settlement: input }).scene);
   }
-  const broken = run.flatMap(scene => scene.events).find(event => /Broken promise/.test(event.title));
-  assert.ok(broken, 'the lapse under the build agreement is a broken promise');
-  assert.ok(run.some(scene => scene.state.settlement!.triggers?.broken_promise || scene.state.settlement!.wakes.some(item => item.kind === 'broken_promise')));
+  // Rules '4' (O3, Stream A): an upkeep shortfall wakes the parties; whether a promise was broken is theirs to say. No automatic trust change.
+  const short = run.flatMap(scene => scene.events).find(event => /Upkeep short/.test(event.title));
+  assert.ok(short, 'the lapse under the build agreement is recorded');
+  assert.ok(!run.flatMap(scene => scene.events).some(event => /Broken promise/.test(event.title)), 'the engine never declares the promise broken');
+  assert.ok(run.some(scene => scene.state.settlement!.triggers?.upkeep || scene.state.settlement!.wakes.some(item => item.kind === 'upkeep')));
 });
 
 test('starter scenarios are starting conditions only and validate', () => {
@@ -175,7 +178,8 @@ test('starter scenarios are starting conditions only and validate', () => {
     assert.equal(scenario.setup.script, undefined, 'no scripted agents');
     assert.ok(scenario.setup.terrain);
     const world = playScripted('s-' + scenario.id, { ...scenario.setup, years: 1, script: 'quiet' }, scripts.quiet).at(-1)!.state;
-    assert.equal(Object.keys(world.places!).length, 0, 'nothing is pre-built');
+    // Rules '4' (P3, Stream A): the only places at founding are each household's camp, a codex kind that wears.
+    assert.ok(Object.values(world.places!).every(place => place.kind === 'camp' && place.project === null), 'nothing but the founding camps is pre-built');
     assert.equal(Object.values(world.settlementRules!).filter(rule => !rule.engineDefault).length, 0, 'no rule is pre-set');
   }
   const divided = scenarios.find(item => item.id === 'divided-founders')!.setup.founders;

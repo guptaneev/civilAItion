@@ -2,7 +2,7 @@ import type { World } from '../contracts/index.ts';
 import { settlementVersions } from '../contracts/settlement.ts';
 import * as live from './settlement.ts';
 import { nextGovernor } from './settlement-budget.ts';
-import { profileOf } from './settlement-profiles.ts';
+import { profileOf, residentInstructionsFor } from './settlement-profiles.ts';
 import { narratorView, residentView, rulingView, worldTurnView } from './settlement-views.ts';
 import * as r3 from './settlement-r3/index.ts';
 
@@ -35,7 +35,7 @@ export const currentEngine: SettlementEngine = {
   residentView, rulingView, worldTurnView, narratorView,
   instructions: world => {
     const profile = profileOf(world);
-    return { resident: profile.residentInstructions, ruling: profile.worldRulingInstructions, worldTurn: profile.worldTurnInstructions, narrator: profile.narratorInstructions };
+    return { resident: residentInstructionsFor(world, profile), ruling: profile.worldRulingInstructions, worldTurn: profile.worldTurnInstructions, narrator: profile.narratorInstructions };
   },
 };
 /** The frozen rules '3' engine. Its views have the same shape as the live views had at the freeze. */

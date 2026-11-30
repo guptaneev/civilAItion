@@ -498,3 +498,57 @@ li[data-alive="false"] > .tree-person { color: var(--dim); }
 @media (prefers-reduced-motion: reduce) {
   .moment-bubble:not(.static) { opacity: 1; }
 }
+/* ---------------------------------------------------------------- settlement-v4 (stream D) */
+.legend-stalled { background: #e0904f; }
+.map-label[data-stalled="true"] { border-style: dashed; }
+.moment-structure ellipse, .moment-structure rect { fill: #bca286; }
+.moment-water-surface { fill: #668f9c !important; }
+.moment-spark circle { fill: #f3d58a; }
+.moment-flame path { fill: #e8954f; }
+.moment-goods rect { fill: #d1b87f; }
+.moment-sky circle { fill: #e7c88f; } .moment-sky path { stroke: #8fb9df; stroke-width: 1.5; }
+.moment-svg.animated.template-invention .moment-structure, .moment-svg.animated.template-ceremony .moment-structure, .moment-svg.animated.template-trade .moment-structure { animation: moment-rise var(--moment-duration) ease-out both; }
+.moment-svg.animated .moment-spark { animation: moment-flash calc(var(--moment-duration) / 3) ease-in-out 3 both; }
+.moment-svg.animated .moment-flame { animation: moment-flicker .6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+.moment-svg.animated .moment-goods rect { animation: moment-pass var(--moment-duration) ease-in-out both; }
+.moment-svg.animated.template-event .moment-sky { animation: moment-flash calc(var(--moment-duration) / 4) ease-in-out 4 both; }
+.moment-svg.animated .moment-people.gathered { animation: moment-gather var(--moment-duration) ease-out both; }
+@keyframes moment-flicker { from { transform: scaleY(.8); } to { transform: scaleY(1.15); } }
+@keyframes moment-gather { from { transform: translateX(-20px); } to { transform: translateX(10px); } }
+.beat-timeline, .live-feed { padding: 9px 15px 8px; margin-bottom: 12px; }
+.beat-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.beat-top .panel-title { display: flex; align-items: baseline; gap: 8px; }
+.beat-top small { color: var(--dim); font-size: 11px; }
+.beat-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.beat-chip { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; background: var(--inset); color: var(--muted); }
+.beat-chip[aria-pressed="true"] { color: var(--text); border-color: currentColor; }
+.beat-track { position: relative; height: 18px; margin: 8px 4px 4px; border-top: 1px solid var(--border); }
+.beat-dot { position: absolute; top: 3px; width: 11px; height: 11px; margin-left: -5px; border-radius: 50%; border: 1px solid #0006; padding: 0; }
+.beat-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; }
+.beat-politics { --beat: #e79a98; } .beat-economy { --beat: #d6d07b; } .beat-culture { --beat: #b7a6ee; }
+.beat-memory { --beat: #8fb9df; } .beat-survival { --beat: #e8af65; } .beat-unusual { --beat: #7fd0cf; }
+.beat-dot, .beat-swatch { background: var(--beat, #a3a9b1); }
+.beat-chip[aria-pressed="true"] { color: var(--beat, var(--text)); }
+.beat-list { list-style: none; display: grid; gap: 2px; margin-top: 4px; font-size: 12px; }
+.beat-list .text-button { text-align: left; }
+.codex-heading { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 12px 0 6px; }
+.codex-list { list-style: none; display: grid; gap: 8px; font-size: 12.5px; }
+.codex-list > li { border: 1px solid var(--border); border-radius: 7px; background: var(--inset); padding: 8px 10px; }
+.codex-list.compact > li { padding: 5px 9px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.codex-list small { color: var(--dim); }
+.codex-kind-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.codex-chip { font-size: 10.5px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; color: var(--mint); }
+.codex-chip.subtle { color: var(--dim); }
+.codex-kind-head .text-button { margin-left: auto; }
+.codex-description { color: var(--muted); margin: 4px 0; }
+.codex-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; color: var(--muted); }
+.codex-facts dt { color: var(--dim); }
+.laws-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.laws-table th, .laws-table td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid var(--border-soft); }
+.laws-table th { color: var(--dim); font-weight: 560; }
+.people-diff { margin-bottom: 8px; }
+.people-diff li[data-diff="born"] strong { color: var(--mint); }
+.people-diff li[data-diff="died"] strong { color: #e4a19b; }
+.custom-scenario .text-button { margin-bottom: 6px; }
+@media (max-width: 600px) { .codex-facts { grid-template-columns: 1fr; } }
+

@@ -23,9 +23,12 @@ export function settlementTransport(agents: ScriptedAgents = scripts['grain-stor
     let value: unknown;
     if (name === 'civil_probe_v1') value = { ok: true };
     else if (name === 'civil_resident_turn_v1') value = agents.resident(view);
-    else if (name === 'civil_world_ruling_v1') value = agents.ruling(view);
-    else if (name === 'civil_world_turn_v1') value = agents.worldTurn(view);
+    // Stream A: v2 shapes ask for every field; the scripted agents leave the ones they do not use out, so fill them with null.
+    else if (name === 'civil_world_ruling_v2') value = { kind: null, newKind: null, newResources: null, ...agents.ruling(view) };
+    else if (name === 'civil_world_turn_v2') { const turn = agents.worldTurn(view); value = { corrections: null, ...turn, events: turn.events.map(event => ({ reach: null, damage: null, effects: null, arrivals: null, ...event })) }; }
     else if (name === 'civil_narrator_v1' && agents.narrator) value = agents.narrator(view);
+    // Rule compiles (Stream C): an empty compiled form unless the agents script one.
+    else if (/^civil_rule_compile_v\d+$/.test(name)) value = (agents as { compile?: (view: unknown) => unknown }).compile?.(view) ?? { who: '', what: '', amount: '', when: '', breach: '', effects: [], note: '' };
     else throw new Error('Unexpected inference schema ' + name);
     if (options.mutate) value = options.mutate(name, value);
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }], usage: options.usage ?? settlementUsage },

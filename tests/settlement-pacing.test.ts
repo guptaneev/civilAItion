@@ -39,7 +39,7 @@ function game(seed: string) {
 }
 const called = (plan: ReturnType<typeof prepareSettlement>) => plan.kind === 'round' ? plan.turns.map(turn => turn.person) : [];
 
-test('a thread earns another round only when its terms change, and gets at most one round a season', () => {
+test('a thread earns another round only when its terms change; a consequential thread may run another round in the same season (G5)', () => {
   const { play, world, thread, scenes } = game('converge');
   play({ ari: { initiative: terms({ verb: 'build', object: 'a shared kiln', people: ['ari', 'bryn', 'cato'], zone: 'clearing', rule: { kind: 'access', who: 'everyone', households: [], share: 'some' } }) } });
   const kiln = thread(/kiln/);
@@ -50,12 +50,12 @@ test('a thread earns another round only when its terms change, and gets at most 
   assert.equal(world().threads![kiln.id].revisions.length, 2, 'a counter with different terms is a new revision');
   assert.equal(world().threads![kiln.id].status, 'open');
   assert.deepEqual(world().threads![kiln.id].awaiting, ['ari', 'cato']);
-  // Same season: the thread has had its round, so nobody is called for it.
-  const sameSeason = play();
-  assert.equal(sameSeason.kind, 'season', 'one round per thread per season: the next round waits for the next season');
-  // Next season: Ari repeats his own earlier terms (a repeated position) and Cato says something again.
+  // The counter escalated the thread to consequential, so its next round runs in the same season (G5: up to 3 a season).
+  // Ari repeats his own earlier terms (a repeated position) and Cato says something again.
+  const season = world().minute;
   const next = play({ ari: { replies: [{ thread: kiln.id, kind: 'counter', text: 'As I said.', terms: kiln.revisions[0].terms }] }, cato: { replies: [{ thread: kiln.id, kind: 'say', text: 'Still thinking.', terms: null }] } });
   assert.deepEqual(called(next).sort(), ['ari', 'cato']);
+  assert.equal(world().minute, season, 'the second round ran in the same season');
   const after = world().threads![kiln.id];
   assert.equal(after.revisions.length, 2, 'repeating an earlier position is kept as a message, not a revision');
   assert.equal(after.status, 'parked', 'a round that changed no terms ends the thread (parked, reopenable)');
@@ -85,9 +85,10 @@ test('conversation threads and social messages wake nobody; their recipients ans
   assert.equal(world().people!.cato.memory.inbox.length, 1, 'the social message is in Cato’s inbox');
   const next = play();
   assert.equal(next.kind, 'season', 'neither the conversation thread nor the social message wakes anyone');
-  // Bryn is next called for something else (the year-2 strategic review) and answers the conversation in that call.
-  const ride = play({ bryn: { replies: [{ thread: talk.id, kind: 'say', text: 'Yes, let us.', terms: null }] } });
-  assert.equal(world().settlement!.clock.year, 2);
+  // Bryn is next called for something else (her yearly review, G2) and answers the conversation in that call.
+  let ride = play({ bryn: { replies: [{ thread: talk.id, kind: 'say', text: 'Yes, let us.', terms: null }] } });
+  while (!called(ride).includes('bryn') && world().settlement!.clock.year < 3) ride = play({ bryn: { replies: [{ thread: talk.id, kind: 'say', text: 'Yes, let us.', terms: null }] } });
+  assert.ok(world().settlement!.clock.year >= 1);
   assert.ok(called(ride).includes('bryn'));
   const reasons = ride.kind === 'round' ? ride.turns.find(turn => turn.person === 'bryn')!.reasons : [];
   assert.ok(reasons.some(reason => reason.includes(talk.id)), 'the conversation rides along with Bryn’s call');
@@ -135,9 +136,9 @@ test('the governor defers routine rounds first, caps consequential rounds, and k
 test('the season allowance spreads the era’s remaining dollars over its remaining seasons, with one season of carry-over', () => {
   const config = budgetConfig(100);
   const first = seasonAllowance(config, {}, 0, 0, 400, 4_400);
-  assert.equal(first.allowance, Math.floor(3_500_000 / 100 / 4_400), '$3.50 over 100 seasons at $0.0044 a call');
+  assert.equal(first.allowance, Math.floor(4_250_000 / 100 / 4_400), '$4.25 over 100 seasons at $0.0044 a call');
   assert.equal(first.exhausted, false);
-  const spent = seasonAllowance(config, { 'era-0': { spend: 3_499_000, calls: 900 } }, 0, 50, 400, 4_400);
+  const spent = seasonAllowance(config, { 'era-0': { spend: 4_249_000, calls: 900 } }, 0, 50, 400, 4_400);
   assert.equal(spent.allowance, 0);
   assert.equal(spent.exhausted, true);
   const g1 = nextGovernor(undefined, { thrift: false, era: 0, allowance: 6 }, 0)!;

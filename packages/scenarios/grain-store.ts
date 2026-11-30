@@ -1,10 +1,9 @@
 import type { Scene, World } from '../contracts/index.ts';
-import type { ActionTerms, CallResult, ForkChange, FounderProfile, Narration, ResidentTurn, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
+import type { ActionTerms, CallResult, ForkChange, FounderProfile, KindDraft, Narration, ResidentTurn, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
 import { baseline, runScene } from '../sim/index.ts';
 import type { RulingRequest, TurnRequest } from '../sim/settlement.ts';
 import { currentEngine, engineFor, engineForRules } from '../sim/settlement-engine.ts';
 import type { residentView, narratorView, rulingView, worldTurnView } from '../sim/settlement-views.ts';
-import { objectClass } from '../sim/settlement-world.ts';
 
 // "One grain store, start to finish": a fixture scenario with edited founders. The resident and
 // world agents below are deterministic stand-ins for the model. They read only the same bounded
@@ -43,6 +42,8 @@ export function grainStoreResident(view: View): ResidentTurn {
     if (view.when.year === 0 && !store && !view.threads.length) {
       turn.initiative = terms({ verb: 'build', object: 'a raised grain store', people: ['ari', 'bryn'], zone: 'high-ground', offer: { stock: 'timber', share: 'some' },
         rule: { kind: 'access', who: 'owners', households: [], share: 'most' } });
+      // Rules '4' terms name the owners and the keeper explicitly (the rules '3' recording had none).
+      if ('codex' in view) Object.assign(turn.initiative, { owners: [{ kind: 'household', id: 'h-ari' }, { kind: 'household', id: 'h-bryn' }], keeper: 'bryn' });
       turn.note = { kind: 'hope', text: 'A dry store on the high ground means no hungry winters.', about: null };
     }
     for (const thread of awaiting) {
@@ -112,19 +113,39 @@ export const fixtureRulings: Record<string, WorldRuling> = {
   repair: { feasible: true, reason: 'Silt can be cleared and the drains recut.', objectClass: 'field', archetype: 'field', seasons: 1,
     cost: { stocks: [], labor: 2 }, odds: { success: 70, partial: 20, failure: 10 }, capacity: 6, effects: [], risks: [{ hazard: 'flood', note: 'Still low ground.' }] },
 };
+/** The fixture world's codex entries (rules '4' rulings name a kind; the rules '3' recording had none, so they are added only for rules '4' views). */
+export const fixtureKinds: Record<string, KindDraft> = {
+  store: { id: 'store', name: 'Raised store', renderFamily: 'store', description: 'A dry raised store that keeps grain.', cost: [{ resource: 'timber', amount: 2 }, { resource: 'stone', amount: 2 }],
+    labor: 3, seasons: 2, upkeep: [{ resource: 'timber', amount: 1 }], wear: .01, capacity: 40, holds: ['food'], preserves: .9, operators: 0, inputs: [], outputs: [], seasonal: null,
+    relieves: ['food'], skills: ['carpentry', 'masonry'], vulnerability: [{ hazard: 'fire', factor: 1.5 }, { hazard: 'flood', factor: 1 }], repair: .6 },
+  field: { id: 'field', name: 'Field', renderFamily: 'field', description: 'Tilled ground sown each spring.', cost: [{ resource: 'tools', amount: 1 }], labor: 2, seasons: 1,
+    upkeep: [], wear: .004, capacity: 6, holds: [], preserves: 0, operators: 1, inputs: [], outputs: [{ resource: 'food', amount: 2.5 }], seasonal: [.5, 1, 2, 0],
+    relieves: ['food'], skills: ['farming'], vulnerability: [{ hazard: 'flood', factor: 1.2 }], repair: .6 },
+};
+const withKind = (ruling: WorldRuling, kind: string, v4: boolean): WorldRuling => v4 ? { ...ruling, kind: null, newKind: fixtureKinds[kind], newResources: null } : ruling;
+// The fixture world tells a store from a field by the object's words, as a model would; the engine never does.
+const storeWords = /\b(grain|granary|silo|store|storehouse|barn)\b/;
 export function grainStoreRuling(view: ReturnType<typeof rulingView>): WorldRuling {
-  if (view.action.verb === 'repair') return fixtureRulings.repair;
-  return objectClass(view.action.object) === 'store' ? fixtureRulings.store : fixtureRulings.field;
+  const v4 = 'codex' in view;
+  if (view.action.verb === 'repair') return v4 ? { ...fixtureRulings.repair, effects: [{ kind: 'condition', target: 'self', stock: null, amount: 60, seasons: null }] } : fixtureRulings.repair;
+  return storeWords.test(view.action.object.toLowerCase()) ? withKind(fixtureRulings.store, 'store', v4) : withKind(fixtureRulings.field, 'field', v4);
 }
 export function grainStoreWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTurn {
-  if (view.year === 4 && view.eventsRemaining > 0) return { events: [{ kind: 'flood', zone: 'river-meadow', severity: 3, text: 'Spring melt sends the river over the meadow.' }], note: 'A wet spring.' };
+  if (view.year === 4 && view.eventsRemaining > 0) return { events: [{ kind: 'flood', zone: 'river-meadow', severity: 3, text: 'Spring melt sends the river over the meadow.',
+    // Rules '4' events carry their own effects: the water reaches exposed places, ruins a season's food on the meadow and leaves little to gather anywhere for two seasons.
+    ...('codex' in view ? { zone: null, reach: 'exposed' as const, damage: .3, effects: [{ kind: 'modifier' as const, resource: 'food', zone: 'river-meadow', amount: null, factor: 0, seasons: 1 },
+      { kind: 'modifier' as const, resource: 'food', zone: null, amount: null, factor: .3, seasons: 2 }], arrivals: null } : {}) }], note: 'A wet spring.' };
   return { events: [], note: 'A quiet stretch.' };
 }
 export const quietResident = (_view: View): ResidentTurn => empty();
 export const quietWorldTurn = (): WorldTurn => ({ events: [], note: 'A quiet stretch.' });
 export function defaultRuling(view: ReturnType<typeof rulingView>): WorldRuling {
-  return { feasible: true, reason: 'A modest undertaking.', objectClass: objectClass(view.action.object), archetype: view.target?.archetype ?? 'workshop', seasons: 2,
+  const id = view.action.object.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'thing';
+  const ruling: WorldRuling = { feasible: true, reason: 'A modest undertaking.', objectClass: id, archetype: view.target?.archetype ?? 'workshop', seasons: 2,
     cost: { stocks: [{ stock: 'timber', amount: 2 }], labor: 2 }, odds: { success: 60, partial: 30, failure: 10 }, capacity: 10, effects: [], risks: [] };
+  if (!('codex' in view) || !['build', 'repurpose'].includes(view.action.verb)) return ruling;
+  return { ...ruling, kind: null, newResources: null, newKind: { id, name: view.action.object.slice(0, 60), renderFamily: ruling.archetype, description: '', cost: [{ resource: 'timber', amount: 2 }], labor: 2,
+    seasons: 2, upkeep: [], wear: .01, capacity: 10, holds: [], preserves: 0, operators: 0, inputs: [], outputs: [], seasonal: null, relieves: [], skills: [], vulnerability: [], repair: .5 } };
 }
 
 export type ScriptedAgents = {

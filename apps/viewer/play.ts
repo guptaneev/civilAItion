@@ -26,7 +26,7 @@ export function sliderTicks(horizon: number, people: Pick<PersonSummary, 'born' 
 }
 /** Event markers for the slider: every recorded moment up to the scene (GET /saves/:id/moments/index), one per moment. */
 export function sliderMarkers(markers: MomentMarker[]): SliderMarker[] {
-  return markers.map(marker => ({ year: marker.year, id: marker.id, record: marker.record, template: momentTemplate({ kind: marker.kind, lines: [] }), text: marker.title }));
+  return markers.map(marker => ({ year: marker.year, id: marker.id, record: marker.record, template: templateOf[marker.kind] ?? null, text: marker.title }));
 }
 /**
  * What the views load for a slider position: following the head uses the head scene (`?at=`), a jumped-back year uses
@@ -83,7 +83,9 @@ export function weathering(condition: number, age = 0, status?: string) {
   const fromAge = Math.max(0, Math.min(1, age / 100)) * .35;
   return Math.min(1, fromCondition * .85 + fromAge);
 }
-export type Villager = { id: PersonId; name: string; household: string; x: number; z: number; color: string; child: boolean };
+export type Villager = { id: PersonId; name: string; household: string; x: number; z: number; color: string; child: boolean; elder: boolean; age: number };
+/** Display only: the age from which a villager is drawn stooped and grey-haired. */
+export const elderAge = 60;
 const palette = ['#e7b37a', '#9fd0b4', '#b7a6ee', '#e79a98', '#8fb9df', '#d6d07b', '#c99bd8', '#7fd0cf'];
 export function householdColor(households: { id: string }[], id: string) {
   const index = households.findIndex(household => household.id === id);
@@ -101,7 +103,7 @@ export function villagerLayout(people: PersonSummary[], households: HouseholdSum
     members.forEach((person, n) => {
       const angle = n * 2.39996 + index * .7, radius = 1.6 + .32 * Math.sqrt(n);
       villagers.push({ id: person.id, name: person.name, household: household.id, x: home[0] + Math.cos(angle) * radius, z: home[1] + Math.sin(angle) * radius,
-        color: householdColor(households, household.id), child: person.age < adultAge });
+        color: householdColor(households, household.id), child: person.age < adultAge, elder: person.age >= elderAge, age: person.age });
     });
   });
   return villagers;
@@ -111,20 +113,49 @@ export const ruledPlaces = (places: PlaceSummary[]) => new Map(places.filter(pla
 
 // ---------------------------------------------------------------- moment templates
 
-export const momentTemplates = ['build', 'repair', 'damage', 'abandon', 'gathering', 'dispute', 'succession', 'arrival', 'departure'] as const;
+export const momentTemplates = ['build', 'repair', 'damage', 'abandon', 'gathering', 'dispute', 'succession', 'arrival', 'departure',
+  'ceremony', 'invention', 'trade', 'event'] as const;
 export type MomentTemplate = typeof momentTemplates[number];
 /** Every recorded moment kind (contracts `momentKinds`) plays one of the templates. */
 export const templateOf: Record<MomentKind, MomentTemplate> = {
   build: 'build', repair: 'repair', damage: 'damage', flood: 'damage', abandon: 'abandon', gathering: 'gathering', dispute: 'dispute',
   succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'gathering',
 };
-/** The animation template for a recorded moment, from its recorded kind. Unknown kinds fall back on whether lines were recorded. */
-export function momentTemplate(moment: Pick<Moment, 'kind' | 'lines'>): MomentTemplate | null {
-  return templateOf[moment.kind] ?? (moment.lines.length ? 'gathering' : null);
+/** Generic fallback by render family, for a new codex kind: a place of meaning gets a ceremony, a dock a trade, the rest a build. */
+export const familyTemplate: Record<string, MomentTemplate> = {
+  dwelling: 'build', store: 'build', water: 'build', field: 'build', workshop: 'build', wall: 'build', path: 'build',
+  hall: 'ceremony', shrine: 'ceremony', dock: 'trade',
+};
+/** Generic fallback by story-beat category (Stream G's six families). */
+export const beatTemplate: Record<string, MomentTemplate> = {
+  politics: 'dispute', economy: 'trade', culture: 'ceremony', memory: 'gathering', survival: 'damage', unusual: 'event',
+};
+/** Event kinds the damage template draws a specific effect for; any other world event plays the generic event template. */
+export const hazardEffects = ['flood', 'fire', 'storm', 'drought', 'blight'] as const;
+export type TemplateInput = Pick<Moment, 'kind' | 'lines'> & { source?: string; family?: string | null; beatCategory?: string | null; eventKind?: string | null; codexKind?: string | null };
+/**
+ * The animation template for a moment. Never null: a codex kind plays its family's template (a brand-new kind plays
+ * `invention` when it has no place yet), a beat plays its category's, a compiled rule a ceremony, an open-ended event
+ * the damage template when it is a known hazard and the generic event template otherwise; then the recorded kind; then
+ * whether lines were recorded.
+ */
+export function momentTemplate(moment: TemplateInput & { places?: unknown[] }): MomentTemplate {
+  if (moment.source === 'codex') return moment.places && moment.places.length ? familyTemplate[moment.family ?? ''] ?? 'build' : 'invention';
+  if (moment.source === 'beat') return beatTemplate[moment.beatCategory ?? ''] ?? 'event';
+  if (moment.source === 'rule') return 'ceremony';
+  if (moment.eventKind && !(hazardEffects as readonly string[]).includes(moment.eventKind) && !['rich_seam', 'trader', 'newcomers'].includes(moment.eventKind)) {
+    return moment.kind === 'arrival' ? 'arrival' : 'event';
+  }
+  if (moment.eventKind === 'trader') return 'trade';
+  const known = templateOf[moment.kind as MomentKind];
+  if (known === 'build' && moment.family && familyTemplate[moment.family] === 'ceremony') return 'ceremony';
+  if (known === 'build' && moment.family === 'dock') return 'trade';
+  return known ?? (moment.lines.length ? 'gathering' : moment.family ? familyTemplate[moment.family] ?? 'build' : 'event');
 }
 /** 3 to 8 seconds: the route's suggested length when given, else by template (speech grows with the recorded lines). */
 export function momentDuration(template: MomentTemplate | null, lines = 0, suggestedMs?: number) {
-  const base: Record<MomentTemplate, number> = { build: 6, repair: 5, damage: 5, abandon: 4, gathering: 3, dispute: 3, succession: 6, arrival: 5, departure: 4 };
+  const base: Record<MomentTemplate, number> = { build: 6, repair: 5, damage: 5, abandon: 4, gathering: 3, dispute: 3, succession: 6, arrival: 5, departure: 4,
+    ceremony: 5, invention: 6, trade: 5, event: 4 };
   const seconds = suggestedMs ? suggestedMs / 1000 : template === 'gathering' || template === 'dispute' ? base[template] + lines * 1.2 : template ? base[template] : 3;
   return Math.max(3, Math.min(8, seconds));
 }
@@ -231,3 +262,49 @@ export async function raiseAndResume(raise: (spendCap: number) => Promise<unknow
   await resume();
   return next.spendCap;
 }
+
+// ---------------------------------------------------------------- codex-driven variation
+
+/** A small deterministic string hash (FNV-1a), so the same kind always looks the same. */
+export function hashText(text: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  return hash >>> 0;
+}
+export const roofStyles = ['gable', 'flat', 'hip', 'dome'] as const;
+export const decorations = ['none', 'chimney', 'banner', 'fence', 'pots', 'lantern'] as const;
+export type Variation = { width: number; height: number; roof: typeof roofStyles[number]; hue: number; decoration: typeof decorations[number]; seed: number };
+/**
+ * Visual variation for a place, derived only from its codex kind's name and description (or, for a place with no
+ * codex kind, its own name and purpose): proportions, roof style, a colour shift and one decoration. Purely cosmetic;
+ * every place of one kind looks alike, and two kinds in one render family look different.
+ */
+export function kindVariation(name: string, description = ''): Variation {
+  const seed = hashText(name.trim().toLowerCase() + '|' + description.trim().toLowerCase());
+  const pick = (shift: number, count: number) => (seed >>> shift) % count;
+  return { seed, width: .82 + pick(0, 9) * .05, height: .8 + pick(4, 9) * .06, roof: roofStyles[pick(8, roofStyles.length)],
+    hue: (pick(12, 13) - 6) * .025, decoration: decorations[pick(18, decorations.length)] };
+}
+/** The variation source for a place summary: its codex kind when it has one, else its own name and purpose. */
+export function placeVariation(place: { name: string; purpose?: string; kind?: { name: string; description: string } | null }) {
+  return place.kind ? kindVariation(place.kind.name, place.kind.description) : kindVariation(place.name, place.purpose ?? '');
+}
+
+// ---------------------------------------------------------------- generation diff: people
+
+export type PeopleDiff = { born: PersonSummary[]; died: PersonSummary[] };
+/** People born and died after `baseline` and up to `year`, from one year's people list (it keeps the dead). */
+export function peopleDiff(people: PersonSummary[], baseline: number, year: number): PeopleDiff {
+  const within = (value: number | null | undefined) => value !== null && value !== undefined && value > baseline && value <= year;
+  const byName = (a: PersonSummary, b: PersonSummary) => a.name.localeCompare(b.name);
+  return { born: people.filter(person => within(person.born) && person.generation > 1).sort(byName),
+    died: people.filter(person => within(person.died)).sort(byName) };
+}
+
+// ---------------------------------------------------------------- story beats
+
+/** Display labels for Stream G's beat categories (the timeline filters). */
+export const beatCategoryLabels: Record<string, string> = {
+  politics: 'Politics', economy: 'Invention & economy', culture: 'Culture', memory: 'Memory', survival: 'Survival & collapse', unusual: 'Unusual',
+};
+export function filterBeats<T extends { category: string }>(beats: T[], off: Set<string>) { return beats.filter(beat => !off.has(beat.category)); }
