@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Actor, Point, Resident, World } from '../../packages/contracts/index.ts';
+import type { Archetype, PlaceStatus } from '../../packages/contracts/settlement.ts';
 import { atSlot, routePoint } from '../../packages/sim/navigation.ts';
 
 const palette = { land: 0x647456, hill: 0x788265, bank: 0x8e8c68, deep: 0x436c76, edge: 0x484e42, path: 0xb7a67a };
 const river = (x: number) => 12 + 2.8 * Math.sin((x + 6) * 0.14) - x * 0.12;
-function ground(x: number, z: number) {
+export function ground(x: number, z: number) {
   if (z > river(x)) return -0.33;
   return Math.max(-0.3, Math.pow(Math.max(0, -z - 1), 1.35) * 0.039 + 0.13 * Math.sin(x * .27) - 0.22);
 }
@@ -182,6 +183,27 @@ export function actorPosition(world: World, actorId: Resident, minute: number, h
   return atSlot(world.sites[actor.site].point, actor.slot);
 }
 
+/** The shared low-poly buildings: chronicle infrastructure and settlement-v1 places. */
+function lowPoly(building: THREE.Group, kind: 'dwelling' | 'water' | 'store' | 'field', size: number, worn: boolean) {
+  if (kind === 'dwelling') {
+    piece(building, new THREE.BoxGeometry(size * 1.25, .78 * size, size), worn ? 0x8b8074 : 0xbca286, 0, .41 * size, 0);
+    piece(building, new THREE.ConeGeometry(.88 * size, .52 * size, 4), worn ? 0x716653 : 0x9d6247, 0, size, 0).rotation.y = Math.PI / 4;
+    piece(building, new THREE.BoxGeometry(.21 * size, .44 * size, .06), 0x493b32, 0, .24 * size, .51 * size);
+  } else if (kind === 'water') {
+    piece(building, new THREE.CylinderGeometry(size * .64, size * .73, .36, 7), worn ? 0x73716a : 0xa9a48e, 0, .18, 0);
+    piece(building, new THREE.CylinderGeometry(size * .51, size * .51, .03, 7), worn ? 0x546772 : 0x668f9c, 0, .37, 0);
+  } else if (kind === 'store') {
+    piece(building, new THREE.BoxGeometry(size, .24, size * .88), 0x8b6445, 0, .2, 0);
+    for (const dx of [-.39, .39]) for (const dz of [-.33, .33]) piece(building, new THREE.BoxGeometry(.09, .63, .09), 0xae8e62, dx * size, .56, dz * size);
+    piece(building, new THREE.BoxGeometry(size * 1.13, .11, size * 1.06), worn ? 0x8b785c : 0xd1b87f, 0, .88, 0);
+  } else {
+    piece(building, new THREE.BoxGeometry(size * 1.42, .11, size), 0x625c48, 0, .08, 0);
+    for (const position of [-.47, 0, .47]) {
+      piece(building, new THREE.BoxGeometry(.16 * size, .12, .83 * size), worn ? 0x867d52 : 0x98ab65, position * size, .17, 0);
+    }
+  }
+}
+
 export function chronicleObjects(world: World) {
   const group = new THREE.Group();
   const offsets = new Map<Resident, number>();
@@ -203,23 +225,7 @@ export function chronicleObjects(world: World) {
     building.position.set(x, y, z);
     building.userData.practice = practiceId;
     group.add(building);
-    if (asset.purpose === 'housing') {
-      piece(building, new THREE.BoxGeometry(size * 1.25, .78 * size, size), worn ? 0x8b8074 : 0xbca286, 0, .41 * size, 0);
-      piece(building, new THREE.ConeGeometry(.88 * size, .52 * size, 4), worn ? 0x716653 : 0x9d6247, 0, size, 0).rotation.y = Math.PI / 4;
-      piece(building, new THREE.BoxGeometry(.21 * size, .44 * size, .06), 0x493b32, 0, .24 * size, .51 * size);
-    } else if (asset.purpose === 'water') {
-      piece(building, new THREE.CylinderGeometry(size * .64, size * .73, .36, 7), worn ? 0x73716a : 0xa9a48e, 0, .18, 0);
-      piece(building, new THREE.CylinderGeometry(size * .51, size * .51, .03, 7), worn ? 0x546772 : 0x668f9c, 0, .37, 0);
-    } else if (asset.purpose === 'storage') {
-      piece(building, new THREE.BoxGeometry(size, .24, size * .88), 0x8b6445, 0, .2, 0);
-      for (const dx of [-.39, .39]) for (const dz of [-.33, .33]) piece(building, new THREE.BoxGeometry(.09, .63, .09), 0xae8e62, dx * size, .56, dz * size);
-      piece(building, new THREE.BoxGeometry(size * 1.13, .11, size * 1.06), worn ? 0x8b785c : 0xd1b87f, 0, .88, 0);
-    } else {
-      piece(building, new THREE.BoxGeometry(size * 1.42, .11, size), 0x625c48, 0, .08, 0);
-      for (const position of [-.47, 0, .47]) {
-        piece(building, new THREE.BoxGeometry(.16 * size, .12, .83 * size), worn ? 0x867d52 : 0x98ab65, position * size, .17, 0);
-      }
-    }
+    lowPoly(building, asset.purpose === 'housing' ? 'dwelling' : asset.purpose === 'water' ? 'water' : asset.purpose === 'storage' ? 'store' : 'field', size, worn);
   }
   return group;
 }
@@ -228,5 +234,42 @@ export function shotToken(isExchange: boolean) {
   const group = new THREE.Group();
   piece(group, isExchange ? new THREE.BoxGeometry(.51, .51, .51) : new THREE.IcosahedronGeometry(.32, 0),
     isExchange ? 0xeac185 : 0xc5daca, 0, 0, 0);
+  return group;
+}
+
+/** One settlement-v1 place, by archetype, scaled by capacity and weathered by condition. */
+export function archetypeModel(archetype: Archetype, capacity: number, condition: number) {
+  const building = new THREE.Group();
+  const size = Math.min(2.6, .9 + Math.sqrt(Math.max(0, capacity)) * .25), worn = condition < .45;
+  if (archetype === 'dwelling' || archetype === 'store' || archetype === 'water' || archetype === 'field') lowPoly(building, archetype, size, worn);
+  else if (archetype === 'hall') { lowPoly(building, 'dwelling', size * 1.35, worn); building.scale.x = 1.4; }
+  else if (archetype === 'workshop') {
+    piece(building, new THREE.BoxGeometry(size * 1.2, .6 * size, size * .9), worn ? 0x80786a : 0xa48f72, 0, .3 * size, 0);
+    piece(building, new THREE.BoxGeometry(size * 1.3, .1, size), worn ? 0x6d6152 : 0x7d5a42, 0, .65 * size, 0);
+    piece(building, new THREE.CylinderGeometry(.12, .14, .6, 6), 0x5b5550, size * .35, .9 * size, 0);
+  } else if (archetype === 'shrine') {
+    piece(building, new THREE.CylinderGeometry(size * .45, size * .55, .18, 6), 0x8f8a7c, 0, .09, 0);
+    piece(building, new THREE.ConeGeometry(size * .3, size * 1.1, 4), worn ? 0x8a8576 : 0xc9c0a6, 0, .73 * size, 0);
+  } else if (archetype === 'wall') {
+    for (const dx of [-1, -.33, .33, 1]) piece(building, new THREE.BoxGeometry(.14, .7, .14), 0x8d7656, dx * size, .35, 0);
+    piece(building, new THREE.BoxGeometry(size * 2.1, .12, .1), worn ? 0x7b6c55 : 0xa38c66, 0, .55, 0);
+    piece(building, new THREE.BoxGeometry(size * 2.1, .12, .1), worn ? 0x7b6c55 : 0xa38c66, 0, .25, 0);
+  } else if (archetype === 'dock') {
+    piece(building, new THREE.BoxGeometry(size * .8, .1, size * 1.8), worn ? 0x6f604c : 0x9c7f58, 0, .2, 0);
+    for (const dx of [-.35, .35]) for (const dz of [-.8, .8]) piece(building, new THREE.CylinderGeometry(.07, .07, .5, 5), 0x5f513f, dx * size, 0, dz * size);
+  } else piece(building, new THREE.BoxGeometry(size * .7, .05, size * 2.2), 0xb7a67a, 0, .04, 0);
+  return building;
+}
+const unbuilt: PlaceStatus[] = ['planned', 'building'];
+export function placeObjects(places: { id: string; archetype: Archetype; position: [number, number]; capacity: number; condition: number; status: PlaceStatus }[]) {
+  const group = new THREE.Group();
+  for (const place of places) {
+    const [x, z] = place.position;
+    const building = archetypeModel(place.archetype, place.capacity, place.status === 'abandoned' ? 0 : place.condition);
+    building.position.set(x, Math.max(ground(x, z), -.2), z);
+    if (unbuilt.includes(place.status)) building.scale.y = place.status === 'planned' ? .15 : .5;
+    building.traverse(object => { object.userData.place = place.id; });
+    group.add(building);
+  }
   return group;
 }

@@ -1,0 +1,70 @@
+import { Minus, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { hazardLevels, seatIds, stocks } from '../../packages/contracts/settlement.ts';
+import type { FounderProfile } from '../../packages/contracts/settlement.ts';
+import { label } from './display.ts';
+import { setRelationship } from './settlement.ts';
+import type { SettlementDraft } from './settlement.ts';
+
+const int = (value: number, fallback = 0) => Number.isFinite(value) ? Math.round(value) : fallback;
+
+/** settlement-v1 founder editor: horizon, hazard, and the four founder profiles (one per seat, in seat order). */
+export function FounderEditor({ draft, mode, change }: { draft: SettlementDraft; mode: 'scripted' | 'live'; change: (draft: SettlementDraft) => void }) {
+  const [seat, setSeat] = useState(0);
+  const founder = draft.founders[seat];
+  const edit = (patch: Partial<FounderProfile>) => change({ ...draft, founders: draft.founders.map((item, index) => index === seat ? { ...item, ...patch } : item) });
+  const members = founder.household.members;
+  return <>
+    <fieldset className="starting-profile"><legend>Settlement settings</legend>
+      <div className="field-pair">
+        <label className="field">Horizon (years)<input type="number" min={1} max={300} required value={draft.years} onChange={event => change({ ...draft, years: int(event.target.valueAsNumber, 25) })}/></label>
+        <label className="field">Hazard<select value={draft.hazard} onChange={event => change({ ...draft, hazard: event.target.value as SettlementDraft['hazard'] })}>
+          {hazardLevels.map(level => <option key={level} value={level}>{label(level)}</option>)}</select></label>
+        {mode === 'scripted' ? <label className="field">Script<select value={draft.script} onChange={event => change({ ...draft, script: event.target.value as SettlementDraft['script'] })}>
+          <option value="grain-store">Grain store</option><option value="quiet">Quiet</option></select></label>
+          : <label className="field">Spend cap (USD)<input type="number" min={0.01} max={100} step={0.01} required value={draft.spendDollars} onChange={event => change({ ...draft, spendDollars: event.target.valueAsNumber })}/></label>}
+      </div>
+    </fieldset>
+    <fieldset className="starting-profile founder-editor"><legend>Founder profiles</legend>
+      <label className="field">Founder<select aria-label="Founder" value={seat} onChange={event => setSeat(Number(event.target.value))}>
+        {draft.founders.map((item, index) => <option key={index} value={index}>{seatIds[index]} · {item.name || 'Unnamed'}</option>)}</select></label>
+      <div className="field-pair">
+        <label className="field">Name<input required maxLength={40} value={founder.name} onChange={event => edit({ name: event.target.value })}/></label>
+        <label className="field">Age<input type="number" min={16} max={80} required value={founder.age} onChange={event => edit({ age: int(event.target.valueAsNumber, 16) })}/></label>
+      </div>
+      <label className="field">Values (one per line, up to 4)<textarea rows={2} value={founder.values.join('\n')} onChange={event => edit({ values: event.target.value.split('\n').slice(0, 4) })}/></label>
+      <label className="field">Temperament<input maxLength={120} value={founder.temperament} onChange={event => edit({ temperament: event.target.value })}/></label>
+      <div className="founder-rows"><span>Skills (level 1 to 5)</span>
+        {founder.skills.map((skill, index) => <div className="field-pair" key={index}>
+          <input aria-label={'Skill ' + (index + 1)} maxLength={40} value={skill.name} onChange={event => edit({ skills: founder.skills.map((item, n) => n === index ? { ...item, name: event.target.value } : item) })}/>
+          <input aria-label={'Skill ' + (index + 1) + ' level'} type="number" min={1} max={5} required value={skill.level} onChange={event => edit({ skills: founder.skills.map((item, n) => n === index ? { ...item, level: int(event.target.valueAsNumber, 1) } : item) })}/>
+          <button type="button" className="icon-button ghost" aria-label={'Remove skill ' + (index + 1)} onClick={() => edit({ skills: founder.skills.filter((_, n) => n !== index) })}><Minus size={14}/></button>
+        </div>)}
+        {founder.skills.length < 6 && <button type="button" className="text-button" onClick={() => edit({ skills: [...founder.skills, { name: '', level: 1 }] })}><Plus size={13}/> Add skill</button>}
+      </div>
+      <div className="founder-rows"><span>Relationships (−5 to 5)</span>
+        {seatIds.map((other, index) => {
+          if (index === seat) return null;
+          const relationship = founder.relationships.find(item => item.seat === other);
+          return <div className="field-pair" key={other}>
+            <label className="field">{draft.founders[index]?.name || other}<input type="number" min={-5} max={5} required value={relationship?.score ?? 0}
+              onChange={event => edit({ relationships: setRelationship(founder, other, int(event.target.valueAsNumber), relationship?.note).relationships })}/></label>
+            <label className="field">Note<input maxLength={120} value={relationship?.note ?? ''}
+              onChange={event => edit({ relationships: setRelationship(founder, other, relationship?.score ?? 0, event.target.value || undefined).relationships })}/></label>
+          </div>;
+        })}
+      </div>
+      <label className="field">Household name<input required maxLength={60} value={founder.household.name} onChange={event => edit({ household: { ...founder.household, name: event.target.value } })}/></label>
+      <div className="founder-rows"><span>Household members</span>
+        {members.map((member, index) => <div className="field-pair" key={index}>
+          <input aria-label={'Member ' + (index + 1)} maxLength={40} value={member.name} onChange={event => edit({ household: { ...founder.household, members: members.map((item, n) => n === index ? { ...item, name: event.target.value } : item) } })}/>
+          <input aria-label={'Member ' + (index + 1) + ' age'} type="number" min={0} max={80} required value={member.age} onChange={event => edit({ household: { ...founder.household, members: members.map((item, n) => n === index ? { ...item, age: int(event.target.valueAsNumber) } : item) } })}/>
+          <button type="button" className="icon-button ghost" aria-label={'Remove member ' + (index + 1)} onClick={() => edit({ household: { ...founder.household, members: members.filter((_, n) => n !== index) } })}><Minus size={14}/></button>
+        </div>)}
+        {members.length < 6 && <button type="button" className="text-button" onClick={() => edit({ household: { ...founder.household, members: [...members, { name: '', age: 20 }] } })}><Plus size={13}/> Add member</button>}
+      </div>
+      <div className="field-pair">{stocks.map(stock => <label className="field" key={stock}>{label(stock)}<input type="number" min={0} max={80} required value={founder.stocks[stock] ?? 0}
+        onChange={event => edit({ stocks: { ...founder.stocks, [stock]: int(event.target.valueAsNumber) } })}/></label>)}</div>
+    </fieldset>
+  </>;
+}

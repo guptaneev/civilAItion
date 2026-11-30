@@ -1,5 +1,10 @@
 import { Activity, CircleAlert, CircleCheck, Clock3, GitFork, KeyRound, Plus, Settings2, X, Zap } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
+import { settlementFounders } from './api.ts';
+import { FounderEditor } from './FounderEditor.tsx';
+import { buildSettlementSetup, checkSettlementSetup, draftFrom } from './settlement.ts';
+import type { SettlementDraft } from './settlement.ts';
 import type { ChronicleSetup, Connector, EmergentSetup, EngineProfile, Mode, Projection, Resident, RouteClosure, Run, Site, SocietyExperiment, Usage, Variant, WorldPolicy } from '../../packages/contracts/index.ts';
 import { requestLimits } from '../../packages/contracts/limits.ts';
 import { residents } from '../../packages/contracts/residents.ts';
@@ -18,7 +23,7 @@ export function Modal({ title, icon: Icon, close, error, children }: { title: st
     <div className="modal-inner"><div className="modal-heading"><span><Icon size={19}/><h2 id={headingId}>{title}</h2></span><button className="icon-button ghost" onClick={close} aria-label="Close dialog"><X size={18}/></button></div>{error && <div className="notice danger" role="alert"><CircleAlert size={15}/>{error}</div>}{children}</div>
   </dialog>;
 }
-export type NewRun = { label: string; seed: string; mode: Exclude<Mode, 'recorded'>; variant: Variant; policy: WorldPolicy; cap: number; engine?: EngineProfile; setup?: EmergentSetup; rules?: Run['rules'] };
+export type NewRun = { label: string; seed: string; mode: Exclude<Mode, 'recorded'>; variant: Variant; policy: WorldPolicy; cap: number; engine?: EngineProfile; setup?: EmergentSetup; rules?: Run['rules']; settlement?: SettlementSetup };
 export function RunDialog({ close, create, source, template, busy, error, initialMode = 'scripted', fixtures, societyVersion }: { close: () => void; create: (input: NewRun) => Promise<void>; source?: Projection; template?: Run; busy: boolean; error?: string; initialMode?: NewRun['mode']; fixtures: boolean; societyVersion: ChronicleSetup['society'] }) {
   const [name, setName] = useState(source ? source.run.label.slice(0, 73) + ' branch' : template ? template.label.slice(0, 72) + ' variant' : '');
   const [seed, setSeed] = useState(() => template?.seed ?? 'river-' + String(Math.floor(Math.random() * 900) + 100));
@@ -38,11 +43,32 @@ export function RunDialog({ close, create, source, template, busy, error, initia
   const profile = setup.residents[resident] ?? {};
   const edit = (value: NonNullable<EmergentSetup['residents'][Resident]>) =>
     setSetup({ ...setup, residents: { ...setup.residents, [resident]: { ...profile, ...value } } });
-  const emergent = !source && mode === 'live' && engine === 'emergent-v1';
+  const [settlementOn, setSettlementOn] = useState(template?.engine === 'settlement-v1');
+  const emergent = !source && !settlementOn && mode === 'live' && engine === 'emergent-v1';
   const starting = generational ? (['food', 'water', 'wood'] as const) : (['food', 'water', 'wood', 'reeds', 'clay'] as const);
   const [cap, setCap] = useState<number>(template?.cap ?? (fixtures ? requestLimits.defaultRun : 1000));
-  return <Modal title={source ? 'Fork settlement' : template ? 'New variant' : 'New settlement'} icon={source ? GitFork : Plus} close={close} error={error}>
-    <form onSubmit={event => { event.preventDefault(); void create({ label: name, seed, mode, variant: generational && variant === 'continuity' ? 'riverbank' : variant, policy, cap, engine: emergent ? 'emergent-v1' : undefined, setup: emergent ? { ...setup, experiment, chronicle: generational ? chronicle : undefined, residents: Object.fromEntries(Object.entries(setup.residents).map(([id, resident]) => [id, {
+  // settlement-v1 is a separate engine choice; the legacy fields below stay as they were when it is off.
+  const [draft, setDraft] = useState<SettlementDraft | null>(template?.settlement ? draftFrom(template.settlement.founders, template.settlement) : null);
+  const [founderError, setFounderError] = useState('');
+  const [loadFounders, setLoadFounders] = useState(0);
+  const settlement = !source && settlementOn;
+  useEffect(() => {
+    if (!settlement || draft) return;
+    let current = true;
+    setFounderError('');
+    settlementFounders().then(founders => { if (current) setDraft(draftFrom(founders)); })
+      .catch(failure => { if (current) setFounderError('Default founders could not load. ' + (failure instanceof Error ? failure.message : '')); });
+    return () => { current = false; };
+  }, [settlement, draft, loadFounders]);
+  function submitSettlement() {
+    if (!draft) return;
+    const check = checkSettlementSetup(buildSettlementSetup(draft, mode));
+    if (!check.ok) { setFounderError(check.issues.join(' · ')); return; }
+    setFounderError('');
+    void create({ label: name, seed, mode, variant: variant === 'continuity' ? 'riverbank' : variant, policy, cap, engine: 'settlement-v1', settlement: check.setup });
+  }
+  return <Modal title={source ? 'Fork settlement' : template ? 'New variant' : 'New settlement'} icon={source ? GitFork : Plus} close={close} error={error || founderError}>
+    <form onSubmit={event => { event.preventDefault(); if (settlement) { submitSettlement(); return; } void create({ label: name, seed, mode, variant: generational && variant === 'continuity' ? 'riverbank' : variant, policy, cap, engine: emergent ? 'emergent-v1' : undefined, setup: emergent ? { ...setup, experiment, chronicle: generational ? chronicle : undefined, residents: Object.fromEntries(Object.entries(setup.residents).map(([id, resident]) => [id, {
         ...resident, skills: resident.skills?.map(value => value.trim()).filter(Boolean),
         knowledge: resident.knowledge?.map(value => value.trim()).filter(Boolean),
       }])) } : undefined }); }}>
@@ -50,10 +76,16 @@ export function RunDialog({ close, create, source, template, busy, error, initia
       <label className="field">Settlement name<input placeholder="e.g. North bank" required maxLength={80} value={name} onChange={event => setName(event.target.value)}/></label>
       {!source && <div className="field-pair"><label className="field">Seed<input required maxLength={64} value={seed} onChange={event => setSeed(event.target.value)}/></label><label className="field">Starting scenario<select value={generational && variant === 'continuity' ? 'riverbank' : variant} onChange={event => setVariant(event.target.value as Variant)}><option value="riverbank">Riverbank</option><option value="terraced">Terraced bank</option>{!generational && <option value="continuity">Continuity</option>}</select></label></div>}
       {fixtures && <label className="field">Decision mode<select value={mode} onChange={event => setMode(event.target.value as NewRun['mode'])}><option value="scripted">Scripted · offline</option><option value="live">OpenAI · live</option></select></label>}
-      {fixtures && !source && mode === 'live' && <label className="field">Simulation profile<select value={engine} onChange={event => setEngine(event.target.value as EngineProfile | '')}>
+      {!source && <label className="field">Engine<select aria-label="Engine" value={settlementOn ? 'settlement-v1' : 'legacy'} onChange={event => setSettlementOn(event.target.value === 'settlement-v1')}>
+        <option value="legacy">Legacy world</option><option value="settlement-v1">Settlement v1 (founders, places, threads)</option>
+      </select></label>}
+      {fixtures && !source && !settlement && mode === 'live' && <label className="field">Simulation profile<select value={engine} onChange={event => setEngine(event.target.value as EngineProfile | '')}>
         <option value="">Original world</option><option value="emergent-v1">Emergent society</option>
       </select></label>}
       {!source && <div className="field-pair">{fixtures && <label className="field">World-agent policy<select value={policy} onChange={event => setPolicy(event.target.value as WorldPolicy)}><option value="selective">Selective adjudication</option><option value="rules-only">Rules only</option></select></label>}{mode === 'live' && <label className="field">Run request limit<input type="number" min={1} max={requestLimits.run} required value={cap} onChange={event => setCap(event.target.valueAsNumber)}/></label>}</div>}
+      {settlement && (draft ? <FounderEditor draft={draft} mode={mode} change={setDraft}/>
+        : founderError ? <button type="button" className="button" onClick={() => setLoadFounders(n => n + 1)}>Retry loading founders</button>
+          : <p className="modal-intro">Loading default founders…</p>)}
       {emergent && <fieldset className="starting-profile"><legend>Experiment settings</legend>
         <label className="field">Timeline scale<select value={generational ? 'generational' : 'settlement'}
           onChange={event => setGenerational(event.target.value === 'generational')}>
@@ -110,7 +142,7 @@ export function RunDialog({ close, create, source, template, busy, error, initia
           <input type="number" min={-5} max={5} required value={profile.relationships?.[id] ?? 0}
             onChange={event => edit({ relationships: { ...profile.relationships, [id]: Number(event.target.value) } })}/></label>)}</div>}
       </fieldset>}
-      <div className="dialog-actions"><button type="button" className="button" onClick={close}>Cancel</button><button className="button primary" disabled={busy}>{source ? 'Fork paused branch' : 'Create paused settlement'}</button></div>
+      <div className="dialog-actions"><button type="button" className="button" onClick={close}>Cancel</button><button className="button primary" disabled={busy || (settlement && !draft)}>{source ? 'Fork paused branch' : 'Create paused settlement'}</button></div>
     </form>
   </Modal>;
 }

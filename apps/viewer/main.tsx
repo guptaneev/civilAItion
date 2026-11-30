@@ -3,7 +3,7 @@ import { Boxes, ChevronDown, CircleAlert, CircleCheck, Clock3, CloudRain, Downlo
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ChronicleSetup, Connector, Projection, ProjectionDelta, ProjectionStatus, RouteClosure, Run, Usage } from '../../packages/contracts/index.ts';
 import { reduce } from '../../packages/sim/reducer.ts';
-import { initialize, read, send, stream } from './api.ts';
+import { createSettlementRun, initialize, read, send, stream } from './api.ts';
 import { Compare } from './Compare.tsx';
 import { EventDialog, ProviderDialog, RunDialog } from './Dialogs.tsx';
 import type { NewRun } from './Dialogs.tsx';
@@ -11,6 +11,7 @@ import { day, dollars, modeLabel, sceneNumber, time, year } from './display.ts';
 import type { Selection } from './display.ts';
 import { NetworkView } from './Network.tsx';
 import { ChronicleOverview, CollaborationThreads, Inspector, Milestones, Timeline, WorldStatus } from './Records.tsx';
+import { SettlementView } from './SettlementView.tsx';
 import './style.css';
 
 const MapView = lazy(() => import('./Map.tsx'));
@@ -196,6 +197,7 @@ function App() {
     try {
       const run = dialog === 'fork' && projection
         ? await send<Run>(scoped() + '/forks', { at: projection.revision, mode: input.mode, label: input.label })
+        : input.engine === 'settlement-v1' && input.settlement ? await createSettlementRun({ ...input, settlement: input.settlement })
         : await send<Run>('/saves', input);
       await refreshSaves(); await openSave(run.id); setDialog(null);
       setNotice(run.label + ' is ready and paused.');
@@ -247,7 +249,9 @@ function App() {
   };
   const atHead = history === null && scrub === null;
   const chronicle = projection?.world.chronicle;
-  const scenarioTime = projection && (chronicle ? year(projection.world.horizon) : day(projection.world.horizon) + ', ' + time(projection.world.horizon));
+  // settlement-v1 worlds have no legacy actors, so they get their own map and place panels.
+  const settled = projection?.world.engine === 'settlement-v1' ? projection.world.settlement ?? null : undefined;
+  const scenarioTime = projection && (settled !== undefined ? 'year ' + (settled?.settings.years ?? '?') : chronicle ? year(projection.world.horizon) : day(projection.world.horizon) + ', ' + time(projection.world.horizon));
   const completionLabel = head?.completionReason === 'collapse' ? 'Settlement collapsed' : head?.completionReason === 'horizon' ? 'Observation window ended' : head?.completionReason === 'scene_limit' ? 'Scene limit reached' : 'Recording ended';
   const setupLabel = connector?.state === 'ready' ? 'Start live settlement' : connector && connector.state !== 'disconnected' ? 'Test OpenAI connection' : 'Set up OpenAI';
 
@@ -278,9 +282,9 @@ function App() {
             <button className="button next-btn" onClick={() => void step()} disabled={playbackOff || !!head?.playing}><SkipForward size={16}/> Next scene</button>
             <select aria-label="Playback speed" value={paceIndex} onChange={event => { const next = Number(event.target.value); setPace(next); if (controlling) void playback(speeds[next].ms); }}>{speeds.map(({ title }, index) => <option key={index} value={index}>{title}</option>)}</select>
           </div>
-          <div className="clock"><Clock3 size={16}/><strong>{chronicle ? year(projection.world.minute) : day(projection.world.minute) + ', ' + time(projection.world.minute)}</strong><span>Scene {sceneNumber(projection.revision)}</span></div>
+          <div className="clock"><Clock3 size={16}/><strong>{settled !== undefined ? 'Year ' + (settled?.clock.year ?? 0) : chronicle ? year(projection.world.minute) : day(projection.world.minute) + ', ' + time(projection.world.minute)}</strong><span>Scene {sceneNumber(projection.revision)}</span></div>
           <div className="playback-right"><span className={'status-tag' + (head?.playing ? ' running' : '')}><i/>{!online ? 'Reconnecting' : history || scrub !== null ? 'Viewing history' : complete ? completionLabel : head?.playing ? 'Playing' : 'Paused'}</span>
-            {!chronicle && <button className="button ghost event-btn" onClick={() => showModal('event')} disabled={run.mode === 'recorded' || !!head?.playing || !!head?.frontier || !!history || busy || complete} title={run.mode === 'recorded' ? 'Fork the recording to inject events' : 'Schedule a local event'}><Zap size={15}/> Inject event</button>}</div></div>
+            {!chronicle && settled === undefined && <button className="button ghost event-btn" onClick={() => showModal('event')} disabled={run.mode === 'recorded' || !!head?.playing || !!head?.frontier || !!history || busy || complete} title={run.mode === 'recorded' ? 'Fork the recording to inject events' : 'Schedule a local event'}><Zap size={15}/> Inject event</button>}</div></div>
           <div className="scrubber"><History size={14}/><label htmlFor="scene-history">Scene history</label><input id="scene-history" type="range" min={run.first} max={Math.max(run.first, head?.revision ?? run.head)} value={at} disabled={(head?.revision ?? 0) === run.first} onChange={event => void seek(event.target.valueAsNumber)} style={{ '--seek': ((at - run.first) / Math.max(1, (head?.revision ?? run.head) - run.first) * 100) + '%' } as React.CSSProperties}/>
             <span className="mono">{sceneNumber(at)} / {sceneNumber(head?.revision ?? run.head)}</span>{scrub !== null && <button className="text-button" onClick={() => void seek(head?.revision ?? run.head)}>Latest</button>}</div>
         </section>
@@ -298,12 +302,12 @@ function App() {
           </div>}
         </div>
         {liveBlocked && dialog !== 'provider' && <div className="notice" role="status"><KeyRound size={16}/> {connector?.detail ?? 'Verify the OpenAI connection before authorizing live scenes.'}</div>}
-        <WorldStatus projection={projection}/>
+        {settled === undefined && <WorldStatus projection={projection}/>}
         {fixtures && !!projection.frontier?.deferred && <div className="frontier-actions"><button className="button" disabled={busy} onClick={() => void step(true)}>Continue with routines</button></div>}
         {!fixtures && atHead && !!projection.frontier?.deferred && <div className="frontier-actions">
           <button className="button" onClick={() => showModal('provider')}>Connection and limits</button>
         </div>}
-        {chronicle ? <div className="chronicle-grid">
+        {settled !== undefined ? <SettlementView key={active} save={active} revision={projection.revision} world={projection.world}/> : chronicle ? <div className="chronicle-grid">
           <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement snapshot</span></div>}>
             <MapView world={projection.world} key={active} revision={projection.revision} animate={atHead} pace={pace} inspect={inspect}
               events={projection.events.filter(event => event.scene === projection.revision)}/>
@@ -314,8 +318,8 @@ function App() {
           {projection.world.engine && <Milestones projection={projection} inspect={inspect}/>}
           <CollaborationThreads projection={projection} inspect={inspect}/>
         </>}
-        <div className="secondary-grid"><Timeline key={active} projection={projection} selected={selection} inspect={inspect}/><div className="inspector-wrap" ref={inspector}><Inspector projection={projection} selected={selection} inspect={inspect} clear={() => setSelection(null)}/></div></div>
-        <footer className="workspace-footer"><div>{!chronicle && <span><CloudRain size={14}/>{projection.world.weather === 'rain' ? 'Rain active' : projection.world.weather === 'warning' ? 'Rain warning' : 'Weather clear'}</span>}<span className="mono">HASH {projection.hash.slice(0, 10)}</span>
+        {settled === undefined && <div className="secondary-grid"><Timeline key={active} projection={projection} selected={selection} inspect={inspect}/><div className="inspector-wrap" ref={inspector}><Inspector projection={projection} selected={selection} inspect={inspect} clear={() => setSelection(null)}/></div></div>}
+        <footer className="workspace-footer"><div>{!chronicle && settled === undefined && <span><CloudRain size={14}/>{projection.world.weather === 'rain' ? 'Rain active' : projection.world.weather === 'warning' ? 'Rain warning' : 'Weather clear'}</span>}<span className="mono">HASH {projection.hash.slice(0, 10)}</span>
           {usage && <button className="text-button" onClick={() => showModal('provider')}>{usage.attempted} / {usage.limit} requests · {dollars(usage.confirmed)} est.</button>}</div>
           <div><button className="text-button" onClick={() => void verify()}><History size={14}/> Verify replay</button><button className="text-button"
             disabled={projection.world.minute >= projection.world.horizon || chronicle?.collapseYear != null}
