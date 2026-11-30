@@ -934,8 +934,15 @@ function applyEvent(ctx: Ctx, event: WorldTurn['events'][number]) {
       for (const stock of Object.keys(place.holdings) as Stock[]) place.holdings[stock] = round2((place.holdings[stock] ?? 0) * (item.result === 'destroyed' ? 0 : .5));
       line(draft, item.place, { kind: 'damaged', text: (item.result === 'destroyed' ? 'Destroyed' : 'Damaged') + ' by the ' + event.kind + ' (' + item.chance + '% damage chance, rolled ' + item.roll + ')', threads: [], event: id });
       for (const voice of placeOwnerVoices(draft, place)) wake(draft, voice, place.name + ' was ' + item.result + ' by the ' + event.kind + '.', item.place, id, 'damage');
-      // A flooded field takes the harvest stored beside it.
-      if (event.kind === 'flood' && place.archetype === 'field') for (const house of ownersHouseholds(place)) if (draft.households![house]) draft.households![house].stocks.food = 0;
+      // A flooded field takes part of the harvest kept beside it: all of it if the field is destroyed,
+      // otherwise a third per point of severity (1 to 3). Split evenly across owner households.
+      if (event.kind === 'flood' && place.archetype === 'field') {
+        const share = item.result === 'destroyed' ? 1 : clamp(event.severity / 3, 0, 1);
+        for (const house of ownersHouseholds(place)) {
+          const home = draft.households![house];
+          if (home) home.stocks.food = round2(home.stocks.food * (1 - share));
+        }
+      }
     }
     if (event.kind === 'flood') s.modifiers = [...s.modifiers, { kind: 'flood', zone: event.zone, factor: 0, until: s.counters.seasons + 1, event: id }];
     if (event.kind === 'blight') s.modifiers = [...s.modifiers, { kind: 'blight', zone: event.zone, factor: .3, until: s.counters.seasons + 2, event: id }];
