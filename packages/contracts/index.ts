@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { residents } from './residents.ts';
-import type { HistoryLine as _HistoryLine, Household, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
+import type { HistoryLine as _HistoryLine, Household, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, ForkChange, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
 export { residents } from './residents.ts';
 export const materials = ['food', 'water', 'wood', 'reeds', 'clay'] as const;
 export const operations = ['observe', 'move', 'transfer', 'work', 'remove', 'communicate', 'commit', 'propose'] as const;
@@ -367,6 +367,8 @@ export type Run = {
   spendCap?: number;
   /** Model per purpose, recorded on the run. */
   models?: SettlementModels;
+  /** settlement-v1 fork-from-here: the parent run, the scene forked at, and the change applied in the next scene. */
+  fork?: { parent: string; at: number; change: ForkChange };
   setup?: EmergentSetup;
   protocol?: string;
   id: string; label: string; mode: Mode; seed: string; variant: Variant; policy: WorldPolicy; rules: Rule[];

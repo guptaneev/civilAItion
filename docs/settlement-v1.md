@@ -197,8 +197,8 @@ To play the same scenario in the app, create a save with `engine: 'settlement-v1
 21. **Installation allowance.** Creating a live run whose cap exceeds the remaining installation allowance opens a new
     allowance period that covers it. A new period also resets the installation request count.
 22. **Budget.**
-    - **Headroom.** The $2 between the $18 allocation and the $20 hard stop is not spendable. Raising a run's cap above
-      $20 makes the excess available once the envelope, borrowing and reserve are empty, and that is how a paused run
+    - **Headroom.** The default hard stop is $25 (raised from $20). The $7 between the $18 allocation and the hard stop is an overshoot margin, not spendable. Raising a run's cap above
+      $25 makes the excess available once the envelope, borrowing and reserve are empty, and that is how a paused run
       resumes.
     - **Crisis calls.** These are resident turns for contested threads, and world turns while a household is short.
     - **Exempt calls.** Turns whose reasons mention succession or an heir.

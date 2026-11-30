@@ -189,7 +189,7 @@ export type Person = {
     stances: Partial<Record<Verb, 'agree' | 'oppose'>>;
   };
 };
-export type Seat = { id: SeatId; holder: PersonId; history: { holder: PersonId; from: number; to: number | null; reason: string }[] };
+export type Seat = { id: SeatId; holder: PersonId; heir?: PersonId | null; history: { holder: PersonId; from: number; to: number | null; reason: string }[] };
 export type Household = { id: string; name: string; members: PersonId[]; stocks: Stocks; home: string | null; zone: string; unmet: number };
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
@@ -269,6 +269,8 @@ export type SettlementInput = {
   worldTurn?: CallResult<WorldTurn>;
   narration?: CallResult<Narration>;
   budget?: BudgetNote;
+  /** A fork-from-here change, applied at the start of the fork's first scene. */
+  fork?: ForkChange;
 };
 
 // ---------------------------------------------------------------- server route payloads (shared with the viewer)
@@ -283,3 +285,71 @@ export type ThreadEntry = ThreadMessage & { scene: number };
 export type ThreadRevision = { n: number; by: PersonId; terms: ActionTerms | null; text: string; year: number; season: number };
 export type ThreadDetail = { revision: number; thread: Thread; messages: ThreadEntry[]; revisions: ThreadRevision[]; produced: Thread['produced']; people: Record<PersonId, string> };
 export type FoundersResponse = { founders: FounderProfile[] };
+
+// ---------------------------------------------------------------- people, eras, moments and forks (phase 4 to 6 routes)
+
+/** One person as the people panel shows them at a year. Dead people are included (alive: false) so family trees stay whole. */
+export type PersonSummary = {
+  id: PersonId; name: string; born: number; age: number; alive: boolean; died: number | null; generation: number;
+  household: string; householdName: string; seat: SeatId | null; roles: string[];
+  values: string[]; temperament: string;
+  skills: { name: string; level: number; teacher: PersonId | null; teacherName: string | null; year: number }[];
+  parents: PersonId[]; children: PersonId[];
+  /** Seats that currently name this person as heir. */
+  heirTo: SeatId[];
+};
+export type SeatSummary = { id: SeatId; holder: PersonId | null; holderName: string | null; heir: PersonId | null; heirName: string | null; history: Seat['history'] };
+export type HouseholdSummary = { id: string; name: string; zone: string; members: PersonId[]; living: number; seat: SeatId | null; food: number; short: boolean };
+export type PeopleResponse = { revision: number; year: number; season: number; people: PersonSummary[]; seats: SeatSummary[]; households: HouseholdSummary[];
+  /** World facts the engine applies when residents have not decided otherwise (for example who holds a seat when no heir is named). */
+  defaults: SettlementRule[] };
+
+export type EraHighlight = {
+  record: string; kind: 'place' | 'thread' | 'rule' | 'event' | 'project' | 'succession' | 'birth' | 'death' | 'arrival' | 'departure';
+  year: number; season: number; text: string; significance: number;
+  /** True when the record traces to a resident decision (a thread or a solo initiative), false for world events and engine defaults. */
+  decided: boolean;
+};
+export type EraSummary = {
+  era: number; from: number; to: number; complete: boolean;
+  /** Assembled locally from the records; always present. */
+  title: string; summary: string; highlights: EraHighlight[];
+  counts: { built: number; damaged: number; abandoned: number; rules: number; threads: number; births: number; deaths: number; successions: number; events: number };
+  /** Optional era narrator text (one model call per era from the exempt pool), when the run has it. */
+  narration: Narration | null;
+};
+export type ErasResponse = { revision: number; year: number; eras: EraSummary[] };
+
+export const momentKinds = ['build', 'repair', 'damage', 'flood', 'abandon', 'gathering', 'dispute', 'succession', 'arrival', 'departure', 'birth', 'death', 'teaching'] as const;
+export type MomentKind = typeof momentKinds[number];
+export type MomentPlace = { id: string; name: string; archetype: Archetype; zone: string; position: [number, number];
+  before: { status: PlaceStatus; condition: number } | null; after: { status: PlaceStatus; condition: number } | null };
+export type MomentPerson = { id: PersonId; name: string; household: string; part: 'speaker' | 'party' | 'builder' | 'owner' | 'heir' | 'outgoing' | 'newcomer' | 'subject' };
+export type MomentLine = { from: PersonId; name: string; kind: ThreadMessage['kind']; text: string; year: number; season: number; thread: string };
+export type Moment = {
+  /** Stable id: the record id plus the scene it happened in. */
+  id: string; kind: MomentKind; record: string; scene: number; year: number; season: number; title: string;
+  places: MomentPlace[]; people: MomentPerson[]; lines: MomentLine[];
+  thread: string | null; event: string | null; project: string | null;
+  /** Suggested animation length; templates run 3 to 8 seconds. */
+  durationMs: number;
+};
+export type MomentsResponse = { revision: number; year: number | null; record: string | null; moments: Moment[] };
+
+/** What a fork from a scene may change. Each change is recorded in the fork's first scene input, so the fork replays exactly. */
+export const forkChangeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('founder'), person: personIdSchema,
+    values: z.array(shortText(80)).max(4).optional(), temperament: z.string().trim().max(120).optional(),
+    skills: z.array(z.strictObject({ name: shortText(40), level: z.number().int().min(0).max(5) })).max(6).optional() }),
+  z.strictObject({ kind: z.literal('hazard'), hazard: z.enum(hazardLevels) }),
+  z.strictObject({ kind: z.literal('outcome'), project: recordId, outcome: z.enum(['success', 'partial', 'failure']) }),
+  z.strictObject({ kind: z.literal('thread'), thread: recordId, status: z.enum(['agreed', 'refused']) }),
+]);
+export type ForkChange = z.infer<typeof forkChangeSchema>;
+export type ForkOptions = {
+  revision: number; year: number; season: number;
+  people: { id: PersonId; name: string; seat: SeatId | null; values: string[]; temperament: string; skills: { name: string; level: number }[] }[];
+  hazard: HazardLevel;
+  projects: { id: string; object: string; status: SettlementProject['status']; odds: WorldRuling['odds'] | null }[];
+  threads: { id: string; topic: string; status: Thread['status']; tier: Tier }[];
+};

@@ -18,8 +18,8 @@ const spent = (entries: Record<string, number>): Spend => Object.fromEntries(Obj
 
 test('dollar envelopes are flat per era, carry forward, borrow 25%, and switch on thrift at 80%', () => {
   const config = budgetConfig(100);
-  assert.deepEqual([config.eras, config.envelope, config.reserve, config.exempt, config.hardStop], [4, $(3.5), $(3), $(1), $(20)]);
-  assert.equal(allocated(config), $(18), '$14 of envelopes, $3 reserve and $1 exempt leave $2 of headroom below the hard stop');
+  assert.deepEqual([config.eras, config.envelope, config.reserve, config.exempt, config.hardStop], [4, $(3.5), $(3), $(1), $(25)]);
+  assert.equal(allocated(config), $(18), '$14 of envelopes, $3 reserve and $1 exempt leave $7 of headroom below the $25 hard stop');
   assert.equal(config.headroom, 0);
   const allSpent = (era: number) => spent(Object.fromEntries(Array.from({ length: era }, (_, index) => ['era-' + index, 3.5])));
   for (let era = 0; era < 4; era++) assert.equal(eraStatus(config, allSpent(era), era).available, $(3.5), 'later eras get as much as the founders');
@@ -42,8 +42,8 @@ test('the crisis reserve caps each crisis at $0.75, the exempt pool covers succe
   assert.equal(planCall(config, { ...empty, ...spent({ 'reserve:a': .75, 'reserve:b': .75, 'reserve:c': .75, 'reserve:d': .745 }) }, 0, { kind: 'crisis', id: 'e' }, $(.01)).ok, false, 'the reserve totals $3');
   assert.deepEqual(planCall(config, {}, 0, { kind: 'exempt' }, $(.01)), { ok: true, bucket: 'exempt', pool: 'exempt' });
   assert.deepEqual(planCall(config, spent({ exempt: 1 }), 0, { kind: 'exempt' }, $(.01)), { ok: true, bucket: 'era-0', pool: 'era' }, 'an exhausted exempt pool falls back to the era');
-  assert.match(String((planCall(config, spent({ 'era-0': 19.995 }), 0, { kind: 'normal' }, $(.01)) as { reason: string }).reason), /dollar cap/);
-  const raised = budgetConfig(100, $(25));
+  assert.match(String((planCall(config, spent({ 'era-0': 24.995 }), 0, { kind: 'normal' }, $(.01)) as { reason: string }).reason), /dollar cap/);
+  const raised = budgetConfig(100, $(30));
   assert.equal(raised.headroom, $(5));
   assert.deepEqual(planCall(raised, empty, 0, { kind: 'normal' }, $(.01)), { ok: true, bucket: 'headroom', pool: 'headroom' });
   assert.equal(budgetConfig(25).eras, 1);
@@ -120,7 +120,7 @@ test('a live run pauses at a budget boundary with state intact and resumes after
     const saved = Object.keys(frontier.settlement!.turns).length;
     assert.ok(saved >= 1 && saved < 4, 'the turns already paid for are kept in the frontier (' + saved + ')');
     assert.ok(store.runSpend(store.run(run.id)!.lineage) <= 40_000);
-    assert.equal(store.raiseRunSpendCap(run.id, 20_000_000).run?.spendCap, 20_000_000);
+    assert.equal(store.raiseRunSpendCap(run.id, 25_000_000).run?.spendCap, 25_000_000);
     const resumed = await step();
     assert.equal(resumed.blocked, false);
     const firstRound = log.filter(entry => entry.name === 'civil_resident_turn_v1').slice(0, 4);
@@ -132,7 +132,7 @@ test('a live run pauses at a budget boundary with state intact and resumes after
 
 test('the server turns thrift on from the ledger when an era has spent 80% of its envelope', async () => {
   const log: Recorded[] = [];
-  const { app, store, run, step } = await liveHarness(20_000_000, log);
+  const { app, store, run, step } = await liveHarness(25_000_000, log);
   try {
     const id = store.reserve(run.id, 'resident', 'earlier-spend', 2_850_000, { bucket: 'era-0' });
     store.settle(id, { status: 'accepted', cost: 2_850_000 });

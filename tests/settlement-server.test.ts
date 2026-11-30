@@ -73,8 +73,8 @@ test('a live settlement run through the fake provider matches the offline story,
     const created = await post('/saves', settings('live'));
     assert.equal(created.statusCode, 200, created.body);
     const run = created.json().result;
-    assert.equal(run.spendCap, 20_000_000);
-    assert.equal(store.usage(null).spendLimit >= 20_000_000, true, 'the installation allowance was raised to cover the run cap');
+    assert.equal(run.spendCap, 25_000_000);
+    assert.equal(store.usage(null).spendLimit >= 25_000_000, true, 'the installation allowance was raised to cover the run cap');
     let generation = 1, expected = 0;
     while (!simulation.status(run.id).complete) {
       const result = await simulation.step(run.id, randomUUID(), generation++, expected, false);

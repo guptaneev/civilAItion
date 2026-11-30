@@ -14,12 +14,12 @@ Types come from `packages/contracts/settlement.ts` (`FounderProfile`, `Settlemen
 { "commandId": "uuid", "label": "Grain store", "seed": "river-042", "mode": "scripted", "variant": "riverbank",
   "policy": "selective", "cap": 2000, "engine": "settlement-v1",
   "settlement": { "years": 25, "hazard": "normal", "founders": [FounderProfile, FounderProfile, FounderProfile, FounderProfile],
-                  "script": "grain-store", "spendCap": 20000000 } }
+                  "script": "grain-store", "spendCap": 25000000 } }
 ```
 
 - `settlement` is a `SettlementSetup`. `founders` must have exactly 4 entries (one per seat, in seat order).
 - `mode: "scripted"` plays offline from fixtures (`script`: `grain-store` or `quiet`, default `quiet`). `mode: "live"` uses the
-  provider; `spendCap` is the per-run hard stop in microdollars (default 20,000,000 = $20).
+  provider; `spendCap` is the per-run hard stop in microdollars (default 25,000,000 = $25).
 - Returns `{ disposition, result: Run }`. `Run.engine === 'settlement-v1'`, `Run.settlement` holds the setup.
 - `GET /settlement/founders` returns `{ founders: FounderProfile[] }`, the default founders for the editor.
 
@@ -75,10 +75,113 @@ Stepping, playback, forks, export and replay use the existing routes (`/saves/:i
 `messages` is the full transcript rebuilt from the journal (the snapshot keeps only the last 12 in `thread.recent`).
 `kind` is `open`, `accept`, `decline`, `counter`, `say`, `message` or `engine`.
 
+## People at a year
+
+`GET /saves/:id/people?year=<year>` or `?at=<scene>` (neither: head scene). Returns `PeopleResponse`.
+
+```json
+{ "revision": 310, "year": 50, "season": 0,
+  "people": [{ "id": "ari", "name": "Ari", "born": -34, "age": 84, "alive": false, "died": 47, "generation": 1,
+               "household": "h-ari", "householdName": "Ari's household", "seat": null, "roles": [],
+               "values": ["keeping promises"], "temperament": "careful planner",
+               "skills": [{ "name": "carpentry", "level": 3, "teacher": null, "teacherName": null, "year": 0 }],
+               "parents": [], "children": ["ari-2"], "heirTo": [] }],
+  "seats": [{ "id": "seat-1", "holder": "ari-2", "holderName": "Sef", "heir": null, "heirName": null,
+              "history": [{ "holder": "ari", "from": 0, "to": 47, "reason": "founder" }, { "holder": "ari-2", "from": 47, "to": null, "reason": "named heir" }] }],
+  "households": [{ "id": "h-ari", "name": "Ari's household", "zone": "clearing", "members": ["ari", "tam", "ari-2"], "living": 2, "seat": "seat-1", "food": 6.5, "short": false }],
+  "defaults": [SettlementRule] }
+```
+
+- `people` holds everyone born by that year, living and dead, so the family tree is whole. Filter on `alive` for the
+  living. `generation` is 1 for founders and adults present at founding, and 1 + the highest parent generation for
+  anyone born later.
+- `skills[].teacher` is the person who taught it (null for founding skills); `teacherName` saves a lookup.
+- `heirTo` lists the seats that currently name this person as heir. Heirs are chosen by residents (naming an heir is
+  a role action), never by the engine.
+- `defaults` are the world facts the engine applies when residents have not decided otherwise (today: who holds a
+  seat when its holder dies with no named heir). Residents can change them with a rule action; a changed default
+  carries the deciding thread in `thread`.
+
+## Eras
+
+`GET /saves/:id/eras?at=<scene>` (default head). Returns `ErasResponse`: one `EraSummary` per 25-year era reached so far.
+
+```json
+{ "revision": 610, "year": 100,
+  "eras": [{ "era": 0, "from": 0, "to": 24, "complete": true,
+             "title": "Years 0 to 24: the raised grain store",
+             "summary": "Built the raised grain store (year 1, thread:1:1). ... (assembled locally)",
+             "highlights": [{ "record": "place:3:1", "kind": "place", "year": 1, "season": 2, "text": "Raised grain store built by Ari and Bryn", "significance": 9.5, "decided": true }],
+             "counts": { "built": 6, "damaged": 2, "abandoned": 1, "rules": 3, "threads": 41, "births": 4, "deaths": 1, "successions": 0, "events": 3 },
+             "narration": null }] }
+```
+
+- `title`, `summary` and `highlights` are assembled locally from the top-significance records of the era, each with
+  its record id. Browsing never calls the model.
+- `narration` is the optional era narrator output (`{ title, summary, cites }`, cites are record ids) when the run
+  has one for that era; otherwise `null`.
+- An era in progress has `complete: false`.
+
+## Moments
+
+`GET /saves/:id/moments?year=<year>` (all moments in that year) or `?record=<id>` (the moments for one place, thread,
+event, project or person). Returns `MomentsResponse`: everything a 3 to 8 second template animation needs.
+
+```json
+{ "revision": 610, "year": 4, "record": null,
+  "moments": [{ "id": "event:4:0:1@41", "kind": "flood", "record": "event:4:0:1", "scene": 41, "year": 4, "season": 0,
+                "title": "flood on the river meadow",
+                "places": [{ "id": "place:9:1", "name": "Barley field", "archetype": "field", "zone": "river-meadow", "position": [-10.2, 8.1],
+                             "before": { "status": "in_use", "condition": 0.97 }, "after": { "status": "damaged", "condition": 0.32 } }],
+                "people": [{ "id": "cato", "name": "Cato", "household": "h-cato", "part": "owner" }],
+                "lines": [], "thread": null, "event": "event:4:0:1", "project": null, "durationMs": 6000 }] }
+```
+
+- `kind` is one of `build`, `repair`, `damage`, `flood`, `abandon`, `gathering`, `dispute`, `succession`, `arrival`,
+  `departure`, `birth`, `death`, `teaching` (`momentKinds`).
+- `lines` are the recorded thread messages for speech bubbles (`gathering` and `dispute` moments, and the handover
+  in a `succession`), oldest first, with the thread id.
+- `places[].before` / `after` are the place's status and condition in the scene before and after the moment (null when
+  the place did not exist yet or no longer exists).
+- `scene` is the scene the moment happened in. To fork just before it, fork at `scene - 1`.
+
+## Fork from here
+
+The existing `POST /saves/:id/forks` (`{ at, label, mode }`) still copies history up to `at`. For a fork with a change:
+
+`GET /saves/:id/fork-options?at=<scene>` returns `ForkOptions`: the living people (with values, temperament, skills),
+the hazard level, projects whose outcome is not rolled yet (with odds) and threads that are open or parked at that
+scene. Only these can be changed.
+
+`POST /saves/:id/forks/settlement`
+
+```json
+{ "commandId": "uuid", "at": 40, "label": "What if the field held", "mode": "scripted",
+  "change": { "kind": "outcome", "project": "project:9:1", "outcome": "success" } }
+```
+
+`change` is a `ForkChange`:
+
+- `{ "kind": "founder", "person": "cato", "values"?: [..], "temperament"?: "..", "skills"?: [{ "name", "level" }] }`:
+  changes a living person's traits (level 0 removes a skill). At `at: 0` this changes the founder profile itself.
+- `{ "kind": "hazard", "hazard": "calm" | "normal" | "harsh" }`: changes the hazard level and rescales the remaining
+  event budget.
+- `{ "kind": "outcome", "project": id, "outcome": "success" | "partial" | "failure" }`: fixes the roll of a project
+  that has not finished.
+- `{ "kind": "thread", "thread": id, "status": "agreed" | "refused" }`: closes an open or parked thread that way
+  (agreed executes its latest terms).
+
+Returns `{ disposition, result: Run }`. The change is recorded in the fork's first scene input (`input.settlement.fork`)
+and journaled as a "Fork change" event, so the fork verifies with `/replay` like any run. `Run.fork` holds
+`{ parent, at, change }`. A change that does not apply at that scene returns 409 `invalid_fork`.
+
 ## Shared types and settled points
 
 The response types live in `packages/contracts/settlement.ts`: `PlaceSummary`, `PlacesResponse`, `Maintenance`,
-`PlaceThread`, `PlaceDetail`, `ThreadEntry`, `ThreadRevision`, `ThreadDetail` and `FoundersResponse`. Their names
+`PlaceThread`, `PlaceDetail`, `ThreadEntry`, `ThreadRevision`, `ThreadDetail` and `FoundersResponse`; for the newer
+routes, `PeopleResponse` (`PersonSummary`, `SeatSummary`, `HouseholdSummary`), `ErasResponse` (`EraSummary`,
+`EraHighlight`), `MomentsResponse` (`Moment`, `MomentPlace`, `MomentPerson`, `MomentLine`, `momentKinds`), `ForkOptions`
+and `ForkChange` (`forkChangeSchema`). Their names
 and shapes match the ones the viewer defined in `apps/viewer/api.ts`, so the viewer can import them.
 
 1. **Messages.** `ThreadMessage` (the bounded `thread.recent` in a snapshot) has no `scene`. The transcript route
@@ -90,7 +193,7 @@ and shapes match the ones the viewer defined in `apps/viewer/api.ts`, so the vie
    2 autumn, 3 winter). `world.minute` counts seasons: `year * 4 + season`.
 4. **Places list.** `threads` is a count. `purpose`, `exposure` and `builders` are left out of the list; fetch the
    place detail for them.
-5. **Spend cap.** The server reads `settlement.spendCap` (microdollars). For live runs it defaults to 20,000,000 ($20).
+5. **Spend cap.** The server reads `settlement.spendCap` (microdollars). For live runs it defaults to 25,000,000 ($25).
    Scripted runs ignore it.
 6. **Snapshot.** For settlement-v1 worlds, legacy `sites`, `paths`, `lots`, `messages`, `projects` and `agreements` are
    empty, and `actors` is `{}`.

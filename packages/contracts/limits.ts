@@ -6,5 +6,5 @@ export const maxSceneRevision = 2400;
 export const chronicleYearMinutes = 365 * 1440;
 /** Ledger purposes counted against a run's non-resident allowance (shared by the store and the provider shapes). */
 export const nonResidentPurposes = ['referee', 'event', 'rule', 'audit', 'world', 'narrator'] as const;
-/** Default settlement-v1 hard stop per run, in microdollars ($20). */
-export const settlementSpendCap = 20_000_000;
+/** Default settlement-v1 hard stop per run, in microdollars ($25). Envelopes allocate $18, leaving $7 of headroom. */
+export const settlementSpendCap = 25_000_000;
