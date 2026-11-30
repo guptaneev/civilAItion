@@ -1,0 +1,132 @@
+# civilAItion
+
+civilAItion is a local settlement simulator for studying how four residents coordinate under one shared mandate, “Build a civilization.” Each resident sees a private view of the world. The world accounts for work, property, needs, construction, and agreements. The game shows playable year-by-year snapshots, a causal timeline, and a record inspector.
+
+## Run locally
+
+Use the Node.js 24 patch in [`.nvmrc`](.nvmrc).
+
+```sh
+nvm use
+npm ci
+npm run dev
+```
+
+Open [the local console](http://127.0.0.1:5173/). For a production build, run `npm run build` and `npm start`, then open [the production server](http://127.0.0.1:4310/). Both servers bind to loopback. `CIVIL_PORT` sets the API port, `CIVIL_UI_PORT` sets the Vite port, and `CIVIL_DB` sets the SQLite path. The default database is `.data/settlements.sqlite`.
+
+### Play
+
+1. Open the game and connect an OpenAI project key. Select **Test connection** and wait for **Ready for live decisions**.
+2. Choose **New settlement**. The default is a 1,000-year civilization. Set a name, seed, and request limit. The founder profiles let you edit priorities, resources, knowledge, and numeric proficiencies separately.
+3. Choose **Play** to advance through decision windows or **Next scene** to step. Playback runs while the game is visible. The controls pause safely if the budget or provider blocks a decision.
+4. Scrub **Scene history** or open a milestone to view an earlier snapshot. **Replay moment** reenacts a recorded exchange, conversation, or work event with a short animation. Reduced-motion settings keep the snapshots static.
+5. Use **Compare runs** and **New variant** to edit a founder under the same starting seed. Use **Fork scene** to branch from an earlier moment, or **Export** to inspect the recorded history. **Verify replay** checks the saved history. Forks share their original run's request allowance.
+
+Game servers expose live saves. Existing historical saves remain on disk. Fixture gameplay and its browser smoke are available in the test harness.
+
+## Emergent society profile
+
+**Local settlement** is the short-timescale live mode. The setup supports a 1 to 14 day window and separate edits for each resident. World interpretations, measured constructions, consented schedules, and missed work appear in the timeline. The emergent ecology includes renewable forage and river water with regeneration accounted for separately from resident work. Local grounds for an exact proposed action save a world-agent request. New runs group routine arrivals and messages into four-hour decision reviews. The clock still visits exact work, travel, weather, and need boundaries. An explicit resident wake request, an urgent need, or an agreement failure can prompt an earlier decision. Residents can propose recurring workflows from movement, observation, collection, and deposit steps. Participants review the terms and each decide whether to accept. Once accepted, a workflow runs locally and keeps its progress across scenes. A construction can use cited communal or personally owned stock at the site, including supplies delivered by another resident. Failed proposals return specific feedback to the proposer. Existing commitments continue until affected residents approve replacement terms. **Development evidence** links to recorded outcomes.
+
+Replayed or imported emergent runs preserve prior decisions. A local continuation executes committed routines without new resident decisions. For a paid paired study through the verified local connector, set an explicit authorized cap and window with `npm run eval:connected -- --emergent --days 3 --max-requests 159 --output .data/emergent-settlement-study.json`. The four conditions alternate baseline and a single starting skill change under the same world seed. The report separates the common observation window, each run’s stopping condition, and request usage. Add `--vision` in place of `--emergent` to run three repeats apiece for the baseline, a reed-weaving skill edit, and a shelter-priority edit. Set the explicit combined request allowance for all nine runs.
+
+Fresh emergent settlements support durable collaboration threads. A resident may start a discussion, share evidence they can see, propose ordered steps, counter a revision, accept or decline exact terms, and withdraw. Participants choose the objective, actions, and timing. Accepted mechanical steps use the same checks as individual actions. Open-ended handoffs stay with the assigned resident until they report a matching completed receipt. Earlier revisions and their receipts remain in the journal. Failed steps, pending handoffs, and proposal feedback serve as review triggers. Existing saved runs retain their original rules.
+
+Construction trials can measure rain protection or added storage. Storage gains are bounded by the actual footprint and materials. A completed storage trial changes the site's usable capacity. Supply transfers still require physically accessible stock and consent when another resident receives it.
+
+### Generational civilization
+
+**Generational civilization** uses four decision-making seats for founders and their successor households. The observation window supports up to 10,000 years with a compatible review interval. A simulated year accounts for household labor and stocks, seeded access and weather, health pressures, population, decay, and work. Households benefit from facilities they own. A program can combine operations and include consented gifts or exchanges. Measured work can be recorded and reused after the original participants are gone.
+
+New offers and messages can create same-year replies. The world can sample a project's first outcome or a household shortage before the next regular review. Decision rounds stay bounded. Council turns use the configured model and the accepted response stays linked to its request. The review and physical rules are described in the [release plan](civilization-release-plan.md).
+
+To run a matched comparison with a single founder proficiency change, choose an explicit combined request allowance.
+
+```sh
+npm run eval:connected -- --port 4310 --chronicle --founders --profile-pair --years 250 --review-years 25 --generation-years 25 --repeats 2 --max-requests 1000 --study-name "Founders release study" --output .data/founders-release-study.json
+```
+
+The report includes committed windows, household stocks, correspondence, completed work, possible collapse, request usage, and replay verification. Omit `--profile-pair` to vary resident continuity instructions. Omitting `--founders` reruns the legacy generational engine for comparison.
+
+### Longer society experiments
+
+Choose resident instructions, world role, weather, and temporary absences independently in the new-settlement dialog. Open-ended instructions preserve the base prompt. Continuity instructions show recent linked conversations and ask residents to consider pending decisions and the work already done. The world can adjudicate alone or add nonbinding feasibility advice. Facilitation can wait for a known access change within an accepted plan's deadline. A resident can propose an explicit visit to authorize travel and an observation together. Residents still choose objectives, commitments, and revisions.
+
+The paired matrix holds the seed, weather fronts, absences, and starting profiles fixed while crossing both resident instruction styles with both world roles.
+
+```sh
+npm run eval:connected -- --society-matrix --days 7 --repeats 1 --max-requests 1280 --study-name "Week-long society" --output .data/society-week.json
+```
+
+The runner supports up to fourteen simulated days, samples the same time window across conditions, and reports each run's stopping reason, completed cycles across days, project use, outward food and water transfers, and unmet needs. `CIVIL_PROVIDER_CONCURRENCY` can configure one to four concurrent requests. The installation and per-run allowances still apply.
+
+A candidate world rule is available in its scene input from the save export. A reviewer can validate a candidate rule JSON using `npm run rule:review-protection -- --candidate /path/to/rule.json --reviewer "Reviewer name" --output /tmp/reviewed-rule.json`. Future emergent run configurations can supply the reviewed entry under `setup.reviewedProtection`. The simulator checks the digest and bounded material fixtures before the rule can affect a matching trial.
+
+## Connect OpenAI
+
+Use **Connect OpenAI key**, enter a project API key, then select **Test connection**. The optional metadata check costs one outbound attempt. Test connection costs one inference attempt and verifies the structured Responses contract. A restricted key can pass the inference test even when the metadata check is denied. The simulation stays paused until a visible viewer steps or plays.
+
+Alternatively, copy `.env.example` to `.env` and set `OPENAI_API_KEY`. Keys entered in the UI are held in server memory and require reconnecting after restart. Disconnect also disables an environment-provided key until explicitly re-enabled. Requests use the pinned `gpt-5.4-mini-2026-03-17` snapshot with strict structured output. [Model snapshot and rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+The installation starts with 5,000 outbound attempts and a $5 estimated-spend ceiling. The allowance settings accept up to 20,000 attempts and $100 estimated spend. The game defaults to 1,000 requests per new run and supports a limit of 10,000, shared across its forks. Raise the run limit in **OpenAI connection** to resume a paused decision window. Emergent runs can use their full run cap for resident attempts, with at most one third of the cap or 10 requests, whichever is higher, for world-side inference. Metadata and connection tests are installation-level. The opt-in CLI commands count probes against their explicit total. Estimated spend is calculated from reported tokens and retains reserves for uncertain outcomes. A new allowance period keeps the earlier ledger. The connector counts its own traffic and estimates cost using published text rates.
+
+## Verify and study
+
+```sh
+npm run typecheck
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run eval:replay -- --seed river-042 --output /tmp/civil-river-042.json
+```
+
+Tests use fake provider responses. To run the transport smoke or a fresh study, set your key and explicitly authorize a capped command.
+
+```sh
+npm run smoke:openai -- --max-requests 8
+npm run eval:live -- --seed river-042 --max-requests 100 --output /tmp/civil-live.json
+```
+
+In the test harness, **Run smoke test (up to 3 requests)** uses the connected provider to verify a probe and linked message pair in a separate save. The CLI and browser use the same smoke routine. The smoke uses a specific message-and-reply task. The live study uses the resident mandate and local observations. Both use the shared request journal and create separate evaluation saves. To run a matched study through the already-verified local connector, use `npm run eval:connected -- --max-requests 100 --output /tmp/civil-study.json`. The command allocates the explicit cap across three same-seed Riverbank runs and one terraced run, then reports outcomes through their common committed observation window. A JSON report includes the stop reason or horizon, causal records, hashes or outcome measures, and usage. Repeat with the same seed and configuration to study variation among model runs.
+
+Optional referee tooling:
+
+```sh
+npm run eval:audit -- --max-requests 3
+npm run rule:propose -- --max-requests 1 --output /tmp/civil-rule-draft.json
+npm run rule:approve -- --candidate /tmp/civil-rule-draft.json --reviewed-by "Reviewer name" --output /tmp/civil-rule-approved.json
+npm run eval:live -- --seed river-042 --max-requests 100 --rule /tmp/civil-rule-approved.json
+```
+
+Review the proposal and fixture outcomes before approving it. Audit answers are observational. An approved rule applies to the explicitly selected future run. Existing runs replay under their stored rules.
+
+## Architecture
+
+- **Contracts and agency** validate decisions and build bounded actor-private provider views. Each accepted decision records the acting identity, causal references, input digest, and request attempt IDs.
+- **Simulation and adjudication** resolve ordered operations at meaningful clock boundaries. Reservations bind to committed paths or work footprints. The same reducer reconstructs events for scripted runs, live runs, and the browser stream. Known mechanics run locally. Residents can build a cover from a wood frame and clay or reeds, negotiate a withdrawal allowance on owned stock, and atomically settle an accepted material exchange. The modeled novel mechanism is a small reed-and-clay permeability trial with normalized precedent and bounded effects.
+- **Storage and orchestration** keep scene journals, checkpoints, pending decisions, command receipts, and request accounting in SQLite WAL. Provider dispatch happens outside database transactions after reservation. If a process dies after authorization, the uncertain attempt is held and its decision is never automatically resent.
+- **Viewer** uses React with a Three.js orthographic map and generational snapshot reconstruction. The canvas fallback draws the same geometry and retains camera and inspector controls. Use **Show navigation diagnostics** to see committed routes and occupied, reserved, or built spaces. It subscribes to committed scene deltas and resyncs from a snapshot on reconnect.
+
+## Scripted comparison
+
+On seed `river-042`, both policies reproduced every recorded hash over 4,320 simulated minutes. Each saw five authored messages, seven delivered and read audience entries, two delivered linked replies, and one fulfilled agreement. Selective scripted adjudication completed the canopy and an additional trial in 64 labor-minutes. Rules-only adjudication completed the canopy in 36 labor-minutes and left the novel trial unresolved. Both runs recorded zero food spoilage and 210 unmet need-hours under the fixture’s accounting. The added trial did not improve those two measured outcomes. All of these are scripted fixture observations.
+
+The demo records a rejected stock transfer in scene 1. Ari’s request and Bryn’s reply were delivered in scenes 2 and 3. Bryn accepted Dara’s project agreement in scene 7. The canopy completion and fulfillment are separately journaled in scene 10. These records demonstrate the execution and attribution path for the fixture.
+
+## First live study
+
+The authorized OpenAI smoke first caught a linked reply that used out-of-range speech. With the smoke schema constrained to inbox messages, the retry passed in three requests and replayed the linked delivery. The successful smoke used approximately $0.0035.
+
+Four fresh runs used 25 requests each on the pinned model. Three used the baseline Riverbank conditions and one used the same seed with the terraced variant. All 100 responses matched the provider contract and every committed replay hash matched. Estimated spend was $0.391671. The study runner stopped at request limits before the six-hour target in every run.
+
+Through the shared observation window of 79 simulated minutes, the three baseline runs recorded 0, 4, and 13 deliveries. The terraced run recorded 4. No run completed a project or fulfilled an agreement inside that window. The first baseline run did complete a raised platform by its final committed state at minute 212. Across the full available traces, 81 intended deliveries were out of speech range and unavailable inputs were the most frequent failed work precondition. That evidence informed the clearer inbox and work instructions and the scheduler change for residents already following a committed action. This study precedes those changes. Its short window cannot establish whether agreements persist over multiple days or whether a variant caused the observed differences.
+
+The local report is `.data/first-settlement-study.json` when reproduced with the documented command. Its run IDs and receipt IDs identify the source saves and events. A headless Chromium 145 run on Mac16,8 at 1366 × 900 exercised four simultaneous travelers, existing construction, and navigation diagnostics. Across a 1.55-second animation-frame sample, all four pins moved, the 95th-percentile frame interval was 9.1 ms, and none exceeded 33.3 ms. A single sample measures this fixture on this host.
+
+Outstanding plan items include the complete crash and browser interruption test matrix, broader physical events and maintenance scheduling, and live evidence of practices persisting across multiple simulated days.
+
+## Emergent society study
+
+Two baseline runs and two runs that added reed-weaving experience to Bryn used the same seed and a three-day observation window. The four runs made 146 requests in total at an estimated cost of $0.526849. All four saved histories replayed. The baselines reached simulated minutes 51 and 95. The edited runs reached minutes 74 and 1,440. Three runs exhausted their request allowance. The other paused at a weather decision when a proposal listed a material name in its object references.
+
+In the shared 51-minute window the baselines recorded 21 and 17 message deliveries and the edited runs recorded 2 and 0. No run completed a structure or put a recurring duty into practice. The runs were too short and variable to isolate an effect from the starting skill. Of the 134 recorded resident turns that used the provider, 45 cited a message delivery and 52 cited an arrival. These counts can overlap. The study informed the new attention scheduler and the validation change for known materials. The study predates both changes. The source report is `.data/emergent-settlement-study.json`.

@@ -1,0 +1,4180 @@
+[
+  {
+    "hash": "4a31c0a0661dc3543df0df16d940aef6293913a85ceadc4aacd0fd7cc092e188",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s1:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s1:e2"
+          ],
+          "digest": "db6f3f412515b017e12f",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can inspect the grove and see what is available for work.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "grove",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "grove"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "ari",
+          "id": "s1:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s1:e2"
+          ],
+          "digest": "49f3ca4f6fdcdb49025a",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "The cache is exposed. I can move a portion to higher ground and ask if anyone has seen usable cover.",
+              "operations": [
+                {
+                  "id": "ask",
+                  "op": "communicate",
+                  "target": "inbox",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "The low cache is exposed. Can you bring dry reeds? I’ll take some food uphill while we have time.",
+                  "to": [
+                    "bryn"
+                  ],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 6,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "ridge",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [
+                    {
+                      "id": "gather",
+                      "state": "completed"
+                    }
+                  ],
+                  "kind": null
+                },
+                {
+                  "id": "store",
+                  "op": "transfer",
+                  "target": "hands",
+                  "destination": "ridge",
+                  "material": "food",
+                  "quantity": 6,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [
+                    {
+                      "id": "go",
+                      "state": "completed"
+                    }
+                  ],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "cache",
+                "ridge"
+              ],
+              "priority": {
+                "action": "adopt",
+                "text": "Keep food dry",
+                "reason": "The cache has no cover.",
+                "references": [
+                  "cache"
+                ]
+              },
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s1:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s1:e2"
+          ],
+          "digest": "3e45c0c0d9fd153465bb",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "The bank has reeds within reach. I can collect a small bundle.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "bank:reeds",
+                  "destination": "hands",
+                  "material": "reeds",
+                  "quantity": 3,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "bank"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s1:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s1:e2"
+          ],
+          "digest": "11d6681c518aa0ebdd40",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I want food in reserve on higher ground. I will try to draw from the cache.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "ridge"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "f02959d889536ff653e93f6792e0a3c08235014149b9a77daf7090a2b2c37cb2",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "bryn",
+          "id": "s2:decision:bryn",
+          "unread": [
+            "msg:s1:decision:ari:ask"
+          ],
+          "reasons": [
+            "s2:e2"
+          ],
+          "digest": "3f9a0a5fed285cc51d08",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "Ari’s message gives the reeds a purpose. I can bring the bundle to the exposed site.",
+              "operations": [
+                {
+                  "id": "reply",
+                  "op": "communicate",
+                  "target": "inbox",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "I have three bundles. I’ll bring them to the cache and leave them by the food.",
+                  "to": [
+                    "ari"
+                  ],
+                  "replyTo": "msg:s1:decision:ari:ask",
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "store",
+                  "op": "transfer",
+                  "target": "hands",
+                  "destination": "cache",
+                  "material": "reeds",
+                  "quantity": 3,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [
+                    {
+                      "id": "go",
+                      "state": "completed"
+                    }
+                  ],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "msg:s1:decision:ari:ask"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "73d90c80ea09897b1f82d7ab577360678c0b38c6e67c5d6fa61c22101ea77b05",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s3:decision:ari",
+          "unread": [
+            "msg:s2:decision:bryn:reply"
+          ],
+          "reasons": [
+            "s3:e2"
+          ],
+          "digest": "31a85c824b05d1c02a4a",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I will wait for my current action to finish.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "9715d969271724fddec491394603ada60df2acbace29ff6601b34c7aece2128f",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "bryn",
+          "id": "s4:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s4:e2"
+          ],
+          "digest": "55244698fae9dce1f9a7",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "99ac0dedc78cdbf3aaa52addace7c6c19736f9df9b0d967b62447c5cfbe6233f",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s5:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s5:e4"
+          ],
+          "digest": "6149ccc64ead9259eeb9",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can carry timber back to the cache before the weather changes.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "grove:wood",
+                  "destination": "hands",
+                  "material": "wood",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [
+                    {
+                      "id": "gather",
+                      "state": "completed"
+                    }
+                  ],
+                  "kind": null
+                },
+                {
+                  "id": "store",
+                  "op": "transfer",
+                  "target": "hands",
+                  "destination": "cache",
+                  "material": "wood",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [
+                    {
+                      "id": "go",
+                      "state": "completed"
+                    }
+                  ],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "grove",
+                "cache"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "ari",
+          "id": "s5:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s5:e2"
+          ],
+          "digest": "7165e7d1e6df931aeda8",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "b46ecbb6a71a4f76175b14429e98967e365be0496e3d0b919d27da1d86176a6f",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s6:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s6:e2"
+          ],
+          "digest": "c2cce84c3d2ccbc8766b",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is enough wood and reed at the cache to test a simple canopy. I want someone else to know what I’m taking on.",
+              "operations": [
+                {
+                  "id": "design",
+                  "op": "propose",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "Reed canopy",
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": "reed_cover"
+                },
+                {
+                  "id": "offer",
+                  "op": "commit",
+                  "target": "project:s6:decision:dara:design",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "Dara builds a reed canopy over the low food cache.",
+                  "to": [
+                    "bryn"
+                  ],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": "offer"
+                },
+                {
+                  "id": "notify",
+                  "op": "communicate",
+                  "target": "inbox",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "There are enough reeds and poles at the cache for a canopy. I can build it if we agree on the plan.",
+                  "to": [
+                    "bryn",
+                    "cato"
+                  ],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "cache"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "6aa501a5a66eb06f89537abdf58b4dd5d7dabc0bd0a49b8244fee873972d1a29",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s7:decision:cato",
+          "unread": [
+            "msg:s6:decision:dara:notify"
+          ],
+          "reasons": [
+            "s7:e3"
+          ],
+          "digest": "d2b857fde500c9f72f39",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "Dara described the canopy in terms I can check later.",
+              "operations": [
+                {
+                  "id": "reply",
+                  "op": "communicate",
+                  "target": "inbox",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "I’ll keep an eye on the food during the rain. There is some room on higher ground too.",
+                  "to": [
+                    "dara"
+                  ],
+                  "replyTo": "msg:s6:decision:dara:notify",
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "msg:s6:decision:dara:notify"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s7:decision:bryn",
+          "unread": [
+            "msg:s6:decision:dara:notify"
+          ],
+          "reasons": [
+            "s7:e2"
+          ],
+          "digest": "9151e94f78816ad679c7",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I agree to the offered maintenance arrangement.",
+              "operations": [
+                {
+                  "id": "accept",
+                  "op": "commit",
+                  "target": "agreement:s6:decision:dara:offer",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": "accept"
+                }
+              ],
+              "references": [
+                "agreement:s6:decision:dara:offer"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "0c2b12ed5a4462dcfc6238e161e459e118bd98f07aea340f8fa1c649a6ac0bf1",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s8:decision:dara",
+          "unread": [
+            "msg:s7:decision:cato:reply"
+          ],
+          "reasons": [
+            "s8:e2"
+          ],
+          "digest": "b1713c5f3d76c8e5c581",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "Bryn accepted the proposal. The inputs are here, so I can start building.",
+              "operations": [
+                {
+                  "id": "build",
+                  "op": "work",
+                  "target": "project:s6:decision:dara:design",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [
+                "project:s6:decision:dara:design"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "4463898521629e62c68db44bf1833ebb4fd1794c30d0baa657fed0195fbc763f",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s9:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s9:e2"
+          ],
+          "digest": "810037c626df7365f333",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I will wait for my current action to finish.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s9:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s9:e2"
+          ],
+          "digest": "696b0a6b97bdde98ad8a",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "ecbf7bdcf090246e49a484e2dc95e4cb7b8f14a567c9e0650a3d1812710bbf53",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s10:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s10:e2"
+          ],
+          "digest": "3d16146d307c1b44d23c",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "The canopy is in place. I can share the outcome.",
+              "operations": [
+                {
+                  "id": "done",
+                  "op": "communicate",
+                  "target": "inbox",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": "The canopy is finished. Please check the cache after the rain and see how much it helps.",
+                  "to": [
+                    "ari",
+                    "bryn"
+                  ],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "teach",
+                  "op": "communicate",
+                  "target": "project:s6:decision:dara:design",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [
+                    "bryn"
+                  ],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": "teach"
+                }
+              ],
+              "references": [
+                "project:s6:decision:dara:design"
+              ],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "d04f682f0a1e6e4864fd7259326a34d236426430d1450cabfa5886127cffa1a9",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s11:decision:ari",
+          "unread": [
+            "msg:s10:decision:dara:done"
+          ],
+          "reasons": [
+            "s11:e2"
+          ],
+          "digest": "6eaf8081dd1bdf6c9744",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s11:decision:bryn",
+          "unread": [
+            "msg:s10:decision:dara:done"
+          ],
+          "reasons": [
+            "s11:e3"
+          ],
+          "digest": "5373a3c174ccbcb1265a",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "b19231a56df9b2635a52195159b940a71bd1cd81251e6623a9cc2d231250d8a6",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "bryn",
+          "id": "s12:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s12:e2"
+          ],
+          "digest": "d2fec37f75c07f8f84e1",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s12:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s12:e2"
+          ],
+          "digest": "6eba53f93c94249dc8af",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "df25176fb3ac0376b627668ff482a1991e988d9ac630c70ed94c6b101be6b112",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s13:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s13:e2"
+          ],
+          "digest": "7cb868ded140f0a00194",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I will collect a small sample to investigate a different cover.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "clay",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "ari",
+          "id": "s13:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s13:e2"
+          ],
+          "digest": "924986cfac17f1f89964",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s13:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s13:e2"
+          ],
+          "digest": "f29e3cfdb1ed2485ecc9",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s13:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s13:e2"
+          ],
+          "digest": "9ba9983a6bc5115dd538",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "5aaaf8319fb922d80664cc10ec34726c22d1b5c3863419438eab4ae250662da6",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s14:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s14:e2"
+          ],
+          "digest": "1fa8f2330346fe9f0de2",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can take a small clay sample to the reed bank.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "clay:clay",
+                  "destination": "hands",
+                  "material": "clay",
+                  "quantity": 1,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                },
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "bank",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [
+                    {
+                      "id": "gather",
+                      "state": "completed"
+                    }
+                  ],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "dc775bf0cb9bd0e5d235a5d7589eb552fcd01327302d8cf9f3856f8bfc54f75b",
+    "input": {
+      "routines": false,
+      "rulings": {
+        "06b39c913b0635abc8ce": {
+          "ruling": {
+            "disposition": "trial",
+            "lower": 1,
+            "upper": 2,
+            "confidence": "medium",
+            "explanation": "A small clay lining slows water through the weave under these conditions."
+          },
+          "source": "scripted",
+          "attempts": []
+        }
+      },
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s15:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s15:e5"
+          ],
+          "digest": "314bd12376de7d4fa1ad",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "A small clay and reed panel could reveal how much water the weave lets through.",
+              "operations": [
+                {
+                  "id": "trial",
+                  "op": "propose",
+                  "target": "bank",
+                  "destination": null,
+                  "material": "reeds",
+                  "quantity": null,
+                  "text": "Clay-lined reed panel",
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": "wattle_trial"
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s15:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s15:e2"
+          ],
+          "digest": "dd2d7b45ae1fc62607ee",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s15:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s15:e2"
+          ],
+          "digest": "09c2b34f9796f7b9e450",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "d3e2f2a9b3cc927424e78f27f295e405ea72b05e1c644f8a7f1e2a0369c74745",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s16:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s16:e2"
+          ],
+          "digest": "f6a6867d9b65d3fa6853",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "35b3311657d4776b88a6c78ecf3c1bbd4a510d233f026401900de2c5570fbcb3",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s17:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s17:e4"
+          ],
+          "digest": "d389af34823f12664005",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s17:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s17:e4"
+          ],
+          "digest": "6e2ba20263857cd0d866",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s17:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s17:e4"
+          ],
+          "digest": "4204d186c44ddcf1891d",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s17:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s17:e4"
+          ],
+          "digest": "0cc5ab10ac8498f5e51a",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "f8087e933d70c0740d7b3907067d3b0394e35e954b9d5aec8c02a200f3e666c9",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s18:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s18:e2"
+          ],
+          "digest": "584ed7851ed488748f86",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s18:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s18:e2"
+          ],
+          "digest": "ba9658686b6bb8abf2f6",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s18:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s18:e2"
+          ],
+          "digest": "2d3a6a93d7c0053450b3",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s18:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s18:e2"
+          ],
+          "digest": "e2fcb5bc73987cad63fb",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "bc941ced06979c74b1c9756b947795f5d98c84f9b0ee20a20cbb9018948e1700",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s19:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s19:e3"
+          ],
+          "digest": "b812d07f31f415bf4f5e",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s19:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s19:e3"
+          ],
+          "digest": "4f307880959565348d93",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s19:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s19:e3"
+          ],
+          "digest": "584954b8694f2db93f3c",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s19:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s19:e3"
+          ],
+          "digest": "be3020896728eec71f95",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "ec48a0eda41913e99d2819b6c89ce3459d704243fbd2bd0092e8c9db596b9d26",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s20:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s20:e2"
+          ],
+          "digest": "8c967e0d10748ff54541",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s20:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s20:e2"
+          ],
+          "digest": "d58cef83dec23f6454ba",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s20:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s20:e2"
+          ],
+          "digest": "bfc6e62c7d9e55b98cd7",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s20:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s20:e2"
+          ],
+          "digest": "39d6c4b417ea667bb668",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "a54e4cb4295b374bc86f9fb694187cd56a06ba84f943d203173f76908b4103ad",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s21:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s21:e2",
+            "s21:e3"
+          ],
+          "digest": "1a81da5f9a5a174f958c",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "ridge:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s21:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s21:e2",
+            "s21:e3"
+          ],
+          "digest": "f6aed55670827e9978e1",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s21:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s21:e2",
+            "s21:e3"
+          ],
+          "digest": "261c5647dc90641c702c",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s21:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s21:e2",
+            "s21:e3"
+          ],
+          "digest": "bdfd0b4793706870505b",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "157f05b50e5f7b13682184ea99370d8ef85c4caf624111a50fa400283b5bd6a4",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s22:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s22:e2"
+          ],
+          "digest": "25dc683e45f7017a96f8",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "ae3b879f495f7b134f47bcd1d43170a6153c21544d4424c7a761bf7c45317302",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s23:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s23:e2"
+          ],
+          "digest": "7110eaf230b43b24f472",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s23:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s23:e2"
+          ],
+          "digest": "8b2d65bbb8c5f3c98582",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s23:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s23:e2"
+          ],
+          "digest": "c7734cac8d04147c1ecb",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s23:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s23:e2"
+          ],
+          "digest": "0095159c152ab46e26fc",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "67878b90ac7b9a6c60756d601e68814987e51883e8d88de610eddf814c4346f7",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s24:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s24:e2"
+          ],
+          "digest": "71b2c9d2a1e67442257c",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "7fcad2f45929407cefaafa4142fcede64f0bbfedcf5eb123db04387d41523dbf",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "bryn",
+          "id": "s25:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s25:e2"
+          ],
+          "digest": "75b9510d18c78c4212aa",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "bc503e4263ab66a3abdb516ef48c2e9450e7b50d74230a8818bb3586ac3e33f3",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s26:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s26:e6"
+          ],
+          "digest": "1a4e4c11484e5477baee",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s26:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s26:e2",
+            "s26:e6"
+          ],
+          "digest": "8c7d36854ed1b41e2020",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s26:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s26:e2",
+            "s26:e6"
+          ],
+          "digest": "1d08d402f69e161c498e",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s26:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s26:e6"
+          ],
+          "digest": "7f5abfe88bc1be884bab",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "179baee070769d0b2c9784780e7aae4a86575c79754337399d2cddacc50771f8",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s27:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s27:e2"
+          ],
+          "digest": "e3df9153a06403b40dea",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "4c3131a939219c1ccf65d7b6b112caad666c52127dffe341ff91825e140d3ac5",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s28:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s28:e2"
+          ],
+          "digest": "77431cb75b80d0d9d56b",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s28:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s28:e2"
+          ],
+          "digest": "4e47d3938ce77d812158",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s28:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s28:e2"
+          ],
+          "digest": "c34c698ae6ed2723c122",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s28:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s28:e2"
+          ],
+          "digest": "5d138aa1c0856b7653d4",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "9aba72c27043832fe65152f1711d655479fb06cee1204428bee84f54e8dfe480",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s29:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s29:e2"
+          ],
+          "digest": "327a7e05c09a8e378e7c",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "7f393287b234f2fc85a6e23a7cfe68351d1c72288df02c0dd9993e8339775cab",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s30:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s30:e6"
+          ],
+          "digest": "9fc342a41c7105e9566e",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s30:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s30:e2",
+            "s30:e6"
+          ],
+          "digest": "bd7c9124022251e93fb0",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s30:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s30:e2",
+            "s30:e6"
+          ],
+          "digest": "92bac93318162cf83e8b",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s30:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s30:e6"
+          ],
+          "digest": "37a6824b762f6c3c1fe1",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "679731f5058efd82a26b372d09647d63d5e17873da902755bd3ed152cdf05724",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s31:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s31:e2"
+          ],
+          "digest": "d4fb80526f885f34cd71",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s31:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s31:e2"
+          ],
+          "digest": "9cbf68eeec168ff7366c",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s31:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s31:e2"
+          ],
+          "digest": "9a79c7edf72e1780600d",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s31:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s31:e2"
+          ],
+          "digest": "3e17c5aa1be8a50660bc",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "d0c4ce97d15fc0f3aa20580078a9c95d86e498a006f0a2c1c1cc18b74bf53551",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s32:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s32:e2",
+            "s32:e3"
+          ],
+          "digest": "c9fdca73fd9920ac99f4",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s32:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s32:e2",
+            "s32:e3"
+          ],
+          "digest": "a444df386a16b7780540",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s32:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s32:e2",
+            "s32:e3"
+          ],
+          "digest": "ea6294d19b289b169bb7",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s32:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s32:e2",
+            "s32:e3"
+          ],
+          "digest": "571669dcc51a614c1622",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "c258985f7861115907d13d517a1f31856915c3f2278c9b69e777ceb368588dd5",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s33:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s33:e2"
+          ],
+          "digest": "3ab8a52b8d499d819be3",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "cdaa5902f191d78675693c1d20d4261797b6755bd8f43699d2923b4399a3d88d",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s34:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s34:e2"
+          ],
+          "digest": "6c4d2139120df096bc62",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s34:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s34:e2"
+          ],
+          "digest": "272c9e0c852879b51ce9",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s34:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s34:e2"
+          ],
+          "digest": "182de1435929a47c19cc",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s34:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s34:e2"
+          ],
+          "digest": "1deae690491c2d6209b5",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "6cf568def7c28e2656bf75141cdb9b0cd18a0517b8d2151d1809a482d1edddf2",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s35:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s35:e2"
+          ],
+          "digest": "0323133dd0873af37ae2",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "71dc0f4d8eb5c28eab04c1879be09baa2b9dd33e12586f97c15c5451ed2ce468",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s36:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s36:e2",
+            "s36:e6"
+          ],
+          "digest": "d0b3e96425a5eb67c4e5",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s36:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s36:e6"
+          ],
+          "digest": "37cbd23a582df1e90326",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s36:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s36:e2",
+            "s36:e6"
+          ],
+          "digest": "aa4829b83e3a8055d96a",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s36:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s36:e6"
+          ],
+          "digest": "3463994fee2aaa24d3f3",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "f97f835e263956b201f5f0259179ce8426ded9a60366303481a503340993a751",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s37:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s37:e2"
+          ],
+          "digest": "a2b4ebff1a3797b6dc5c",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "8ec5c4014fb000d42b95c23e07b85d3095241e07fb2e8a7bbbd0f80711381da3",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s38:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s38:e2"
+          ],
+          "digest": "9494623ec138fd1b60db",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s38:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s38:e2"
+          ],
+          "digest": "fb84fd431c3dc8476756",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s38:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s38:e2"
+          ],
+          "digest": "001c2590a7efd3edca00",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s38:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s38:e2"
+          ],
+          "digest": "7151e4e87dc5631089f1",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "742d979d7933c6bb096c312dd8cebb0b882ec8a9e0eafdb9b68c78311edb109e",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s39:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s39:e2",
+            "s39:e3"
+          ],
+          "digest": "aa5fc64b9ac5458d592e",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s39:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s39:e3"
+          ],
+          "digest": "8a05e2260b23f25d55a8",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s39:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s39:e2",
+            "s39:e3"
+          ],
+          "digest": "d0e7f7c99fb63fad9069",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s39:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s39:e3"
+          ],
+          "digest": "8fb6cf0d111c3124b370",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "ada4ed0a8fb54b88d72aee62ae40bf1f3e4e230a5b36ee90819a987b27253a9e",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s40:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s40:e2"
+          ],
+          "digest": "1aff89491b96c196dcff",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s40:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s40:e2"
+          ],
+          "digest": "2808682f9ce57219d9e3",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s40:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s40:e2"
+          ],
+          "digest": "9ddb5ffa60d2641eaef4",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s40:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s40:e2"
+          ],
+          "digest": "35e36b822f793d7c57ad",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "d6d96758732782e34f3bd7f4c4ddbbb7f4c40425ceaee3b37791434c007e29f3",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s41:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s41:e2",
+            "s41:e3"
+          ],
+          "digest": "159fb8598ce60a61c2ca",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s41:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s41:e2",
+            "s41:e3"
+          ],
+          "digest": "d5661084320b7d7a482d",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s41:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s41:e2",
+            "s41:e3"
+          ],
+          "digest": "33f43a785649692597e1",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s41:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s41:e2",
+            "s41:e3"
+          ],
+          "digest": "a29222cb6607a1fe3ef0",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "26c6af7f1d4f4fac0b00cb9ccfeded6698dbcac1fb7f9f2f6caf299f427a49c5",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s42:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s42:e2"
+          ],
+          "digest": "a4394177f9c6c6ec507b",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "05251809df9158ba896b892b75ee94f89bc4b8836b6acaa7e8dcc8797bff45d5",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s43:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s43:e2"
+          ],
+          "digest": "7a580e2e4644668aa6c1",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s43:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s43:e2"
+          ],
+          "digest": "3c37185b1632910721ef",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s43:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s43:e2"
+          ],
+          "digest": "c4ed098cdf44b36a9ad4",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s43:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s43:e2"
+          ],
+          "digest": "76ad9fb6d0cc797ecd34",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "99a0fcbdc0be5568c3df63c908c6b44b08fe80bb40a95d1ca4e6a02f3ff43405",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s44:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s44:e3"
+          ],
+          "digest": "5c3fd5f9fd27ebe48945",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s44:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s44:e2",
+            "s44:e3"
+          ],
+          "digest": "56cd3e5c6f34518d0cbb",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s44:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s44:e2",
+            "s44:e3"
+          ],
+          "digest": "b43203669c52647c65e3",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s44:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s44:e2",
+            "s44:e3"
+          ],
+          "digest": "1feae54930182a473201",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "85e98caa2c28a8e44ec6865368dd33ac16f341b8eca2c8107cea2890a414aeba",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "cato",
+          "id": "s45:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s45:e2"
+          ],
+          "digest": "46411dca2274bd76402b",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "206135f6d6d8562ad6acd3bb4304bff4a1fcb2b3399b5eff68b2f61afe5e2e4f",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s46:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s46:e2"
+          ],
+          "digest": "874d96b576bec182decf",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s46:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s46:e2"
+          ],
+          "digest": "3299838161b727294cfa",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s46:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s46:e2"
+          ],
+          "digest": "ec0620a8f2cf6a176624",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s46:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s46:e2"
+          ],
+          "digest": "dc710675018f7a945633",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "landing",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "c12cbe103697ba4eb135867248df64a6f890e4e0728bd594ebb20d7e30aada80",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "dara",
+          "id": "s47:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s47:e2"
+          ],
+          "digest": "f4e71f2fb4f50bf765cd",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "a582a544b923aa903bdeba3ad799e02071ee45d5c9df41f4fac6af7892752210",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s48:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s48:e6"
+          ],
+          "digest": "fdbf8b1204c7612317fd",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s48:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s48:e2",
+            "s48:e6"
+          ],
+          "digest": "ba14eff6b583830b0a53",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to return to the food cache.",
+              "operations": [
+                {
+                  "id": "go",
+                  "op": "move",
+                  "target": "cache",
+                  "destination": null,
+                  "material": null,
+                  "quantity": null,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s48:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s48:e2",
+            "s48:e6"
+          ],
+          "digest": "d74858f69b82ae244748",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s48:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s48:e2",
+            "s48:e6"
+          ],
+          "digest": "a00a26af606ad51320f7",
+          "deadline": true,
+          "result": {
+            "envelope": {
+              "rationale": "I need to replenish water.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "landing:water",
+                  "destination": "hands",
+                  "material": "water",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "7eded46b4b610898de37eac0c77fa06d9df8dd9a10b6c1830c26136459e1707e",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "bryn",
+          "id": "s49:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s49:e2"
+          ],
+          "digest": "abf8602c79b65daea8a4",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "I can replenish food from the local stock.",
+              "operations": [
+                {
+                  "id": "gather",
+                  "op": "transfer",
+                  "target": "cache:food",
+                  "destination": "hands",
+                  "material": "food",
+                  "quantity": 2,
+                  "text": null,
+                  "to": [],
+                  "replyTo": null,
+                  "dependsOn": [],
+                  "kind": null
+                }
+              ],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "7a149fcb754d9cde3a343a7c98b7133deb8a859e3e079c32549443e7ee707384",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": [
+        {
+          "actor": "ari",
+          "id": "s50:decision:ari",
+          "unread": [],
+          "reasons": [
+            "s50:e2"
+          ],
+          "digest": "32f1fcc72a365b421814",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "cato",
+          "id": "s50:decision:cato",
+          "unread": [],
+          "reasons": [
+            "s50:e2"
+          ],
+          "digest": "2862e2bdf8cb9f023b44",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "bryn",
+          "id": "s50:decision:bryn",
+          "unread": [],
+          "reasons": [
+            "s50:e2"
+          ],
+          "digest": "ac7e0d1a665edbf7999f",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        },
+        {
+          "actor": "dara",
+          "id": "s50:decision:dara",
+          "unread": [],
+          "reasons": [
+            "s50:e2"
+          ],
+          "digest": "20e9b42d201f4661e5ca",
+          "deadline": false,
+          "result": {
+            "envelope": {
+              "rationale": "There is no change I need to make at this boundary.",
+              "operations": [],
+              "references": [],
+              "priority": null,
+              "wakeOn": null
+            },
+            "attempts": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "hash": "76077bd4975fb9e23f005d641ee29ba9c264014376876b8be0534e6877f0cf3f",
+    "input": {
+      "routines": false,
+      "rulings": {},
+      "decisions": []
+    }
+  }
+]

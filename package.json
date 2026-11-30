@@ -1,0 +1,51 @@
+{
+  "name": "civilaition",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "^24.0.0 || ^25.0.0"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env apps/server/dev.ts",
+    "build": "npm run typecheck && vite build --config apps/viewer/vite.config.ts",
+    "start": "node --env-file-if-exists=.env apps/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "eval:replay": "node tests/evals/run.ts replay",
+    "smoke:openai": "node --env-file-if-exists=.env tests/evals/run.ts smoke",
+    "eval:live": "node --env-file-if-exists=.env tests/evals/run.ts live",
+    "rule:propose": "node --env-file-if-exists=.env tests/evals/run.ts rule",
+    "rule:approve": "node tests/evals/run.ts approve",
+    "eval:audit": "node --env-file-if-exists=.env tests/evals/run.ts audit",
+    "eval:connected": "node tests/evals/connected-study.ts",
+    "import:save": "node --env-file-if-exists=.env tests/evals/import.ts",
+    "rule:review-protection": "node tests/evals/review-protection.ts"
+  },
+  "dependencies": {
+    "fastify": "5.12.8",
+    "lucide-react": "0.555.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "three": "0.179.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "@types/node": "24.10.13",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "0.179.0",
+    "fast-check": "4.5.3",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  },
+  "overrides": {
+    "esbuild": "0.28.1"
+  }
+}

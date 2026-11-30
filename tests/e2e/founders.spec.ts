@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+import { sentinel } from '../fixtures/responses.ts';
+
+test('the live-only game plays founder councils and displays replayable settlement snapshots', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:4314/');
+  await expect(page.getByRole('heading', { name: 'Found a settlement' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Riverbank settlement' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'New settlement' }).click();
+  await expect(page.getByLabel('Decision mode')).toHaveCount(0);
+  await expect(page.getByLabel('Timeline scale')).toHaveValue('generational');
+  await page.getByLabel('Settlement name').fill('Founders browser check');
+  await page.getByLabel('Water proficiency').fill('1.25');
+  await page.getByRole('button', { name: 'Create paused settlement' }).click();
+  const next = page.getByRole('button', { name: 'Next scene' });
+  await expect(next).toBeDisabled();
+  await page.getByRole('button', { name: 'Connect OpenAI key', exact: true }).click();
+  await page.getByLabel('Project API key').fill(sentinel);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText(/Credential accepted/)).toBeVisible();
+  await page.getByRole('button', { name: 'Test connection' }).click();
+  await expect(page.getByText('Ready for live decisions.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Run smoke test/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  for (const scene of [1, 2, 3]) {
+    await next.click();
+    await expect(page.getByText('Scene 0' + scene, { exact: true })).toBeVisible();
+  }
+  const snapshot = page.getByRole('region', { name: 'Settlement snapshot' });
+  await expect(snapshot.locator('canvas')).toBeVisible();
+  await expect(snapshot.getByText('Year 1 · Generation 1')).toBeVisible();
+  await expect(snapshot.getByText(/delivered water/)).toBeVisible();
+  const ari = snapshot.getByRole('button', { name: 'Inspect Ari on the map' });
+  const pinHeight = () => ari.evaluate(pin => pin.style.top);
+  const still = await pinHeight();
+  await snapshot.getByRole('button', { name: 'Replay moment' }).click();
+  expect(await pinHeight()).toBe(still);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await snapshot.getByRole('button', { name: 'Replay moment' }).click();
+  await expect.poll(pinHeight).not.toBe(still);
+  await expect.poll(pinHeight).toBe(still);
+  await ari.click();
+  await expect(page.getByRole('heading', { name: 'Household correspondence' })).toBeVisible();
+  const history = page.getByLabel('Scene history');
+  await history.focus();
+  await history.press('Home');
+  await expect(snapshot.getByText('Year 0 · Generation 1')).toBeVisible();
+  await expect(snapshot.getByRole('button', { name: 'Replay moment' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Verify replay' }).click();
+  await expect(page.getByText('Verified 4 scene hashes.')).toBeVisible();
+  const seed = (await page.locator('.run-meta code').textContent())!;
+  await page.getByRole('button', { name: 'Compare runs' }).click();
+  await page.getByRole('button', { name: 'New variant' }).click();
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue(seed);
+  await expect(page.getByLabel('Water proficiency')).toHaveValue('1.25');
+});

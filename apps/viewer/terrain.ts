@@ -1,0 +1,232 @@
+import * as THREE from 'three';
+import type { Actor, Point, Resident, World } from '../../packages/contracts/index.ts';
+import { atSlot, routePoint } from '../../packages/sim/navigation.ts';
+
+const palette = { land: 0x647456, hill: 0x788265, bank: 0x8e8c68, deep: 0x436c76, edge: 0x484e42, path: 0xb7a67a };
+const river = (x: number) => 12 + 2.8 * Math.sin((x + 6) * 0.14) - x * 0.12;
+function ground(x: number, z: number) {
+  if (z > river(x)) return -0.33;
+  return Math.max(-0.3, Math.pow(Math.max(0, -z - 1), 1.35) * 0.039 + 0.13 * Math.sin(x * .27) - 0.22);
+}
+const material = (color: number | string) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: .96 });
+function piece(group: THREE.Group, geometry: THREE.BufferGeometry, color: string | number, x: number, y: number, z: number) {
+  const mesh = new THREE.Mesh(geometry, material(color));
+  mesh.position.set(x, y, z); group.add(mesh);
+  return mesh;
+}
+const random = (index: number) => ((Math.sin(index * 87.231 + 13.1) * 43071.759) % 1 + 1) % 1;
+
+export function terrain(world: World) {
+  const tile = new THREE.Group();
+  const wide = world.variant === 'terraced' ? 29 : 25;
+  const p: number[] = [], c: number[] = [];
+  const triangle = (vertices: Point[], tint: number, brightness: number) => {
+    const color = new THREE.Color(tint).multiplyScalar(brightness);
+    for (const vertex of vertices) { p.push(...vertex); c.push(color.r, color.g, color.b); }
+  };
+  const steps = 16, rows = 13;
+  const point = (i: number, j: number): Point => {
+    const x = -wide + i / steps * wide * 2 + (i && i !== steps ? (random(i * 61 + j) - 0.5) * 1.2 : 0);
+    const z = -17 + j / rows * 39 + (j && j !== rows ? (random(j * 43 + i) - 0.5) * 1.3 : 0);
+    return [x, ground(x, z), z];
+  };
+  for (let i = 0; i < steps; i++) for (let j = 0; j < rows; j++) {
+    const a = point(i, j), b = point(i, j + 1), d = point(i + 1, j), e = point(i + 1, j + 1);
+    const faces = (i + j) % 2 ? [[a, b, d], [b, e, d]] : [[a, b, e], [a, e, d]];
+    for (const [index, verts] of faces.entries()) {
+      const x = verts.reduce((sum, v) => sum + v[0], 0) / 3, z = verts.reduce((sum, v) => sum + v[2], 0) / 3;
+      const tint = z > river(x) + .5 ? palette.deep : z > river(x) - 1.7 ? palette.bank : z < -7 ? palette.hill : palette.land;
+      triangle(verts, tint, .84 + .27 * random(i * 100 + j * 3 + index));
+    }
+  }
+  for (const [start, along] of [[point(0, rows), Array.from({ length: steps + 1 }, (_, i) => point(i, rows))], [point(steps, 0), Array.from({ length: rows + 1 }, (_, j) => point(steps, j))]] as [Point, Point[]][]) {
+    for (let i = 1; i < along.length; i++) {
+      const a = along[i - 1], b = along[i];
+      const bottom = (v: Point): Point => [v[0], -2.35, v[2]];
+      const face = start[2] > 0 ? [a, bottom(a), b, bottom(a), bottom(b), b] : [a, b, bottom(a), bottom(a), b, bottom(b)];
+      triangle(face.slice(0, 3), palette.edge, .85); triangle(face.slice(3), palette.edge, .77);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  geometry.computeVertexNormals();
+  tile.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true, roughness: 1 })));
+
+  const water: number[] = [];
+  for (let x = -wide; x < wide; x += 1) {
+    const b = Math.min(x + 1, wide);
+    const a1 = river(x), b1 = river(b);
+    water.push(x, -.20, a1, x, -.20, 22, b, -.20, b1, x, -.20, 22, b, -.20, 22, b, -.20, b1);
+  }
+  const surface = new THREE.BufferGeometry();
+  surface.setAttribute('position', new THREE.Float32BufferAttribute(water, 3)); surface.computeVertexNormals();
+  tile.add(new THREE.Mesh(surface, new THREE.MeshStandardMaterial({ color: 0x527c82, side: THREE.DoubleSide, flatShading: true, transparent: true, opacity: .84 })));
+  // Short highlights keep the water legible without changing the terrain.
+  const ripples = new THREE.Group();
+  for (let i = 1; i < 32; i++) {
+    const x = -wide + 2 + random(i) * (wide * 2 - 5), z = river(x) + 1 + random(i * 17) * (20 - river(x));
+    const w = 0.6 + random(i * 3) * 2.4;
+    const line = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, -.17, z), new THREE.Vector3(x + w, -.17, z + .15)]);
+    ripples.add(new THREE.Line(line, new THREE.LineBasicMaterial({ color: i % 3 ? 0x86a6a5 : 0xb1bcac, transparent: true, opacity: .36 })));
+  }
+  tile.add(ripples);
+
+  for (const path of world.paths) for (let i = 1; i < path.points.length; i++) {
+    const a = path.points[i - 1], b = path.points[i], line = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(a[0], Math.max(a[1], ground(a[0], a[2])) + .12, a[2]), new THREE.Vector3(b[0], Math.max(b[1], ground(b[0], b[2])) + .12, b[2]),
+    ]);
+    tile.add(new THREE.Line(line, new THREE.LineBasicMaterial({ color: palette.path, transparent: true, opacity: .55 })));
+  }
+  for (const site of Object.values(world.sites)) {
+    const [x, y, z] = site.point;
+    piece(tile, new THREE.CylinderGeometry(1.35, 1.43, .09, 7), site.id === 'landing' ? 0x8d9786 : 0x93896a, x, Math.max(y, ground(x, z)) + .04, z);
+  }
+  for (let i = 3; i < 67; i++) {
+    const x = (random(i * 11) - .5) * (wide * 2 - 4), z = (random(i * 37) - .58) * 32;
+    const closest = Math.min(...Object.values(world.sites).map(site => Math.hypot(site.point[0] - x, site.point[2] - z)));
+    const traversed = world.paths.some(path => path.points.slice(1).some((b, n) => {
+      const a = path.points[n];
+      const dx = b[0] - a[0], dz = b[2] - a[2], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z) < 1.8;
+    }));
+    if (z < -16.6 || closest < 3.2 || traversed || z > river(x) - 1.5 || (z > 4 && i % 3 !== 0)) continue;
+    const y = ground(x, z), h = 1.15 + random(i * 31) * 2.6;
+    piece(tile, new THREE.CylinderGeometry(.10, .21, h * .6, 5), 0x706a4e, x, y + h * .3, z);
+    piece(tile, new THREE.ConeGeometry(h * .34, h, 5), [0x4d634d, 0x596e51, 0x697a54][i % 3], x, y + h * .78, z).rotation.y = i * 0.81;
+    if (i % 4 === 0) piece(tile, new THREE.ConeGeometry(h * .28, h * .7, 5), 0x73865e, x, y + h, z).rotation.y = i;
+  }
+  return tile;
+}
+
+const stocks = { food: 0xba9257, water: 0x77a3ae, wood: 0xa77c52, reeds: 0xadb454, clay: 0xb28b6e };
+export function objects(world: World) {
+  const group = new THREE.Group();
+  for (const lot of Object.values(world.lots)) if (lot.quantity && world.sites[lot.site]) {
+    const [x, y, z] = world.sites[lot.site].point;
+    for (let i = 0; i < Math.min(6, Math.ceil(lot.quantity / 10)); i++) {
+      piece(group, new THREE.BoxGeometry(.7, .52, .58), stocks[lot.material], x + (i % 3 - 1) * .69, y + .28 + Math.floor(i / 3) * .54, z + .2).rotation.y = i * .1;
+    }
+  }
+  for (const project of Object.values(world.projects)) {
+    if (project.stage === 'removed' || project.stage === 'proposed') continue;
+    const [x, y, z] = atSlot(world.sites[project.site].point, project.slot);
+    const completed = project.stage === 'completed';
+    const { width, depth } = project.footprint ?? { width: 1.42, depth: 1.45 };
+    piece(group, new THREE.BoxGeometry(width, .23, depth), 0xb59152, x, y + .15, z);
+    for (const dx of [.1 - width / 2, width / 2 - .1]) for (const dz of [.145 - depth / 2, depth / 2 - .145]) {
+      piece(group, new THREE.BoxGeometry(.13, completed ? 1.3 : .83, .14), 0xba9864, x + dx, y + (completed ? .72 : .46), z + dz);
+    }
+    if (completed) piece(group, new THREE.BoxGeometry(width + .32, .22, depth + .26), 0xc4b36d, x, y + 1.42, z).rotation.x = -.14;
+  }
+  return group;
+}
+export function person(actor: Actor) {
+  const group = new THREE.Group();
+  group.userData.resident = actor.id;
+  piece(group, new THREE.CylinderGeometry(.39, .48, .89, 6), actor.color, 0, .59, 0);
+  piece(group, new THREE.IcosahedronGeometry(.31, 0), 0xe1c3a3, 0, 1.26, 0);
+  for (const x of [-.16, .16]) piece(group, new THREE.BoxGeometry(.21, .30, .24), 0x3f4741, x, .15, .06);
+  const pin = new THREE.Mesh(new THREE.RingGeometry(.48, .57, 16), new THREE.MeshBasicMaterial({ color: actor.color, transparent: true, opacity: .66, side: THREE.DoubleSide }));
+  pin.rotation.x = -Math.PI / 2; pin.position.y = .016; group.add(pin);
+  return group;
+}
+export function carriedSupplies(actor: Actor) {
+  const group = new THREE.Group();
+  const cargo = Object.entries(actor.carrying).filter((entry): entry is [keyof typeof stocks, number] => entry[1] > 0);
+  for (const [index, [material, quantity]] of cargo.entries()) {
+    piece(group, new THREE.BoxGeometry(.18 + Math.min(quantity, 8) * .027, .2, .24), stocks[material], .35, .28 + index * .23, -.32);
+  }
+  return group;
+}
+
+export function navigationOverlay(world: World) {
+  const group = new THREE.Group();
+  for (const site of Object.values(world.sites)) {
+    for (let slot = 0; slot < site.capacity; slot++) {
+      const [x, y, z] = atSlot(site.point, slot);
+      const occupied = Object.values(world.actors).some(actor => actor.site === site.id && actor.slot === slot && !actor.route);
+      const reserved = Object.values(world.actors).some(actor => actor.route?.to === site.id && actor.route.slot === slot);
+      const build = Object.values(world.projects).some(project => project.site === site.id && project.slot === slot && ['working', 'completed'].includes(project.stage));
+      const color = occupied ? 0x9adbb6 : reserved ? 0xf2b860 : build ? 0xc9b2ed : 0xa1a7a3;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(build ? .70 : .47, build ? .82 : .54, build ? 4 : 16),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: .92 }));
+      ring.position.set(x, y + .08, z);
+      ring.rotation.x = -Math.PI / 2;
+      if (build) ring.rotation.z = Math.PI / 4;
+      group.add(ring);
+    }
+  }
+  for (const actor of Object.values(world.actors)) {
+    if (!actor.route) continue;
+    const points = actor.route.points.map(([x, y, z]) => new THREE.Vector3(x, y + .15, z));
+    const geometry = new THREE.BufferGeometry().setFromPoints(points.slice(1).flatMap((point, index) => [points[index], point]));
+    group.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: actor.color, transparent: true, opacity: .92 })));
+  }
+  return group;
+}
+
+export function clearGroup(group: THREE.Object3D) {
+  group.traverse(object => {
+    if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
+      object.geometry.dispose();
+      for (const item of Array.isArray(object.material) ? object.material : [object.material]) item.dispose();
+    }
+  });
+  group.removeFromParent();
+}
+export function actorPosition(world: World, actorId: Resident, minute: number, historicActor?: Actor) {
+  const actor = world.actors[actorId];
+  const route = actor.route ?? (historicActor?.route?.to === actor.site ? historicActor.route : null);
+  if (route) return routePoint(route.points, (minute - route.start) / (route.end - route.start));
+  return atSlot(world.sites[actor.site].point, actor.slot);
+}
+
+export function chronicleObjects(world: World) {
+  const group = new THREE.Group();
+  const offsets = new Map<Resident, number>();
+  const assets = Object.entries(world.chronicle!.infrastructure);
+  for (const [assetId, asset] of assets) {
+    const practiceId = assetId.split(':facility:')[0];
+    const owner = asset.owners?.[0] ?? world.chronicle!.practices[practiceId]?.offeredBy ?? 'ari';
+    const index = offsets.get(owner) ?? 0;
+    offsets.set(owner, index + 1);
+    if (asset.condition <= .02 || index > 600) continue;
+    const [originX, originY, originZ] = actorPosition(world, owner, world.minute);
+    const angle = index * 2.39996;
+    const distance = 1.7 + Math.sqrt(index % 38) * 1.3;
+    const x = originX + Math.cos(angle) * distance, z = originZ + Math.sin(angle) * distance;
+    const y = Math.max(ground(x, z), originY - .35);
+    const size = Math.min(2.4, .86 + Math.sqrt(asset.capacity) * .32);
+    const worn = asset.condition < .35;
+    const building = new THREE.Group();
+    building.position.set(x, y, z);
+    building.userData.practice = practiceId;
+    group.add(building);
+    if (asset.purpose === 'housing') {
+      piece(building, new THREE.BoxGeometry(size * 1.25, .78 * size, size), worn ? 0x8b8074 : 0xbca286, 0, .41 * size, 0);
+      piece(building, new THREE.ConeGeometry(.88 * size, .52 * size, 4), worn ? 0x716653 : 0x9d6247, 0, size, 0).rotation.y = Math.PI / 4;
+      piece(building, new THREE.BoxGeometry(.21 * size, .44 * size, .06), 0x493b32, 0, .24 * size, .51 * size);
+    } else if (asset.purpose === 'water') {
+      piece(building, new THREE.CylinderGeometry(size * .64, size * .73, .36, 7), worn ? 0x73716a : 0xa9a48e, 0, .18, 0);
+      piece(building, new THREE.CylinderGeometry(size * .51, size * .51, .03, 7), worn ? 0x546772 : 0x668f9c, 0, .37, 0);
+    } else if (asset.purpose === 'storage') {
+      piece(building, new THREE.BoxGeometry(size, .24, size * .88), 0x8b6445, 0, .2, 0);
+      for (const dx of [-.39, .39]) for (const dz of [-.33, .33]) piece(building, new THREE.BoxGeometry(.09, .63, .09), 0xae8e62, dx * size, .56, dz * size);
+      piece(building, new THREE.BoxGeometry(size * 1.13, .11, size * 1.06), worn ? 0x8b785c : 0xd1b87f, 0, .88, 0);
+    } else {
+      piece(building, new THREE.BoxGeometry(size * 1.42, .11, size), 0x625c48, 0, .08, 0);
+      for (const position of [-.47, 0, .47]) {
+        piece(building, new THREE.BoxGeometry(.16 * size, .12, .83 * size), worn ? 0x867d52 : 0x98ab65, position * size, .17, 0);
+      }
+    }
+  }
+  return group;
+}
+
+export function shotToken(isExchange: boolean) {
+  const group = new THREE.Group();
+  piece(group, isExchange ? new THREE.BoxGeometry(.51, .51, .51) : new THREE.IcosahedronGeometry(.32, 0),
+    isExchange ? 0xeac185 : 0xc5daca, 0, 0, 0);
+  return group;
+}
