@@ -1,6 +1,7 @@
 // Payloads shaped exactly like docs/settlement-v1-api.md, for viewer tests while the routes are unbuilt.
 import type { FounderProfile, Place } from '../../packages/contracts/settlement.ts';
 import type { PlaceDetail, PlacesResponse, ThreadDetail } from '../../apps/viewer/api.ts';
+import * as play from './settlement-play.ts';
 
 export const founders: FounderProfile[] = [
   { name: 'Ari', age: 34, values: ['fairness', 'foresight'], temperament: 'patient, plans ahead',
@@ -30,13 +31,13 @@ export const places: PlacesResponse = {
   places: [
     { id: 'place:3:1', name: 'Raised grain store', archetype: 'store', zone: 'high-ground',
       position: [6.1, -10.4], status: 'in_use', condition: 0.93, capacity: 40,
-      owners: [{ kind: 'household', id: 'h-ari' }], access: 'rule:3:2', threads: 2 },
+      owners: [{ kind: 'household', id: 'h-ari' }], access: 'rule:3:2', built: 1, threads: 2 },
     { id: 'place:1:1', name: "Ari's house", archetype: 'dwelling', zone: 'high-ground',
       position: [-4, -8], status: 'in_use', condition: 0.71, capacity: 6,
-      owners: [{ kind: 'household', id: 'h-ari' }], access: null, threads: 0 },
+      owners: [{ kind: 'household', id: 'h-ari' }], access: null, built: 0, threads: 0 },
     { id: 'place:5:2', name: 'Reed landing', archetype: 'dock', zone: 'riverbank',
       position: [3, 9.5], status: 'damaged', condition: 0.3, capacity: 4,
-      owners: [], access: null, threads: 1 },
+      owners: [], access: null, built: 2, threads: 1 },
   ],
 };
 
@@ -104,6 +105,20 @@ export function fakeSettlementApi() {
     if (method === 'GET' && path === '/api/v1/saves/run-1/places') return json(200, places);
     if (method === 'GET' && path === '/api/v1/saves/run-1/places/' + encodeURIComponent('place:3:1')) return json(200, storeDetail);
     if (method === 'GET' && path === '/api/v1/saves/run-1/threads/' + encodeURIComponent('thread:1:1')) return json(200, buildThread);
+    if (method === 'GET' && path === '/api/v1/saves/run-1/people') return json(200, play.people);
+    if (method === 'GET' && path === '/api/v1/saves/run-1/eras') return json(200, play.eras);
+    if (method === 'GET' && path === '/api/v1/saves/run-1/moments') return json(200, play.moments);
+    if (method === 'GET' && path === '/api/v1/saves/run-1/moments/index') return json(200, play.momentIndex);
+    if (method === 'GET' && path === '/api/v1/saves/run-1/fork-options') return json(200, play.forkOptions);
+    if (method === 'GET' && path === '/api/v1/settlement/scenarios') return json(200, { scenarios: play.scenarios() });
+    if (method === 'POST' && path === '/api/v1/saves/run-1/forks/settlement') {
+      const body = JSON.parse(String(init!.body));
+      return json(200, { disposition: 'created', result: { id: 'run-2', label: body.label, engine: 'settlement-v1', mode: body.mode, fork: { parent: 'run-1', at: body.at, change: body.change } } });
+    }
+    if (method === 'POST' && path === '/api/v1/saves/run-1/spend-cap') {
+      const body = JSON.parse(String(init!.body));
+      return json(200, { disposition: 'applied', result: { run: { attempted: 900, limit: 2000, spend: 25_000_000, spendCap: body.spendCap } } });
+    }
     return json(404, { error: 'Not found: ' + method + ' ' + path });
   };
   return { fetch, calls };

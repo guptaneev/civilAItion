@@ -307,7 +307,10 @@ function App() {
         {!fixtures && atHead && !!projection.frontier?.deferred && <div className="frontier-actions">
           <button className="button" onClick={() => showModal('provider')}>Connection and limits</button>
         </div>}
-        {settled !== undefined ? <SettlementView key={active} save={active} revision={projection.revision} world={projection.world}/> : chronicle ? <div className="chronicle-grid">
+        {settled !== undefined ? <SettlementView key={active} save={active} revision={projection.revision} world={projection.world} run={run} usage={usage}
+          pause={atHead ? projection.frontier?.pause : undefined} pauseText={projection.frontier?.deferred}
+          resume={async () => { await refreshUsage(); await playback(); }}
+          forked={async branch => { await refreshSaves(); await openSave(branch.id); setNotice(branch.label + ' is ready and paused.'); }}/> : chronicle ? <div className="chronicle-grid">
           <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement snapshot</span></div>}>
             <MapView world={projection.world} key={active} revision={projection.revision} animate={atHead} pace={pace} inspect={inspect}
               events={projection.events.filter(event => event.scene === projection.revision)}/>

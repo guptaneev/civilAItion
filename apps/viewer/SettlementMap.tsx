@@ -4,18 +4,25 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { World } from '../../packages/contracts/index.ts';
 import type { PlaceSummary } from './api.ts';
+import type { DiffKind, Villager } from './play.ts';
+import { weathering } from './play.ts';
 import { CanvasTerrain } from './CanvasTerrain.ts';
 import { label } from './display.ts';
-import { clearGroup, ground, placeObjects, terrain } from './terrain.ts';
+import { clearGroup, ground, placeObjects, terrain, villagerObjects } from './terrain.ts';
 
-/** The settlement-v1 map: the legacy terrain with one low-poly marker per Place, at its position, by archetype. */
-export default function SettlementMap({ world, places, subtitle, selected, select }: {
-  world: World; places: PlaceSummary[]; subtitle: string; selected: string | null; select: (id: string) => void;
+export type MapPlace = PlaceSummary;
+/**
+ * The settlement-v1 map: the legacy terrain with one low-poly mesh per Place by archetype, scaled by capacity and weathered
+ * by condition and age; villagers by household; a flag on rule-governed places; and rings for the generation diff.
+ */
+export default function SettlementMap({ world, places, villagers = [], diff, year, subtitle, selected, select }: {
+  world: World; places: MapPlace[]; villagers?: Villager[]; diff?: Map<string, DiffKind>; year?: number;
+  subtitle: string; selected: string | null; select: (id: string) => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const labels = useRef(new Map<string, HTMLButtonElement>());
-  const display = useRef({ places, select });
-  display.current = { places, select };
+  const display = useRef({ places, villagers, diff, year, select });
+  display.current = { places, villagers, diff, year, select };
   const commands = useRef({ zoom: (_direction: number) => {}, reset: () => {} });
   useEffect(() => {
     const container = mount.current!;
@@ -47,7 +54,16 @@ export default function SettlementMap({ world, places, subtitle, selected, selec
     };
     // settlement-v1 worlds may leave the legacy site and path registers empty.
     const island = terrain({ ...world, sites: world.sites ?? {}, paths: world.paths ?? [] });
-    let shown = display.current.places, props = placeObjects(shown);
+    const build = () => {
+      const { places: shownPlaces, villagers: shownVillagers, diff: shownDiff, year: shownYear } = display.current;
+      const group = placeObjects(shownPlaces, {
+        wearOf: place => weathering(place.condition, shownYear !== undefined && typeof place.built === 'number' ? shownYear - place.built : 0, place.status),
+        ruled: new Set(shownPlaces.filter(place => place.access).map(place => place.id)), diff: shownDiff,
+      });
+      group.add(villagerObjects(shownVillagers));
+      return group;
+    };
+    let shown = display.current.places, shownVillagers = display.current.villagers, shownDiff = display.current.diff, props = build();
     scene.add(island, props);
     let width = 1, height = 1, dirty = true;
     const observer = new ResizeObserver(() => {
@@ -73,9 +89,9 @@ export default function SettlementMap({ world, places, subtitle, selected, selec
     const lastCamera = new THREE.Matrix4(), lastProjection = new THREE.Matrix4(), projected = new THREE.Vector3();
     let frame = 0;
     const render = () => {
-      if (display.current.places !== shown) {
-        shown = display.current.places;
-        clearGroup(props); props = placeObjects(shown); scene.add(props); dirty = true;
+      if (display.current.places !== shown || display.current.villagers !== shownVillagers || display.current.diff !== shownDiff) {
+        shown = display.current.places; shownVillagers = display.current.villagers; shownDiff = display.current.diff;
+        clearGroup(props); props = build(); scene.add(props); dirty = true;
       }
       controls.update(); camera.updateMatrixWorld();
       const moved = !lastCamera.equals(camera.matrixWorld) || !lastProjection.equals(camera.projectionMatrix);
@@ -106,10 +122,11 @@ export default function SettlementMap({ world, places, subtitle, selected, selec
     <div ref={mount} className="terrain-body">
       {places.map(place => <button type="button" className="map-label" key={place.id} data-place={place.id} aria-pressed={place.id === selected}
         ref={element => { if (element) labels.current.set(place.id, element); else labels.current.delete(place.id); }}
-        data-closed={place.status === 'damaged' || place.status === 'abandoned'} title={'History of ' + place.name + ' (' + label(place.archetype) + ')'}
-        onClick={() => select(place.id)}>{place.name}</button>)}
+        data-closed={place.status === 'damaged' || place.status === 'abandoned'} data-diff={diff?.get(place.id)} data-ruled={!!place.access} title={'History of ' + place.name + ' (' + label(place.archetype) + ')'}
+        onClick={() => select(place.id)}>{place.access && <span aria-label="rule-governed">⚑ </span>}{place.name}</button>)}
       <div className="map-controls"><button title="Zoom in" aria-label="Zoom in" onClick={() => commands.current.zoom(1.2)}><Plus size={15}/></button><button title="Zoom out" aria-label="Zoom out" onClick={() => commands.current.zoom(1 / 1.2)}><Minus size={15}/></button><button title="Reset camera" aria-label="Reset camera" onClick={() => commands.current.reset()}><Crosshair size={14}/></button></div>
     </div>
-    <div className="panel-footer map-key"><span>{places.length} places · click a place for its history</span></div>
+    <div className="panel-footer map-key"><span>{places.length} places · {villagers.length} villagers · click a place for its history</span>
+      <span className="map-legend"><i className="legend-rule"/> rule-governed{diff && <><i className="legend-new"/> new <i className="legend-damaged"/> damaged <i className="legend-abandoned"/> abandoned</>}</span></div>
   </section>;
 }

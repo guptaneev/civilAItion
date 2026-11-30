@@ -1,5 +1,6 @@
 import { seatIds, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
-import type { FounderProfile, HazardLevel, HistoryLine, SeatId, SettlementSetup } from '../../packages/contracts/settlement.ts';
+import type { FounderProfile, HazardLevel, HistoryLine, SeatId, SettlementModels, SettlementSetup } from '../../packages/contracts/settlement.ts';
+import { defaultSettlementSpendCap, settlementSpendCap } from '../../packages/contracts/limits.ts';
 
 // Pure helpers for the settlement-v1 viewer: the founder editor's draft, and history formatting.
 
@@ -7,14 +8,23 @@ export type SettlementDraft = {
   years: number; hazard: HazardLevel; script: NonNullable<SettlementSetup['script']>;
   /** The live per-run hard stop, in dollars (the setup stores microdollars). */
   spendDollars: number;
+  /** Model per purpose for live runs; a blank purpose uses the server default. */
+  models: Record<keyof SettlementModels, string>;
+  /** Optional era narrator (one call per completed era). */
+  narrator?: boolean;
   founders: FounderProfile[];
 };
-export const defaultSpendCap = 20_000_000;
+export const defaultSpendCap = settlementSpendCap;
+/** The default cap for a horizon ($25 a century, scaled for extended runs), in dollars. */
+export const defaultSpendDollars = (years: number) => defaultSettlementSpendCap(years) / 1_000_000;
+export const modelPurposes = ['resident', 'world', 'narrator'] as const satisfies readonly (keyof SettlementModels)[];
 
 export function draftFrom(founders: FounderProfile[], template?: SettlementSetup): SettlementDraft {
   return {
     years: template?.years ?? 25, hazard: template?.hazard ?? 'normal', script: template?.script ?? 'grain-store',
-    spendDollars: (template?.spendCap ?? defaultSpendCap) / 1_000_000,
+    spendDollars: (template?.spendCap ?? defaultSettlementSpendCap(template?.years ?? 25)) / 1_000_000,
+    narrator: template?.narrator ?? false,
+    models: { resident: template?.models?.resident ?? '', world: template?.models?.world ?? '', narrator: template?.models?.narrator ?? '' },
     founders: structuredClone(template?.founders ?? founders),
   };
 }
@@ -37,8 +47,13 @@ export function cleanFounder(founder: FounderProfile): FounderProfile {
 export function buildSettlementSetup(draft: SettlementDraft, mode: 'scripted' | 'live'): SettlementSetup {
   return {
     years: draft.years, hazard: draft.hazard, founders: draft.founders.map(cleanFounder),
-    ...(mode === 'scripted' ? { script: draft.script } : { spendCap: Math.round(draft.spendDollars * 1_000_000) }),
+    ...(mode === 'scripted' ? { script: draft.script } : { spendCap: Math.round(draft.spendDollars * 1_000_000), ...chosenModels(draft.models), ...(draft.narrator ? { narrator: true } : {}) }),
   };
+}
+
+function chosenModels(models: SettlementDraft['models'] | undefined): { models?: Partial<SettlementModels> } {
+  const chosen = Object.fromEntries(Object.entries(models ?? {}).map(([purpose, model]) => [purpose, model.trim()]).filter(([, model]) => model));
+  return Object.keys(chosen).length ? { models: chosen } : {};
 }
 
 export type SetupCheck = { ok: true; setup: SettlementSetup } | { ok: false; issues: string[] };

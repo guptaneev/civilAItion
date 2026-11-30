@@ -1,4 +1,5 @@
-import { ArrowLeft, Dice5, Landmark, LoaderCircle, MessageSquare, Wrench, X } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Dice5, Landmark, LoaderCircle, MessageSquare, Wrench, X } from 'lucide-react';
+import type { HistoryLine } from '../../packages/contracts/settlement.ts';
 import { useEffect, useState } from 'react';
 import { settlementPlace, settlementThread } from './api.ts';
 import type { PlaceDetail, PlaceSummary, ThreadDetail } from './api.ts';
@@ -13,20 +14,29 @@ export function PlaceList({ places, select }: { places: PlaceSummary[]; select: 
   </li>)}</ul>;
 }
 
-export function PlaceHistoryView({ detail, openThread }: { detail: PlaceDetail; openThread: (id: string) => void }) {
+/** Linked threads, highest locally computed significance first (the route already ranks them; this keeps the order stable). */
+export const rankThreads = (threads: PlaceDetail['threads']) => [...threads].sort((a, b) => b.significance - a.significance || a.id.localeCompare(b.id));
+
+export function PlaceHistoryView({ detail, openThread, momentFor, playMoment }: { detail: PlaceDetail; openThread: (id: string) => void;
+  momentFor?: (line: HistoryLine) => string | undefined; playMoment?: (id: string) => void }) {
   const { place } = detail;
+  const ranked = rankThreads(detail.threads);
+  const rank = new Map(ranked.map((thread, index) => [thread.id, index]));
   const topics = new Map(detail.threads.map(thread => [thread.id, thread.topic]));
+  const byRank = (ids: string[]) => [...ids].sort((a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99));
   return <div className="place-history" data-place={place.id}>
     <p className="place-summary">{label(place.archetype)} · {label(place.status)} · {conditionLabel(place.condition)} · capacity {place.capacity}
       {place.purpose && <><br/><span>{place.purpose}</span></>}</p>
     <section className="inspect-section"><h3>History</h3>
       <ol className="history-lines">{detail.history.map((line, index) => {
         const odds = oddsLabel(line);
+        const moment = momentFor?.(line);
         return <li key={index} className={'history-line kind-' + line.kind}>
           <time>{whenLabel(line.year, line.season)}</time>
           <p>{line.text}</p>
           {odds && <p className="history-odds"><Dice5 size={13}/> {odds}{line.roll !== undefined && <small> · roll {line.roll}</small>}</p>}
-          {line.threads.length > 0 && <p className="history-threads">{line.threads.map(thread =>
+          {moment && playMoment && <button type="button" className="text-button" data-moment={moment} onClick={() => playMoment(moment)}><Clapperboard size={12}/> Replay moment</button>}
+          {line.threads.length > 0 && <p className="history-threads">{byRank(line.threads).map(thread =>
             <button type="button" className="text-button" key={thread} data-thread={thread} onClick={() => openThread(thread)}><MessageSquare size={12}/> {topics.get(thread) ?? thread}</button>)}</p>}
         </li>;
       })}</ol>
@@ -40,10 +50,11 @@ export function PlaceHistoryView({ detail, openThread }: { detail: PlaceDetail; 
     </section>}
     {detail.rule && <section className="inspect-section"><h3>Rule</h3><p className="history-rule">{detail.rule.text}</p></section>}
     {detail.threads.length > 0 && <section className="inspect-section"><h3>Threads by significance</h3>
-      <ul className="history-lines">{detail.threads.map(thread => <li key={thread.id} className="history-line">
+      <ol className="history-lines ranked-threads">{ranked.map((thread, index) => <li key={thread.id} className={'history-line' + (index < 3 ? ' top-thread' : '')} data-rank={index + 1}>
+        <span className="thread-rank">{index + 1}</span>
         <button type="button" className="text-button" data-thread={thread.id} onClick={() => openThread(thread.id)}><MessageSquare size={12}/> {thread.topic}</button>
-        <small> {label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} rounds</small>
-      </li>)}</ul>
+        <small> {label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} rounds · significance {thread.significance.toFixed(1)}</small>
+      </li>)}</ol>
     </section>}
     {place.owners.length > 0 && <p className="place-summary">Owners: {place.owners.map(ownerLabel).join(', ')}</p>}
   </div>;
@@ -72,19 +83,23 @@ export function ThreadView({ detail }: { detail: ThreadDetail }) {
 }
 
 /** Loads one place's history, and a thread from it on request. */
-export function PlaceHistoryPanel({ save, place, at, close }: { save: string; place: string; at?: number; close: () => void }) {
+export function PlaceHistoryPanel({ save, place, at, close, thread: initialThread, momentFor, playMoment }: { save: string; place: string | null; at?: number; close: () => void;
+  thread?: string; momentFor?: (line: HistoryLine) => string | undefined; playMoment?: (id: string) => void }) {
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
   const [thread, setThread] = useState<ThreadDetail | null>(null);
   const [loading, setLoading] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
     let current = true;
-    setDetail(null); setThread(null); setError(''); setLoading('place');
+    setDetail(null); setThread(null); setError('');
+    if (!place) return;
+    setLoading('place');
     settlementPlace(save, place, at).then(value => { if (current) setDetail(value); })
       .catch(failure => { if (current) setError(failure instanceof Error ? failure.message : 'The place could not load.'); })
       .finally(() => { if (current) setLoading(''); });
     return () => { current = false; };
   }, [save, place, at]);
+  useEffect(() => { if (initialThread) openThread(initialThread); }, [save, initialThread, at]);
   function openThread(id: string) {
     setError(''); setLoading('thread');
     settlementThread(save, id, at).then(setThread)
@@ -94,14 +109,14 @@ export function PlaceHistoryPanel({ save, place, at, close }: { save: string; pl
   return <section className="panel place-panel" aria-label="Place history">
     <div className="panel-heading"><div className="panel-title">{thread ? <MessageSquare size={17}/> : <Landmark size={17}/>}<div>
       <h2>{thread ? thread.thread.topic : detail?.place.name ?? 'Place'}</h2>
-      <p>{thread ? 'Thread · ' + thread.thread.id : 'Place history · ' + place}</p>
+      <p>{thread ? 'Thread · ' + thread.thread.id : 'Place history · ' + (place ?? '')}</p>
     </div></div>
-      <span>{thread && <button type="button" className="icon-button ghost" aria-label="Back to place" onClick={() => setThread(null)}><ArrowLeft size={16}/></button>}
+      <span>{thread && place && <button type="button" className="icon-button ghost" aria-label="Back to place" onClick={() => setThread(null)}><ArrowLeft size={16}/></button>}
         <button type="button" className="icon-button ghost" aria-label="Close place history" onClick={close}><X size={16}/></button></span></div>
     <div className="place-body">
       {error && <div className="notice danger" role="alert">{error}</div>}
       {loading && <p className="place-summary"><LoaderCircle className="spin" size={15}/> Loading {loading}…</p>}
-      {thread ? <ThreadView detail={thread}/> : detail && <PlaceHistoryView detail={detail} openThread={openThread}/>}
+      {thread ? <ThreadView detail={thread}/> : detail && <PlaceHistoryView detail={detail} openThread={openThread} momentFor={momentFor} playMoment={playMoment}/>}
     </div>
   </section>;
 }

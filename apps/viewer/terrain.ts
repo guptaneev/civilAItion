@@ -237,10 +237,10 @@ export function shotToken(isExchange: boolean) {
   return group;
 }
 
-/** One settlement-v1 place, by archetype, scaled by capacity and weathered by condition. */
-export function archetypeModel(archetype: Archetype, capacity: number, condition: number) {
+/** One settlement-v1 place, by archetype, scaled by capacity and weathered by `wear` (0 fresh to 1 ruined; see weathering() in play.ts). */
+export function archetypeModel(archetype: Archetype, capacity: number, wear: number) {
   const building = new THREE.Group();
-  const size = Math.min(2.6, .9 + Math.sqrt(Math.max(0, capacity)) * .25), worn = condition < .45;
+  const size = Math.min(2.6, .9 + Math.sqrt(Math.max(0, capacity)) * .25), worn = wear > .55;
   if (archetype === 'dwelling' || archetype === 'store' || archetype === 'water' || archetype === 'field') lowPoly(building, archetype, size, worn);
   else if (archetype === 'hall') { lowPoly(building, 'dwelling', size * 1.35, worn); building.scale.x = 1.4; }
   else if (archetype === 'workshop') {
@@ -258,18 +258,62 @@ export function archetypeModel(archetype: Archetype, capacity: number, condition
     piece(building, new THREE.BoxGeometry(size * .8, .1, size * 1.8), worn ? 0x6f604c : 0x9c7f58, 0, .2, 0);
     for (const dx of [-.35, .35]) for (const dz of [-.8, .8]) piece(building, new THREE.CylinderGeometry(.07, .07, .5, 5), 0x5f513f, dx * size, 0, dz * size);
   } else piece(building, new THREE.BoxGeometry(size * .7, .05, size * 2.2), 0xb7a67a, 0, .04, 0);
+  weather(building, wear);
   return building;
 }
+const weathered = new THREE.Color(0x6c665d);
+/** Fades colours toward grey and tilts a badly worn building a little, so wear reads on both renderers. */
+function weather(building: THREE.Group, wear: number) {
+  const amount = Math.max(0, Math.min(1, wear));
+  building.traverse(object => {
+    if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) object.material.color.lerp(weathered, amount * .6);
+  });
+  if (amount > .6) { building.rotation.z = (amount - .6) * .18; building.scale.y = 1 - (amount - .6) * .35; }
+}
 const unbuilt: PlaceStatus[] = ['planned', 'building'];
-export function placeObjects(places: { id: string; archetype: Archetype; position: [number, number]; capacity: number; condition: number; status: PlaceStatus }[]) {
+type PlaceShape = { id: string; archetype: Archetype; position: [number, number]; capacity: number; condition: number; status: PlaceStatus; built?: number | null };
+const diffColors = { new: 0xa3e7c0, damaged: 0xe8af65, abandoned: 0xe4a19b } as const;
+/**
+ * Places by archetype with wear, plus a flag over each rule-governed place and a ring under each place in the
+ * generation diff. `wearOf` maps a place to 0..1 (play.ts weathering()).
+ */
+export function placeObjects(places: PlaceShape[], options: { wearOf?: (place: PlaceShape) => number; ruled?: Set<string>; diff?: Map<string, keyof typeof diffColors> } = {}) {
   const group = new THREE.Group();
   for (const place of places) {
     const [x, z] = place.position;
-    const building = archetypeModel(place.archetype, place.capacity, place.status === 'abandoned' ? 0 : place.condition);
-    building.position.set(x, Math.max(ground(x, z), -.2), z);
+    const y = Math.max(ground(x, z), -.2);
+    const wear = options.wearOf ? options.wearOf(place) : place.status === 'abandoned' ? 1 : 1 - place.condition;
+    const building = archetypeModel(place.archetype, place.capacity, wear);
+    building.position.set(x, y, z);
     if (unbuilt.includes(place.status)) building.scale.y = place.status === 'planned' ? .15 : .5;
     building.traverse(object => { object.userData.place = place.id; });
     group.add(building);
+    if (options.ruled?.has(place.id)) {
+      const flag = new THREE.Group();
+      piece(flag, new THREE.CylinderGeometry(.04, .04, 1.4, 5), 0xd8d2c4, 0, .7, 0);
+      piece(flag, new THREE.ConeGeometry(.22, .5, 3), 0xbaa9ed, .2, 1.25, 0).rotation.z = -Math.PI / 2;
+      flag.position.set(x + 1.2, y, z - .6);
+      flag.traverse(object => { object.userData.place = place.id; });
+      group.add(flag);
+    }
+    const change = options.diff?.get(place.id);
+    if (change) {
+      const ring = piece(group, new THREE.TorusGeometry(1.7, .09, 4, 18), diffColors[change], x, y + .06, z);
+      ring.rotation.x = Math.PI / 2;
+    }
+  }
+  return group;
+}
+/** One small figure per villager, coloured by household; children are smaller. */
+export function villagerObjects(villagers: { id: string; x: number; z: number; color: string; child: boolean }[]) {
+  const group = new THREE.Group();
+  for (const villager of villagers) {
+    const figure = new THREE.Group(), scale = villager.child ? .65 : 1;
+    piece(figure, new THREE.ConeGeometry(.22 * scale, .6 * scale, 5), villager.color, 0, .3 * scale, 0);
+    piece(figure, new THREE.IcosahedronGeometry(.14 * scale, 0), 0xe9d6bf, 0, .7 * scale, 0);
+    figure.position.set(villager.x, Math.max(ground(villager.x, villager.z), -.2), villager.z);
+    figure.userData.person = villager.id;
+    group.add(figure);
   }
   return group;
 }

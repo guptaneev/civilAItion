@@ -1,7 +1,9 @@
 import { Activity, CircleAlert, CircleCheck, Clock3, GitFork, KeyRound, Plus, Settings2, X, Zap } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
-import { settlementFounders } from './api.ts';
+import { settlementFounders, settlementScenarios } from './api.ts';
+import { ScenarioPicker } from './ScenarioPicker.tsx';
+import type { Scenario } from '../../packages/contracts/settlement.ts';
 import { FounderEditor } from './FounderEditor.tsx';
 import { buildSettlementSetup, checkSettlementSetup, draftFrom } from './settlement.ts';
 import type { SettlementDraft } from './settlement.ts';
@@ -52,6 +54,21 @@ export function RunDialog({ close, create, source, template, busy, error, initia
   const [founderError, setFounderError] = useState('');
   const [loadFounders, setLoadFounders] = useState(0);
   const settlement = !source && settlementOn;
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [scenario, setScenario] = useState('');
+  const [defaults, setDefaults] = useState<SettlementDraft | null>(null);
+  useEffect(() => {
+    if (!settlement) return;
+    let current = true;
+    // The scenario list is optional: without the route the editor starts from the default founders.
+    settlementScenarios().then(list => { if (current) setScenarios(list); }).catch(() => {});
+    return () => { current = false; };
+  }, [settlement]);
+  function pickScenario(picked: Scenario | null) {
+    setScenario(picked?.id ?? '');
+    if (picked) { if (!scenario && draft) setDefaults(draft); setDraft(draftFrom(picked.setup.founders, picked.setup)); setVariant(picked.variant); }
+    else if (defaults) setDraft(defaults);
+  }
   useEffect(() => {
     if (!settlement || draft) return;
     let current = true;
@@ -83,6 +100,7 @@ export function RunDialog({ close, create, source, template, busy, error, initia
         <option value="">Original world</option><option value="emergent-v1">Emergent society</option>
       </select></label>}
       {!source && <div className="field-pair">{fixtures && <label className="field">World-agent policy<select value={policy} onChange={event => setPolicy(event.target.value as WorldPolicy)}><option value="selective">Selective adjudication</option><option value="rules-only">Rules only</option></select></label>}{mode === 'live' && <label className="field">Run request limit<input type="number" min={1} max={requestLimits.run} required value={cap} onChange={event => setCap(event.target.valueAsNumber)}/></label>}</div>}
+      {settlement && scenarios.length > 0 && <ScenarioPicker scenarios={scenarios} chosen={scenario} pick={pickScenario}/>}
       {settlement && (draft ? <FounderEditor draft={draft} mode={mode} change={setDraft}/>
         : founderError ? <button type="button" className="button" onClick={() => setLoadFounders(n => n + 1)}>Retry loading founders</button>
           : <p className="modal-intro">Loading default founders…</p>)}
