@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   capacityFactor, damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, offerBonus, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, techSkillLevel, techTierOf, tolerance,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -21,7 +21,9 @@ export function normalizeObject(object: string) {
 /** Kept for existing callers (the study runner groups actions by it): the normalized object text, no keyword classes. */
 export const objectClass = normalizeObject;
 /** Verbs whose rulings are cached per kind. Explore, trade and other one-off stock effects are never cached (E15). */
-export const cachedVerbs: readonly Verb[] = ['build', 'repurpose', 'repair'];
+export const cachedVerbs: readonly Verb[] = ['build', 'repurpose', 'repair', 'teach'];
+/** P9: the skill a teach action names (its object), in the form skills are stored. */
+export const skillOf = (object: string) => object.trim().toLowerCase().replace(/^(how to|the)\s+/, '').slice(0, skillNameCap);
 /**
  * Cache key (E15). Builds and repurposings: the verb and the normalized object text (the cached ruling names the codex
  * kind, so any later object the world maps to that kind reuses its numbers). Repairs: the kind of the place repaired.
@@ -30,6 +32,8 @@ export const cachedVerbs: readonly Verb[] = ['build', 'repurpose', 'repair'];
 export function rulingKey(world: World, terms: ActionTerms) {
   const place = terms.place ? world.places?.[terms.place] : undefined;
   if (terms.verb === 'repair') return 'repair|' + (place?.kind ?? place?.archetype ?? normalizeObject(terms.object));
+  // P9: teaching is ruled once per skill (how long it takes, what level a learner reaches).
+  if (terms.verb === 'teach') return 'teach|' + skillOf(terms.object);
   if (cachedVerbs.includes(terms.verb)) return terms.verb + '|' + normalizeObject(terms.object);
   return 'once|' + terms.verb + '|' + world.minute + '|' + normalizeObject(terms.object);
 }
@@ -110,7 +114,7 @@ export function rulingKind(world: World, ruling: WorldRuling): { id: string; dra
  * or new, validated); a one-off stock effect is bounded by the baseline. `context` is optional for callers that only
  * check the effects.
  */
-export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number } = {}): string[] {
+export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[] } } = {}): string[] {
   const problems: string[] = [];
   const sum = ruling.odds.success + ruling.odds.partial + ruling.odds.failure;
   if (Math.abs(sum - percentScale) > 1) problems.push('Odds must sum to ' + percentScale + ', not ' + sum + '.');
@@ -129,6 +133,12 @@ export function validateRuling(world: World, ruling: WorldRuling, context: { ver
   for (const item of ruling.cost.stocks) if (!knownResource(world, extra, item.stock)) problems.push('The cost names unknown resource ' + item.stock + '.');
   if (ruling.newKind) problems.push(...validateKind(world, ruling.newKind, extra));
   if (ruling.feasible && context.verb && (context.verb === 'build' || context.verb === 'repurpose') && !rulingKind(world, ruling)) problems.push('A build must name an existing kind or describe a new one.');
+  // E12 (Law check; the outsiders' wants and offers are the world's): a trade with outsiders can only bring what they offer and give up what they want.
+  if (context.trade) for (const effect of ruling.effects.filter(item => item.kind === 'stock' && item.stock)) {
+    const amount = effectAmount(effect);
+    if (amount > 0 && !context.trade.offers.includes(effect.stock!)) problems.push('The outsiders do not offer ' + effect.stock + '.');
+    if (amount < 0 && !context.trade.wants.includes(effect.stock!)) problems.push('The outsiders do not want ' + effect.stock + '.');
+  }
   if (context.verb && !cachedVerbs.includes(context.verb)) {
     const gain = ruling.effects.filter(effect => effect.kind === 'stock' && (effect.amount ?? 0) > 0).reduce((sum, effect) => sum + (effect.amount ?? 0), 0);
     const cap = kindBounds.stockEffectMultiple[techTier(world)] * baselineYield(world) * Math.max(1, context.people ?? 1);

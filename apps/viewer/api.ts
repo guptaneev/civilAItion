@@ -40,7 +40,13 @@ export async function settlementFounders() { return (await read<FoundersResponse
 export function settlementPlaces(save: string, at?: When) { return read<PlacesResponse>('/saves/' + id(save) + '/places' + when(at)); }
 export function settlementPlace(save: string, place: string, at?: number) { return read<PlaceDetail>('/saves/' + id(save) + '/places/' + id(place) + when({ at })); }
 export function settlementThread(save: string, thread: string, at?: number) { return read<ThreadDetail>('/saves/' + id(save) + '/threads/' + id(thread) + when({ at })); }
-export function createSettlementRun(input: SettlementRunInput) { return send<Run>('/saves', { ...input, engine: settlementEngine }); }
+export async function createSettlementRun(input: SettlementRunInput) {
+  // W8: a described terrain is written by the world first (one call), then recorded in the setup so replay never calls.
+  const setup = input.settlement;
+  const settlement = setup.terrainPrompt && !setup.terrainSpec
+    ? { ...setup, terrainSpec: await send<NonNullable<typeof setup.terrainSpec>>('/settlement/terrain', { prompt: setup.terrainPrompt, ...(setup.profile ? { profile: setup.profile } : {}) }) } : setup;
+  return send<Run>('/saves', { ...input, settlement, engine: settlementEngine });
+}
 
 // Phase 5 and 6 routes (docs/settlement-v1-api.md).
 export type ForkRequest = { at: number; label: string; mode: 'scripted' | 'live'; change: ForkChange };

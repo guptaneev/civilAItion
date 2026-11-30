@@ -19,6 +19,7 @@
     "test:settlement": "node --test tests/settlement*.test.ts tests/legacy-saves.test.ts",
     "test:settlement:fast": "node --test --test-skip-pattern=\"100-year\" tests/settlement*.test.ts tests/legacy-saves.test.ts",
     "test:e2e": "playwright test",
+    "test:e2e:v4": "playwright test -c tests/e2e/v4/playwright.config.ts",
     "eval:replay": "node tests/evals/run.ts replay",
     "smoke:openai": "node --env-file-if-exists=.env tests/evals/run.ts smoke",
     "eval:live": "node --env-file-if-exists=.env tests/evals/run.ts live",

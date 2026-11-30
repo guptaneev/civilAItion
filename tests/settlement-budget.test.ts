@@ -11,6 +11,7 @@ import { allocated, budgetConfig, eraStatus, planCall } from '../packages/sim/se
 import type { Spend } from '../packages/sim/settlement-budget.ts';
 import { sentinel } from './fixtures/responses.ts';
 import { settlementTransport } from './fixtures/settlement.ts';
+import { shapeName } from '../packages/agency/provider.ts';
 import type { Recorded } from './fixtures/settlement.ts';
 
 const $ = (dollars: number) => Math.round(dollars * 1_000_000);
@@ -121,7 +122,7 @@ test('a live run pauses at a budget boundary with state intact and resumes after
     assert.equal(store.raiseRunSpendCap(run.id, 25_000_000).run?.spendCap, 25_000_000);
     const resumed = await step();
     assert.equal(resumed.blocked, false);
-    const firstRound = log.filter(entry => entry.name === 'civil_resident_turn_v1').slice(0, 4);
+    const firstRound = log.filter(entry => entry.name === shapeName('resident_turn')).slice(0, 4);
     assert.equal(new Set(firstRound.map(entry => JSON.stringify((entry.input as { you: { id: string } }).you.id))).size, 4, 'each founder was called exactly once for the first round');
     assert.equal(store.scene(run.id, 1)!.state.settlement!.counters.residentTurns, 4);
     assert.equal(Object.keys(store.scene(run.id, 1)!.input.settlement!.turns).length, 4);

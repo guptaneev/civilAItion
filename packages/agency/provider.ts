@@ -25,13 +25,15 @@ const legacyDecisionSchema = decisionSchema.omit({ proposal: true, collaboration
 function settlementShapeTable() {
   // ==== Stream B: agency
   const agency = {
-    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v1', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
+    // v2 (rules '4'): the turn carries a why, partner, names and formation, and the explicit owners, keeper, shares, heir, seat, wording and want terms.
+    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v2', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
   } as const;
   // ==== Stream A: codex
   const codex = {
     // v2: the ruling names a codex kind (existing id or a new entry, plus made resources); the turn carries open events with effects and corrections.
-    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v2', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
-    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v2', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+    // v3: resource ids are open (any codex resource, E1); world-turn events may bring outsiders who trade (E12).
+    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v3', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
+    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v3', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
     // One call at founding when the player describes a terrain in a line; the result is recorded in the setup (terrainSpec).
     world_terrain: { schema: worldTerrainSchema, name: 'civil_world_terrain_v1', visible: 1800, reasoning: 900, max: 2700, input: 40_000, purpose: 'world' },
   } as const;
@@ -72,6 +74,8 @@ const shapeInfo = (kind: Inference) => shapes[kind] as ShapeInfo;
 export const shapeLimits = (kind: Inference) => ({ input: shapeInfo(kind).input ?? legacyInputCap, output: shapes[kind].max,
   visible: shapeInfo(kind).visible ?? shapes[kind].max, reasoning: shapeInfo(kind).reasoning ?? 0 });
 export type Inference = keyof typeof shapes;
+/** The structured-output name a shape is sent under (`text.format.name`); fakes route by it, so they never drift from a bump. */
+export const shapeName = (kind: Inference) => shapes[kind].name;
 type Shape<T extends Inference> = z.output<typeof shapes[T]['schema']>;
 type Result<T> = { ok: true; value: T; attempts: number[]; requestId?: string } | { ok: false; code: string; detail: string; attempts: number[]; requestId?: string; retryMs?: number };
 

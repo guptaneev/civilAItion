@@ -38,7 +38,11 @@ export function placeHistory(world: World, id: string) {
 export type KindRef = { id: string; name: string; description: string; family: RenderFamily };
 /** A stalled site: its project is stalled or waiting, with the reason from its latest history line. */
 export type StallRef = { project: string; reason: string; since: number };
-export type PlaceView = PlaceSummary & { kind: KindRef | null; stalled: StallRef | null; purpose: string };
+export type PlaceView = PlaceSummary & { kind: KindRef | null; stalled: StallRef | null; purpose: string;
+  /** A founding condition (a household's founding camp): standing at the start, built by no resident decision. */
+  founding: boolean };
+/** A place no resident decided on: it stood at the founding (no project, no builders). The viewer and history label it a founding condition. */
+export const isFoundingPlace = (place: Place) => !place.project && !place.builders.length;
 
 /**
  * The codex kind of a place. Stream A records it on the place (`kind`) or on its project (`kind`); either may be absent
@@ -63,7 +67,7 @@ export function stallOf(world: World, place: Place): StallRef | null {
 export function placesAt(world: World): PlaceView[] {
   return Object.values(world.places ?? {}).map(place => ({ id: place.id, name: place.name, archetype: place.archetype, zone: place.zone, position: place.position,
     status: place.status, condition: place.condition, capacity: place.capacity, owners: place.owners, access: place.access, built: place.built, purpose: place.purpose,
-    kind: kindOf(world, place), stalled: stallOf(world, place),
+    kind: kindOf(world, place), stalled: stallOf(world, place), founding: isFoundingPlace(place),
     threads: new Set([...place.history.flatMap(line => line.threads), ...Object.values(world.threads ?? {}).filter(thread => thread.places.includes(place.id)).map(thread => thread.id)]).size }));
 }
 /** A transcript line: the recorded message, the scene it was recorded in, and how many times its speaker restated it word for word. */

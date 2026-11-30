@@ -88,11 +88,12 @@ export class Store {
     const row = this.get('SELECT data FROM scenes WHERE run=? AND number=?', id, number);
     return row ? decode<Scene>(row.data) : null;
   }
-  history(id: string, through: number): Scene[] {
+  /** Every scene through `through`, with its events. `map` runs on each scene as it is read (a reader that needs less of each state can drop the rest). */
+  history(id: string, through: number, map: (scene: Scene) => Scene = scene => scene): Scene[] {
     const events = Map.groupBy(this.events(id, through), event => event.scene);
     return this.all('SELECT data FROM scenes WHERE run=? AND number<=? ORDER BY number', id, through).map(row => {
       const scene = decode<Scene>(row.data);
-      return { ...scene, events: events.get(scene.number) ?? [] };
+      return map({ ...scene, events: events.get(scene.number) ?? [] });
     });
   }
   sceneIndex(id: string, through: number) {

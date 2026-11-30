@@ -7,8 +7,8 @@ import type { BehaviorProfile, ProfileRef } from '../contracts/settlement.ts';
 // `<id>.json` holds the current version of a profile, and `<id>@<version>.json` keeps a version a run has recorded
 // once the current file moves on. A run records the id and version it used, so replay and comparison stay exact.
 
-/** New runs use this profile version. Version 1 (the rules '3' text, verbatim) is archived as default@1.json. */
-export const defaultProfileRef: ProfileRef = { id: 'default', version: '2' };
+/** New runs use this profile version. Version 1 (the rules '3' text, verbatim) and version 2 are archived as default@1.json and default@2.json. */
+export const defaultProfileRef: ProfileRef = { id: 'default', version: '3' };
 const directory = new URL('../scenarios/profiles/', import.meta.url);
 const loaded = new Map<string, BehaviorProfile>();
 

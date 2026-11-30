@@ -35,6 +35,12 @@ export const foodPerPerson = 1;
 export const workerShare = (age: number) => age < 10 ? 0 : age < 16 || age >= 70 ? .5 : 1;
 /** E18 (Law, routine gathering): workers first gather enough food for this season plus `gatherAheadSeasons` more, then split evenly across the other land resources they can reach. */
 export const gatherAheadSeasons = 1;
+/**
+ * E6 (Law fallback; the movers' terms decide first): people who leave a household take what their move terms name (`offer`:
+ * some / most / all of one resource the old household holds). Only when the terms name nothing do they take their
+ * per-head share of these resources, and nothing else.
+ */
+export const moveFallbackResources = [foodResource];
 /** E11 (Law fallback until residents' terms say who deposits): owners keep `householdBufferSeasons` of food at home and put the rest in their own places that hold it. */
 export const householdBufferSeasons = 2;
 /** E10 (Law): a damaged place produces at this fraction and shelters at `damagedShelter`; a place below `wornBelowCondition` is marked damaged. */
@@ -154,12 +160,15 @@ export const handoverPromiseCap = 8;
 export const placeLayout = { angle: 2.399963, offsets: 628, offsetScale: 100, radius: 1.6, step: 1.3 };
 /** E14 (Plumbing, render only): the family a planned site is drawn as until its world ruling names the kind (applyRuling overwrites it). */
 export const plannedRenderFamily = 'workshop' as const;
-/** Law (P9 modifier by residents): a compiled teaching-speed factor must lie in 0.5..2; the learner gains (teacher level - 1) x factor, at most the teacher's level. */
+/** Law (P9 modifier by residents): a compiled teaching-speed factor must lie in 0.5..2; it divides the seasons the world ruled teaching a skill takes (at least one). */
 export const teachingSpeedRange = { min: .5, max: 2 };
+/** A4 (Plumbing): a taught skill's name is cut to the schema's 40 characters (skills are names, compared in lower case). */
+export const skillNameCap = 40;
 /**
- * A8, A9 (transitional; HARDCODED -> residents): only when a turn predates the explicit keeper / heir / seat fields (the
- * fields are absent, not null) are keeping, heir and seat roles read from the role's words. Terms that carry the fields
- * never use these words. Remove once every recorded turn shape carries the fields.
+ * A8, A9 (Plumbing, replay of old terms only): only when terms predate the explicit keeper / heir / seat fields (the
+ * fields are absent, not null) are keeping, heir and seat roles read from the role's words. A live rules '4' turn always
+ * carries the fields (the provider schema fills absent ones with null), so it never reaches these words; only scripted
+ * terms written before the fields do. Remove once no script or recorded rules '4' turn lacks them.
  */
 export const legacyRoleWords = { keeper: /\b(maint\w*|upkeep|keep\w*|care\w*|tend\w*|steward\w*|warden)\b/, heir: /\b(heir|successor|succession|inherit\w*)\b/,
   seat: /\bseat\b/, seatId: /seat-[a-z0-9]+(?:-[a-z0-9]+)*/ };
@@ -223,7 +232,7 @@ export const reviewEvery = (thrift: boolean) => thrift ? 4 : 2;
 export const worldTurnEveryYears = 2;
 /** Plumbing: quiet seasons batch into one scene, at most 8. */
 export const maxBatchSeasons = 8;
-/** Plumbing: a place keeps its last 60 history lines in state (the full history is in the journal). */
+/** V1 (Plumbing): a place keeps its last 60 history lines in state so saves and views stay small; the full history is in the journal, and nothing reads a trimmed line to decide an outcome. */
 export const historyCap = 60;
 
 // ---------------------------------------------------------------- views (Plumbing V1)

@@ -4,7 +4,7 @@ import type {
   BeatCategory, CodexRevision, EraHighlight, EraSummary, KindEntry, RenderFamily, Resource, Technique, ForkOptions, HouseholdSummary, Moment, MomentKind, MomentLine, MomentMarker, MomentPerson, MomentPlace, PersonSummary, SeatSummary, SettlementRule, ThreadMessage,
 } from '../contracts/settlement.ts';
 import { eraOf, ownersHouseholds } from './settlement.ts';
-import { threadSignificance } from './settlement-history.ts';
+import { isFoundingPlace, threadSignificance } from './settlement-history.ts';
 
 /** Founding seats first in their founding order, then granted seats by id. */
 const seatOrder = (a: string, b: string) => {
@@ -56,6 +56,8 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
   for (const place of Object.values(world.places ?? {})) {
     for (const entry of place.history) {
       if (!inEra(entry.year, era)) continue;
+      // A founding camp stood before any decision: a starting condition, never counted or told as something built.
+      if ((entry.kind === 'built' || entry.kind === 'partial') && isFoundingPlace(place)) continue;
       if (entry.kind === 'built' || entry.kind === 'partial') {
         counts.built++;
         const project = place.project ? world.settlementProjects?.[place.project] : undefined;

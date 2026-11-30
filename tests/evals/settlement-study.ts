@@ -108,7 +108,9 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const bindings = store.attemptsForRun(run.id).map(row => String(row.binding));
   const duplicateBindings = bindings.length - new Set(bindings).size;
   const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status) }));
-  const scenes = store.history(run.id, head.number);
+  // The gates read past scenes only for who people were and what they held (people, households, places, codex, projects);
+  // threads they read from the head. Past scenes drop their threads as they load, so a century's history fits in memory.
+  const scenes = store.history(run.id, head.number, scene => scene.number === head.number ? scene : { ...scene, state: { ...scene.state, threads: {} } });
   return { plan, run: store.run(run.id)!, world: head.state, scenes, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
 }
 

@@ -4,6 +4,7 @@ import * as live from './settlement.ts';
 import { nextGovernor } from './settlement-budget.ts';
 import { profileOf, residentInstructionsFor } from './settlement-profiles.ts';
 import { narratorView, residentView, rulingView, worldTurnView } from './settlement-views.ts';
+import { compileRequests, compileView } from './settlement-compiler.ts';
 import * as r3 from './settlement-r3/index.ts';
 
 // Dispatch by `world.settlement.versions.rules`: every recorded save replays (and a paused run resumes) through the
@@ -24,6 +25,9 @@ export type SettlementEngine = {
   rulingView: typeof rulingView;
   worldTurnView: typeof worldTurnView;
   narratorView: typeof narratorView;
+  /** Rule compilations the next scene carries (rules '4'; none for rules '3'), and the view each one sends. Live and scripted runs both read these. */
+  compileRequests: typeof compileRequests;
+  compileView: typeof compileView;
   /** The instructions this run's calls use (rules '4': from the run's behavior profile). */
   instructions: (world: World) => Instructions;
 };
@@ -32,7 +36,7 @@ export const currentEngine: SettlementEngine = {
   rules: settlementVersions.rules,
   initialSettlement: live.initialSettlement, prepareSettlement: live.prepareSettlement, runSettlement: live.runSettlement,
   settlementComplete: live.settlementComplete, forkedWorld: live.forkedWorld, nextGovernor,
-  residentView, rulingView, worldTurnView, narratorView,
+  residentView, rulingView, worldTurnView, narratorView, compileRequests, compileView,
   instructions: world => {
     const profile = profileOf(world);
     return { resident: residentInstructionsFor(world, profile), ruling: profile.worldRulingInstructions, worldTurn: profile.worldTurnInstructions, narrator: profile.narratorInstructions };
@@ -45,6 +49,8 @@ export const rules3Engine: SettlementEngine = {
   settlementComplete: r3.settlementComplete, forkedWorld: r3.forkedWorld, nextGovernor: r3.nextGovernor,
   residentView: r3.residentView as unknown as typeof residentView, rulingView: r3.rulingView as unknown as typeof rulingView,
   worldTurnView: r3.worldTurnView as unknown as typeof worldTurnView, narratorView: r3.narratorView as unknown as typeof narratorView,
+  // Rules '3' had no compiler: its scenes never carry compilations.
+  compileRequests: () => [], compileView,
   instructions: () => ({ resident: r3.residentTurnInstructions, ruling: r3.worldRulingInstructions, worldTurn: r3.worldTurnInstructions, narrator: r3.narratorInstructions }),
 };
 export const engines: Record<string, SettlementEngine> = { [rules3Engine.rules]: rules3Engine, [currentEngine.rules]: currentEngine };

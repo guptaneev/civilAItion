@@ -34,7 +34,8 @@ const kept = new Set(['law', 'plumbing']);
 // ---------------------------------------------------------------- what counts as hardcoding
 
 /** Names the world owns (resources, render families, event kinds): matching on them in outcome code is a hardcoded economy. */
-const worldNames = new Set<string>([...contracts.stocks, ...contracts.archetypes, ...contracts.eventKinds]);
+// The event kinds rules '3' fixed (hazards plus three opportunities) are open in rules '4', so they are world names too.
+const worldNames = new Set<string>([...contracts.stocks, ...contracts.archetypes, ...contracts.hazards, 'rich_seam', 'trader', 'newcomers']);
 /** Enum-like literals declared in the contracts (statuses, verbs, tiers, kinds...): comparing against these is plumbing. */
 const contractLiterals = new Set([...read('packages/contracts/settlement.ts').matchAll(/'([a-z][a-z0-9_-]*)'/g)].map(match => match[1]).filter(text => !worldNames.has(text)));
 const matchCalls = new Set(['includes', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'search', 'match', 'matchAll', 'test']);

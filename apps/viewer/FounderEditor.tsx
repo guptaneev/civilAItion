@@ -98,7 +98,8 @@ export function FounderEditor({ draft, mode, change, options }: { draft: Settlem
         </div>)}
         {members.length < 6 && <button type="button" className="text-button" onClick={() => edit({ household: { ...founder.household, members: [...members, { name: '', age: 20 }] } })}><Plus size={13}/> Add member</button>}
       </div>
-      <div className="field-pair">{stocks.map(stock => <label className="field" key={stock}>{label(stock)}<input type="number" min={0} max={80} required value={founder.stocks[stock] ?? 0}
+      {/* E1: a run's resources are its terrain's; the six preset ids are only the fallback before the options load. */}
+      <div className="field-pair">{(options?.terrains.find(item => item.id === (draft.terrain || options.defaultTerrain))?.resources ?? stocks).map(stock => <label className="field" key={stock}>{label(stock)}<input type="number" min={0} max={80} required value={founder.stocks[stock] ?? 0}
         onChange={event => edit({ stocks: { ...founder.stocks, [stock]: int(event.target.valueAsNumber) } })}/></label>)}</div>
     </fieldset>
   </>;

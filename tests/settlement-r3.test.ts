@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { Scene } from '../packages/contracts/index.ts';
 import { settlementVersions } from '../packages/contracts/settlement.ts';
 import { Provider } from '../packages/agency/provider.ts';
-import { grainStoreSeed, grainStoreSetup, playScripted } from '../packages/scenarios/grain-store.ts';
+import { grainStoreFoundersR3, grainStoreSeed, grainStoreSetup, grainStoreSetupR3, playScripted } from '../packages/scenarios/grain-store.ts';
+import { defaultProfileRef } from '../packages/sim/settlement-profiles.ts';
 import { digest } from '../packages/scenarios/index.ts';
 import { compareReplays } from '../packages/sim/index.ts';
 import { currentEngine, engineFor, engineForRules } from '../packages/sim/settlement-engine.ts';
@@ -42,22 +42,28 @@ test('rules 3 settlement saves recorded at the freeze still import, verify and r
 });
 
 test('the frozen rules 3 engine still plays the grain-store scenario to the recorded hashes', () => {
-  const scenes = playScripted(grainStoreSeed, grainStoreSetup, undefined, 4000, '3');
+  // The recording's founders, kept apart from the current scenario's (whose Ari no longer values an object).
+  assert.deepEqual(saved.grainStore.run.settlement.founders, grainStoreFoundersR3);
+  const scenes = playScripted(grainStoreSeed, grainStoreSetupR3, undefined, 4000, '3');
   assert.deepEqual(scenes.map(scene => scene.hash), saved.grainStore.scenes.map(scene => scene.hash));
   assert.deepEqual(scenes.map(scene => digest(scene.events)), saved.grainStore.scenes.map(scene => scene.journalHash));
   assert.equal(compareReplays(scenes).valid, true);
 });
 
-test('new runs record the current rules, and start out behaving exactly like rules 3', () => {
-  const r3 = playScripted(grainStoreSeed, grainStoreSetup, undefined, 4000, '3');
+// Rules '4' differs from rules '3' on purpose (yearly reviews, profile v2+, G5 rounds, the codex economy), so there is no
+// equivalence to check. What must hold instead: a new run records the rules and profile it used, and the live engine
+// running in the same process never disturbs a rules '3' replay (no shared state leaks between the engines).
+test('new runs record the current rules and profile, and never disturb a rules 3 replay in the same process', () => {
   const live = playScripted(grainStoreSeed, grainStoreSetup);
   const head = live.at(-1)!.state;
   assert.equal(head.settlement!.versions.rules, currentEngine.rules);
+  assert.deepEqual(head.settlement!.versions, settlementVersions);
+  assert.deepEqual(head.settlement!.profile, defaultProfileRef);
   assert.equal(engineFor(head).rules, currentEngine.rules);
   assert.equal(compareReplays(live).valid, true);
-  // Same scenes and the same events, apart from the version and profile fields recorded in the settlement scalar.
-  const normalize = (scenes: Scene[]) => scenes.map(scene => JSON.stringify(scene.events).replaceAll('"rules":"' + currentEngine.rules + '"', '"rules":"3"')
-    .replaceAll('"profile":{"id":"default","version":"1"},', ''));
-  assert.deepEqual(normalize(live), normalize(r3));
+  const r3 = playScripted(grainStoreSeed, grainStoreSetupR3, undefined, 4000, '3');
+  assert.deepEqual(r3.map(scene => scene.hash), saved.grainStore.scenes.map(scene => scene.hash));
+  assert.deepEqual(r3.map(scene => digest(scene.events)), saved.grainStore.scenes.map(scene => scene.journalHash));
+  assert.equal(r3.at(-1)!.state.settlement!.versions.rules, '3');
   assert.throws(() => engineForRules('2'), /No settlement engine for rules 2/);
 });

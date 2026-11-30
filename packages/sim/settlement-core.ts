@@ -1,5 +1,5 @@
 import type { World } from '../contracts/index.ts';
-import type { ActionTerms, HistoryLine, Person, Place, SettlementInput, Stocks, Wake } from '../contracts/settlement.ts';
+import type { ActionTerms, HistoryLine, Person, Place, SettlementInput, Wake } from '../contracts/settlement.ts';
 import { Journal } from './journal.ts';
 import { adultAge, eraYears, historyCap, seasonNames } from './settlement-laws.ts';
 
@@ -11,8 +11,6 @@ export const round2 = (value: number) => Math.round(value * 100) / 100;
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 export const seasonName = (season: number) => seasonNames[season];
 export const eraOf = (year: number) => Math.floor(year / eraYears);
-// HARDCODED E1 -> world: the six stocks every household carries (Stream A opens the resource list through the codex).
-export const zeros = (): Stocks => ({ food: 0, timber: 0, stone: 0, reeds: 0, clay: 0, tools: 0 });
 /** The register id of the succession world fact (G3). */
 export const successionRuleId = 'rule:succession';
 
@@ -71,8 +69,9 @@ export function describeTerms(world: World, terms: ActionTerms | null) {
   const people = terms.people.map(id => nameOf(world, id)).join(' and ');
   const where = terms.zone ? ' on the ' + (st(world).zones[terms.zone]?.name ?? terms.zone).toLowerCase() : '';
   const offer = terms.offer ? ', offering ' + terms.offer.share + ' of the ' + terms.offer.stock : '';
+  const want = terms.want ? ', asking ' + terms.want.share + ' of the ' + terms.want.stock + ' in return' : '';
   const rule = terms.rule ? ' (' + describeRule(world, terms.rule) + ')' : '';
-  return terms.verb.replaceAll('_', ' ') + ' · ' + terms.object + ' · ' + people + where + offer + rule;
+  return terms.verb.replaceAll('_', ' ') + ' · ' + terms.object + ' · ' + people + where + offer + want + rule;
 }
 export function describeRule(world: World, rule: NonNullable<ActionTerms['rule']>) {
   const who = rule.who === 'everyone' ? 'every household' : rule.who === 'owners' ? 'the owners' : rule.households.map(id => householdName(world, id)).join(', ') || 'no one';
@@ -118,4 +117,21 @@ export function wake(draft: World, person: string | null, reason: string, subjec
 }
 export function remember(person: Person, text: string) {
   person.memory.events = [...person.memory.events, text].slice(-10);
+}
+
+// ---------------------------------------------------------------- trade counterparties (E12)
+
+/** E12: the household a trade is with: the first named person who lives in another household (null: none was named). */
+export function tradeCounterparty(world: World, person: string, terms: ActionTerms): string | null {
+  const home = world.people?.[person]?.household;
+  for (const id of terms.people) {
+    const house = world.people?.[id]?.alive ? world.people[id].household : undefined;
+    if (house && house !== home && world.households?.[house]?.members.some(member => world.people?.[member]?.alive)) return house;
+  }
+  return null;
+}
+/** E12: outsiders a world event brought who are still here to trade (anywhere, or in the zone named). */
+export function outsidersHere(world: World, zone: string | null) {
+  const s = st(world);
+  return (s.economy?.outsiders ?? []).filter(item => item.until > s.counters.seasons && (!item.zone || !zone || item.zone === zone));
 }

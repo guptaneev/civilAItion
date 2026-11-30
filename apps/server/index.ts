@@ -105,6 +105,12 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
       return rule;
     }) ?? [] });
   }, true);
+  // W8: the world writes a terrain from the player's one line; the viewer sends the result as the setup's terrainSpec.
+  post('/settlement/terrain', command.extend({ prompt: z.string().trim().min(1).max(200),
+    profile: z.strictObject({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), version: z.string().regex(/^[a-z0-9.-]{1,20}$/) }).optional() }), input => {
+    requireLive('live');
+    return simulation.settlement.describeTerrain(input.prompt, input.profile);
+  });
   app.get(api + '/saves/:id/snapshot', async request => {
     const id = uriParams.parse(request.params).id;
     const { at } = z.object({ at: z.string().regex(/^\d{1,5}$/).optional() }).parse(request.query);

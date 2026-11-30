@@ -3,6 +3,7 @@ import type { Frontier, Run, Scene, World } from '../../packages/contracts/index
 import { defaultSettlementSpendCap } from '../../packages/contracts/limits.ts';
 import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
 import type { RuleCompile } from '../../packages/contracts/settlement.ts';
+import type { ProfileRef, TerrainSpec } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 import { providerSchema, settlementReserve, shapeLimits } from '../../packages/agency/provider.ts';
 import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
@@ -21,7 +22,8 @@ import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/si
 import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
 import type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
 import type { PlaceView } from '../../packages/sim/settlement-history.ts';
-import { terrains } from '../../packages/sim/settlement-terrain.ts';
+import { defaultTerrain, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
+import { defaultProfileRef, loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -49,9 +51,25 @@ export class SettlementRunner {
   provider: Provider;
   constructor(store: Store, provider: Provider) { this.store = store; this.provider = provider; }
 
+  /**
+   * W8: one world call turns the player's one-line terrain description into a terrain spec (validated). The caller records
+   * it in the setup (`terrainSpec`) before creating the run, so replay never calls. Instructions come from the behavior
+   * profile the run will use.
+   */
+  async describeTerrain(prompt: string, profileRef: ProfileRef = defaultProfileRef): Promise<TerrainSpec> {
+    const profile = loadProfile(profileRef.id, profileRef.version);
+    if (!profile.terrainInstructions) throw new StoreError('invalid_setup', 'Behavior profile ' + profile.id + ' ' + profile.version + ' cannot describe a terrain; choose a later version.');
+    const result = await this.provider.infer('world_terrain', null, 'terrain:' + digest({ prompt, profile: profileRef }).slice(0, 16), profile.terrainInstructions, terrainView(prompt), () => true, true);
+    if (!result.ok) throw new StoreError(result.code, 'The world could not describe that terrain: ' + result.detail);
+    const problems = validateTerrain(result.value);
+    if (problems.length) throw new StoreError('invalid_setup', 'The described terrain does not fit together: ' + problems.join(' '));
+    return result.value as TerrainSpec;
+  }
   create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap'> & { settlement: SettlementSetup }) {
     const setup = input.settlement;
     if (setup.terrain && !terrains[setup.terrain]) throw new StoreError('invalid_setup', 'Unknown terrain ' + setup.terrain + '.');
+    // A described terrain is written once, before the run exists (POST /settlement/terrain); never silently dropped.
+    if (setup.terrainPrompt && !setup.terrainSpec) throw new StoreError('invalid_setup', 'Describe the terrain first (POST /settlement/terrain) and send its terrainSpec with the setup.');
     const spendCap = input.mode === 'live' ? setup.spendCap ?? defaultSettlementSpendCap(setup.years) : undefined;
     if (spendCap !== undefined) {
       // A run's dollar cap may exceed the installation's estimated-spend allowance; open a period that covers it.
@@ -91,9 +109,9 @@ export class SettlementRunner {
     const engine = engineFor(world), instructions = engine.instructions(world);
     const { residentView, rulingView, narratorView, worldTurnView } = engine;
     // Stream C: rule compilations ride along with any scene (rules '4' and later); answers apply after the scene.
-    const compilations: Request[] = engine.rules === currentEngine.rules ? compileRequests(world).map(request => ({ binding: request.id, shape: 'rule_compile' as const,
-      instructions: compilerInstructionsFor(world), view: compileView(world, request.rule), category: { kind: 'normal' as const },
-      slot: input => input.compilations?.[request.key], save: (input, result) => { input.compilations = { ...input.compilations, [request.key]: result as CallResult<RuleCompile> }; } })) : [];
+    const compilations: Request[] = engine.compileRequests(world).map(request => ({ binding: request.id, shape: 'rule_compile' as const,
+      instructions: compilerInstructionsFor(world), view: engine.compileView(world, request.rule), category: { kind: 'normal' as const },
+      slot: input => input.compilations?.[request.key], save: (input, result) => { input.compilations = { ...input.compilations, [request.key]: result as CallResult<RuleCompile> }; } }));
     if (plan.kind === 'round') return [...compilations, ...plan.turns.map((turn): Request => {
       const contested = turn.reasons.map(reason => /thread ([\w:-]+)/.exec(reason)?.[1]).find(id => id && world.threads?.[id]?.tier === 'contested');
       // Succession, handovers and coming of age draw on the exempt pool.
@@ -330,7 +348,7 @@ export type CodexResponse = CodexView & { revision: number; year: number };
 export type BeatsResponse = { revision: number; year: number; beats: BeatView[] };
 export type FeedResponse = { after: number; through: number; head: number; more: boolean; year: number; scenes: FeedScene[]; beats: BeatView[] };
 export type LawsResponse = { rows: LawRow[]; counts: Record<string, number> };
-export type SettlementOptions = { terrains: { id: string; name: string; description: string }[]; profiles: { id: string; version: string; description: string }[] };
+export type SettlementOptions = { defaultTerrain: string; terrains: { id: string; name: string; description: string; resources: string[] }[]; profiles: { id: string; version: string; description: string }[] };
 
 /** Adds what a journal moment does not carry: the place's render family, its codex kind and the event's kind. */
 function describeMoment(world: World, moment: Moment): MomentView {
@@ -356,7 +374,7 @@ export function settlementOptions(): SettlementOptions {
       if (typeof raw.id === 'string' && typeof raw.version === 'string') profiles.push({ id: raw.id, version: raw.version, description: typeof raw.description === 'string' ? raw.description : '' });
     }
   } catch { /* No profiles directory: the default profile applies. */ }
-  return { terrains: Object.values(terrains).map(({ id, name, description }) => ({ id, name, description })), profiles };
+  return { defaultTerrain, terrains: Object.values(terrains).map(({ id, name, description, resources }) => ({ id, name, description, resources: resources.map(item => item.id) })), profiles };
 }
 
 const runParams = z.object({ id: z.string().regex(/^[a-z0-9-]{1,90}$/) });

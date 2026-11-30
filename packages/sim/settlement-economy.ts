@@ -5,7 +5,7 @@ import type {
 } from '../contracts/settlement.ts';
 import { initialResources } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
-import { ageOf, clamp, eraOf, householdName, line, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
+import { ageOf, clamp, eraOf, householdName, line, outsidersHere, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, gatherAheadSeasons, householdBufferSeasons,
@@ -13,10 +13,10 @@ import {
   workerShare, wornBelowCondition,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
-import { applyCompiledRules, ruleAllows } from './settlement-compiler.ts';
+import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, capacityFactor, damageChance, effectAmount, isCachedKey, kindFromDraft, outcomeOf, roll, rulingKind, validateKind, validateRuling } from './settlement-world.ts';
+import { adjustOdds, capacityFactor, damageChance, effectAmount, isCachedKey, kindFromDraft, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -89,7 +89,9 @@ export function foundEconomy(spec: TerrainSpec, households: Record<string, House
   const start = scenarioStocks ?? Object.fromEntries(spec.startingStocks.map(item => [item.resource, item.amount]));
   const places: Record<string, Place> = {};
   for (const house of Object.values(households).sort((a, b) => a.id.localeCompare(b.id))) {
-    house.stocks = { ...base, ...start, ...(founderStocks[house.id] ?? {}) } as Stocks;
+    // E1: resources are the terrain's; a scenario's or founder's stock of a resource this terrain does not have is dropped.
+    const known = (items: Partial<Stocks>) => Object.fromEntries(Object.entries(items).filter(([id]) => id in base));
+    house.stocks = { ...base, ...known(start), ...known(founderStocks[house.id] ?? {}) } as Stocks;
     const zone = spec.zones.find(item => item.id === house.zone)!;
     const id = 'place:camp:' + house.id;
     const index = Object.keys(places).filter(key => places[key].zone === zone.id).length;
@@ -97,7 +99,7 @@ export function foundEconomy(spec: TerrainSpec, households: Record<string, House
       position: [round2(zone.center[0] + campRing.radius * Math.cos(index * campRing.step)), round2(zone.center[1] + campRing.radius * Math.sin(index * campRing.step))], capacity: camp.capacity, condition: 1, status: 'in_use',
       exposure: zone.exposure, owners: [{ kind: 'household', id: house.id }], builders: [], shares: { [house.id]: 1 },
       maintainers: [{ by: { kind: 'household', id: house.id }, agreement: null, from: 0, to: null, person: null }],
-      access: null, holdings: {}, yield: {}, built: 0, project: null, history: [{ year: 0, season: 0, kind: 'built', text: 'Raised at the founding', threads: [] }] };
+      access: null, holdings: {}, yield: {}, built: 0, project: null, history: [{ year: 0, season: 0, kind: 'built', text: 'A founding condition: standing at the founding, before any decision', threads: [] }] };
     house.home = id;
   }
   const pools: EconomyState['pools'] = Object.fromEntries(spec.zones.map(zone => [zone.id, Object.fromEntries(resources.filter(item => item.zones.includes(zone.id)).map(item => [item.id, item.pool ?? 0]))]));
@@ -141,7 +143,10 @@ function startProject(ctx: Ctx, projectId: string, links: string[]) {
     });
     return;
   }
-  const seasons = (project.kind && (project.verb === 'build' || project.verb === 'repurpose') ? world.codexKinds?.[project.kind]?.seasons : undefined) ?? ruling.seasons;
+  const ruled = (project.kind && (project.verb === 'build' || project.verb === 'repurpose') ? world.codexKinds?.[project.kind]?.seasons : undefined) ?? ruling.seasons;
+  // P9: a compiled teaching-speed rule (a school) divides the seasons the world ruled teaching takes.
+  const learner = project.verb === 'teach' ? project.people.find(id => id !== project.sponsor) : undefined;
+  const seasons = learner ? Math.max(1, Math.round(ruled / teachingFactor(world, project.sponsor, learner, skillOf(project.object)))) : ruled;
   ctx.journal.emit({ category: 'ruling', title: (project.stall ? 'Resumed: ' : 'World ruling: ') + project.object, detail: seasons + ' seasons, ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') + ', ' + ruling.cost.labor + ' labor; ' +
     odds.success + '% success, ' + odds.partial + '% partial, ' + odds.failure + '% failure (' + project.ruling!.source + ')', person: project.sponsor, subject: projectId, links }, draft => {
     const record = draft.settlementProjects![projectId];
@@ -173,6 +178,11 @@ function startProject(ctx: Ctx, projectId: string, links: string[]) {
     }
   });
 }
+/**
+ * Plumbing (state size): once a ruling's kind is in the codex, projects and the cache keep the ruling with a reference to
+ * that kind instead of its full entry (the codex holds it, with its revisions). The recorded scene input keeps the full answer.
+ */
+const compact = (ruling: WorldRuling, kindId: string | null): WorldRuling => kindId && (ruling.newKind || ruling.newResources) ? { ...ruling, kind: kindId, newKind: null, newResources: null } : ruling;
 function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: 'provider' | 'scripted' | 'template', kindId: string | null) {
   const world = w(ctx);
   const project = world.settlementProjects![projectId];
@@ -185,7 +195,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
     ctx.journal.emit({ category: 'ruling', title: 'Ruled infeasible: ' + project.object, detail: ruling.reason, person: project.sponsor, subject: projectId, links }, draft => {
       const record = draft.settlementProjects![projectId];
       record.status = 'infeasible';
-      record.ruling = { source, ruling, adjusted: odds };
+      record.ruling = { source, ruling: compact(ruling, kindId), adjusted: odds };
       if (record.place && draft.places![record.place].status === 'planned') {
         draft.places![record.place].status = 'abandoned';
         line(draft, record.place, { kind: 'failed', text: 'Ruled infeasible: ' + ruling.reason, threads: record.thread ? [record.thread] : [], project: projectId });
@@ -204,7 +214,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       record.status = 'merged';
       record.resumes = stalled.id;
       record.kind = kindId!;
-      record.ruling = { source, ruling, adjusted: odds };
+      record.ruling = { source, ruling: compact(ruling, kindId), adjusted: odds };
       const old = draft.settlementProjects![stalled.id];
       old.people = [...new Set([...old.people, ...record.people])];
       old.stall = { ...old.stall!, touched: when(draft) };
@@ -219,7 +229,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
   }
   ctx.journal.emit({ category: 'ruling', title: 'Ruled: ' + project.object, detail: kind ? describeKind(kind) : ruling.reason, person: project.sponsor, subject: projectId, links }, draft => {
     const record = draft.settlementProjects![projectId];
-    record.ruling = { source, ruling, adjusted: odds };
+    record.ruling = { source, ruling: compact(ruling, kindId), adjusted: odds };
     if (kindId) record.kind = kindId;
   });
   startProject(ctx, projectId, links);
@@ -237,7 +247,10 @@ function resolveRulings(ctx: Ctx) {
       if (result) ctx.journal.emit({ category: 'failure', title: 'No ruling for ' + project.object, detail: result.error ?? 'The world agent did not answer.', subject: project.id }, () => undefined);
       continue;
     }
-    const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length });
+    // E12: a trade with outsiders is checked against what the outsiders here want and offer.
+    const visitors = project.verb === 'open_trade' ? outsidersHere(w(ctx), project.terms.zone) : [];
+    const trade = visitors.length ? { wants: [...new Set(visitors.flatMap(item => item.wants))], offers: [...new Set(visitors.flatMap(item => item.offers))] } : undefined;
+    const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length, ...(trade ? { trade } : {}) });
     if (problems.length) {
       ctx.journal.emit({ category: 'failure', title: 'Ruling rejected by the validator', detail: problems.join(' '), subject: project.id, links: [project.id] }, draft => {
         for (const item of Object.values(draft.settlementProjects!).filter(other => other.key === project.key && other.status === 'awaiting_ruling')) {
@@ -280,7 +293,7 @@ function resolveRulings(ctx: Ctx) {
     if (kindId && !w(ctx).codexKinds?.[kindId]) continue;
     ctx.journal.emit({ category: 'ruling', title: isCachedKey(project.key) && item.ruling.feasible ? 'Ruling cached for its kind' : 'One-off ruling', detail: project.key + (kindId ? ' -> ' + kindId : ''), subject: project.id, links: [project.id] }, draft => {
       st(draft).counters.rulingsRequested++;
-      if (isCachedKey(project.key) && item.ruling.feasible) draft.rulingTemplates![project.key] = { key: project.key, ruling: item.ruling, source: item.result.source, year: st(draft).clock.year, uses: 0, ...(kindId ? { kind: kindId } : {}) };
+      if (isCachedKey(project.key) && item.ruling.feasible) draft.rulingTemplates![project.key] = { key: project.key, ruling: compact(item.ruling, kindId), source: item.result.source, year: st(draft).clock.year, uses: 0, ...(kindId ? { kind: kindId } : {}) };
     });
     applyRuling(ctx, project.id, item.ruling, item.result.source, kindId);
     // Later projects with the same key this scene reuse the now-cached ruling (they still roll individually).
@@ -294,13 +307,13 @@ function finishProject(ctx: Ctx, projectId: string) {
   const outcome = project.forced ?? outcomeOf(adjusted, value);
   const links = [projectId, ...(project.place ? [project.place] : []), ...(project.thread ? [project.thread] : [])];
   const scale = outcomeScale[outcome];
-  const momentKind = project.verb === 'repair' ? 'repair' as const : outcome === 'failure' && project.verb === 'build' ? 'abandon' as const : 'build' as const;
+  const momentKind = project.verb === 'repair' ? 'repair' as const : project.verb === 'teach' ? 'teaching' as const : outcome === 'failure' && project.verb === 'build' ? 'abandon' as const : 'build' as const;
   // O1, O2, O4 (Stream C): owners, keeper and output shares come from the agreed terms, with the law fallback there.
   const ownership = ownershipFromTerms(world, project);
   ctx.journal.emit({ category: 'work', title: (outcome === 'success' ? 'Completed: ' : outcome === 'partial' ? 'Partly completed: ' : 'Failed: ') + project.object,
     detail: adjusted.success + '% success, rolled ' + outcome + ' (' + value + ')' + (project.forced ? ', fixed by a fork' : ''), person: project.sponsor, subject: projectId, links,
     snapshot: { kind: 'build', year: st(world).clock.year, practice: projectId },
-    moment: { kind: momentKind, record: projectId, people: project.people.map(id => ({ id, part: 'builder' as const })) } }, draft => {
+    moment: { kind: momentKind, record: projectId, people: project.people.map(id => ({ id, part: project.verb !== 'teach' ? 'builder' as const : id === project.sponsor ? 'speaker' as const : 'subject' as const })) } }, draft => {
     const record = draft.settlementProjects![projectId];
     record.status = outcome === 'success' ? 'succeeded' : outcome === 'partial' ? 'partial' : 'failed';
     record.roll = value;
@@ -347,10 +360,31 @@ function finishProject(ctx: Ctx, projectId: string) {
         const kindLine = record.verb === 'repair' ? 'repaired' as const : outcome === 'success' ? 'built' as const : 'partial' as const;
         line(draft, record.place, { kind: kindLine, text: (record.verb === 'repair' ? 'Repaired' : 'Built') + ' by ' + record.people.map(id => draft.people![id].name).join(' and ') + ': ' + adjusted.success + '% success, rolled ' + outcome, threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
       }
-    // HARDCODED E12 -> residents|world: explore, trade and other placeless verbs are one-off stock effects for the sponsor, with no counterparty (bounded by the validator).
+    // P9 (world): a teaching ruling's `skill` effect is the level a learner reaches (a partial outcome reaches part of it);
+    // the Law caps it at the teacher's own level, and nobody loses a level they already hold.
+    } else if (record.verb === 'teach') {
+      if (outcome !== 'failure') {
+        const skill = skillOf(record.object);
+        const teacher = draft.people![record.sponsor].skills[skill]?.level ?? 0;
+        const target = Math.round(Math.max(0, ...ruling.effects.filter(effect => effect.kind === 'skill').map(effectAmount)) * scale);
+        for (const id of record.people.filter(item => item !== record.sponsor && draft.people![item]?.alive)) {
+          const person = draft.people![id];
+          const current = person.skills[skill]?.level ?? 0;
+          const level = Math.max(current, Math.min(teacher, target));
+          if (level <= current) continue;
+          person.skills[skill] = { level, teacher: record.sponsor, year: st(draft).clock.year };
+          remember(person, 'Learned ' + skill + ' from ' + draft.people![record.sponsor].name + ' in year ' + st(draft).clock.year);
+        }
+      }
+    // E12 (world, within the validator's bounds): explore and other placeless verbs, and a trade with the outsiders the world
+    // brought (only what they offer comes in, only what they want goes out), are one-off stock effects for the sponsor's household.
+    // A trade between households never reaches a ruling: it is applied as the households agreed (settlement-actions.ts).
     } else if (outcome !== 'failure') {
       for (const effect of ruling.effects) if (effect.kind === 'stock' && effect.stock) {
-        add(draft.households![sponsorHouse].stocks, effect.stock, effectAmount(effect) * scale);
+        const stocks = draft.households![sponsorHouse].stocks;
+        const amount = effectAmount(effect) * scale;
+        // A loss takes no more than the household holds.
+        add(stocks, effect.stock, amount < 0 ? -Math.min(Math.max(0, amountOf(stocks, effect.stock)), -amount) : amount);
       }
     }
     for (const id of record.people) {
@@ -421,6 +455,9 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
   });
   const effects = (event.effects ?? []).filter(effect => world.codexResources?.[effect.resource] && (!effect.zone || s.zones[effect.zone]));
   const arrivals = (event.arrivals ?? []).slice(0, severityCaps.arrivals[severity]);
+  const known = (ids: string[]) => [...new Set(ids)].filter(item => world.codexResources?.[item]).sort();
+  const trade = event.trade && (known(event.trade.wants).length || known(event.trade.offers).length)
+    ? { wants: known(event.trade.wants), offers: known(event.trade.offers), seasons: event.trade.seasons } : null;
   const affectedPeople = new Set<string>();
   const damaged = results.some(item => item.result !== 'survived');
   const momentKind: MomentKind | null = (momentKinds as readonly string[]).includes(hazard) && (damaged || arrivals.length || effects.length) ? hazard as MomentKind
@@ -477,6 +514,14 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
       draft.households![house] = { id: house, name: 'Household of ' + arrivals[0].name, members, stocks: Object.fromEntries(Object.keys(draft.codexResources ?? {}).map(key => [key, 0])) as Stocks, home: null, zone, unmet: 0, shortSeasons: 0 };
       const names = arrivals.map(item => item.name).join(', ');
       for (const holder of seatHolders(draft)) wake(draft, holder, 'Newcomers arrived on the ' + state.zones[zone].name.toLowerCase() + ': ' + names + '. They have no shelter or stores of their own.', house, id, 'arrival');
+    }
+    // E12: outsiders who come to trade, with what they want and offer (the world's); residents decide whether and on what terms to trade.
+    if (trade) {
+      const economy = state.economy!;
+      economy.outsiders = [...(economy.outsiders ?? []).filter(item => item.until > state.counters.seasons),
+        { event: id, kind: event.kind, zone: event.zone, wants: trade.wants, offers: trade.offers, until: state.counters.seasons + trade.seasons }];
+      const where = event.zone ? ' on the ' + state.zones[event.zone].name.toLowerCase() : '';
+      for (const holder of seatHolders(draft)) wake(draft, holder, 'Outsiders came to trade' + where + ' for ' + trade.seasons + ' seasons. They want ' + (trade.wants.join(', ') || 'nothing') + ' and offer ' + (trade.offers.join(', ') || 'nothing') + '.', id, id, 'arrival');
     }
     draft.settlementEvents![id] = { id, kind: event.kind, zone: event.zone, severity, text: event.text, ...when(draft), places: results.map(({ loss: _loss, ...item }) => item), people: [] };
   });

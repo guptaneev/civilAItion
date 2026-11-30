@@ -1,7 +1,7 @@
 import type { World } from '../contracts/index.ts';
 import { eraYears } from '../contracts/settlement.ts';
 import type { SettlementPlan, TurnRequest, RulingRequest } from './settlement.ts';
-import { describeTerms, eraOf, round2, ownersHouseholds, reviewEvery, roundCap, seasonName, seatHolderOf, seatHolders, threadDue } from './settlement.ts';
+import { describeTerms, eraOf, outsidersHere, round2, ownersHouseholds, reviewEvery, roundCap, seasonName, seatHolderOf, seatHolders, threadDue } from './settlement.ts';
 import type { Place, SettlementRule } from '../contracts/settlement.ts';
 import { mayInitiate } from './settlement-threads.ts';
 import { needsFormation, shapersOf } from './settlement-people.ts';
@@ -96,6 +96,8 @@ export function residentView(world: World, request: TurnRequest) {
       /** Physical facts about your household (no suggestions). */
       shortfalls },
     codex: codexDigest(world),
+    /** E12: outsiders the world brought who are here to trade now: what they want and offer, and for how many more seasons. */
+    outsiders: outsidersHere(world, null).map(item => ({ zone: item.zone, wants: item.wants, offers: item.offers, seasonsLeft: item.until - s.counters.seasons })),
     inherited: { places: places.filter(inherited).slice(0, viewCaps.places / 2).map(place => ({ id: place.id, name: place.name, builders: place.builders.map(name), built: place.built })),
       rules: Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null && !rule.engineDefault && rule.parties.some(id => predecessors.has(id))).slice(0, viewCaps.rules / 2).map(rule => ({ id: rule.id, text: rule.text })) },
     seats: Object.values(s.seats).map(seat => ({ id: seat.id, holder: name(seat.holder), heir: name(seat.heir ?? null), yours: seat.holder === me.id })),
@@ -141,7 +143,9 @@ export function rulingView(world: World, request: RulingRequest) {
   const zone = project.terms.zone ? s.zones[project.terms.zone] : place ? s.zones[place.zone] : undefined;
   const tier = techTier(world);
   return {
-    action: { verb: project.verb, object: project.object, offer: project.terms.offer },
+    action: { verb: project.verb, object: project.object, offer: project.terms.offer, want: project.terms.want ?? null },
+    /** E12: for a trade, the outsiders here to trade (what they want and offer); the exchange may only bring what they offer and give up what they want. */
+    outsiders: project.verb === 'open_trade' ? outsidersHere(world, project.terms.zone).map(item => ({ wants: item.wants, offers: item.offers })) : null,
     people: project.people.map(id => ({ id, skills: Object.entries(world.people![id].skills).map(([name, skill]) => ({ name, level: skill.level })) })),
     site: zone ? { zone: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), description: zone.description } : null,
     target: place ? { id: place.id, archetype: place.archetype, kind: place.kind ?? null, condition: Math.round(place.condition * 100), status: place.status, capacity: place.capacity } : null,

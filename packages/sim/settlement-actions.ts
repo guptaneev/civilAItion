@@ -2,14 +2,14 @@ import type { World } from '../contracts/index.ts';
 import type { ActionTerms, Owner, Ownership, Place, SeatId, SettlementProject, SettlementRule } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import {
-  describeRule, describeTerms, eraOf, feedback, householdName, line, nameOf, order, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
-  uniqueId, w, wake, when, zeros,
+  describeRule, describeTerms, eraOf, feedback, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
+  tradeCounterparty, uniqueId, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { handoverPromiseCap, legacyRoleWords, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap } from './settlement-laws.ts';
-import { confirmCompiled, nextSeatId, requestCompile, teachingFactor } from './settlement-compiler.ts';
+import { handoverPromiseCap, legacyRoleWords, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
+import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
 import { threadMessage } from './settlement-threads.ts';
-import { guessArchetype, rulingKey } from './settlement-world.ts';
+import { guessArchetype, rulingKey, skillOf } from './settlement-world.ts';
 
 // Stream C (rules, institutions, governance): what happens when an action is agreed. Builds and other physical
 // verbs become projects awaiting a world ruling; rules, agreements, customs, roles, seats, claims, moves and teaching
@@ -67,11 +67,25 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
   const links = [...threads];
   const placeId = terms.place;
   const people = terms.people;
+  // P9 (world): teaching is a project the world rules on (per skill: how long, what level a learner reaches); only someone who holds the skill can teach it.
+  if (terms.verb === 'teach') {
+    const skill = skillOf(terms.object);
+    if (!world.people![sponsor].skills[skill]?.level) { feedback(ctx, sponsor, 'You cannot teach ' + skill + ': you do not hold that skill.', links); return; }
+    if (!people.some(id => id !== sponsor)) { feedback(ctx, sponsor, 'Name who learns ' + skill + '.', links); return; }
+  }
+  // E12 (residents): a trade with another household is an exchange on the agreed terms, applied as agreed (no world ruling).
+  // A trade with outsiders needs outsiders the world brought; the world then rules on what the exchange yields.
+  if (terms.verb === 'open_trade') {
+    const counterparty = tradeCounterparty(world, sponsor, terms);
+    if (counterparty) { householdTrade(ctx, sponsor, counterparty, terms, thread); return; }
+    if (!outsidersHere(world, terms.zone).length) { feedback(ctx, sponsor, 'No outsiders are here to trade with any more.', links); return; }
+  }
   switch (terms.verb) {
-    case 'build': case 'repair': case 'repurpose': case 'explore': case 'open_trade': case 'other': {
+    case 'build': case 'repair': case 'repurpose': case 'explore': case 'open_trade': case 'other': case 'teach': {
       const project = 'project:' + ctx.number + ':' + (Object.keys(world.settlementProjects ?? {}).filter(id => id.startsWith('project:' + ctx.number + ':')).length + 1);
       const key = rulingKey(world, terms);
-      let place = placeId;
+      // Teaching happens among people, not at a place (a school's effect comes through its compiled teaching speed).
+      let place = terms.verb === 'teach' ? null : placeId;
       if (terms.verb === 'build') {
         const zone = terms.zone!;
         const index = Object.values(world.places ?? {}).filter(item => item.zone === zone).length;
@@ -152,24 +166,6 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       });
       return;
     }
-    case 'teach': {
-      // HARDCODED P9 -> world: teaching gives the learner the teacher's level - 1 at once (schools may change it).
-      const skill = terms.object.trim().toLowerCase().replace(/^(how to|the)\s+/, '').slice(0, 40);
-      const level = world.people![sponsor].skills[skill]?.level ?? 0;
-      if (!level) { feedback(ctx, sponsor, 'You cannot teach ' + skill + ': you do not hold that skill.', links); return; }
-      for (const learner of people.filter(id => id !== sponsor)) {
-        ctx.journal.emit({ category: 'work', title: nameOf(world, learner) + ' learned ' + skill + ' from ' + nameOf(world, sponsor), detail: 'Year ' + st(world).clock.year, person: learner, links,
-          moment: { kind: 'teaching', record: learner, people: [{ id: sponsor, part: 'speaker' }, { id: learner, part: 'subject' }] } }, draft => {
-          const person = draft.people![learner];
-          const current = person.skills[skill]?.level ?? 0;
-          // Rules in force may change teaching speed (a compiled teaching_speed effect; Law bounds in teachingSpeedRange).
-          const factor = teachingFactor(draft, sponsor, learner, skill);
-          person.skills[skill] = { level: Math.max(current, Math.min(level, Math.round((level - 1) * factor)), 1), teacher: sponsor, year: st(draft).clock.year };
-          remember(person, 'Learned ' + skill + ' from ' + nameOf(draft, sponsor) + ' in year ' + st(draft).clock.year);
-        });
-      }
-      return;
-    }
     case 'move_household': moveHousehold(ctx, sponsor, terms, thread); return;
     case 'claim': {
       if (placeId) { claimPlace(ctx, sponsor, terms, thread); return; }
@@ -238,7 +234,44 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
   });
 }
 
+/**
+ * E12 (residents): an agreed trade between two households. The sponsor's household gives its `offer` (a share of what it
+ * holds of one resource) and receives its `want` (a share of what the other household holds), as both sides agreed.
+ */
+function householdTrade(ctx: Ctx, sponsor: string, counterparty: string, terms: ActionTerms, thread: string | null) {
+  const world = w(ctx);
+  const home = world.people![sponsor].household;
+  const portion = (house: string, side: ActionTerms['offer'] | undefined) => side && world.codexResources?.[side.stock]
+    ? { stock: side.stock, amount: round2(Math.max(0, world.households![house].stocks[side.stock] ?? 0) * shareFraction[side.share]) } : null;
+  const give = portion(home, terms.offer), get = portion(counterparty, terms.want);
+  const text = householdName(world, home) + ' gave ' + (give ? give.amount + ' ' + give.stock : 'nothing') + '; ' + householdName(world, counterparty) + ' gave ' + (get ? get.amount + ' ' + get.stock : 'nothing');
+  ctx.journal.emit({ category: 'agreement', title: 'Trade: ' + householdName(world, home) + ' and ' + householdName(world, counterparty), detail: text, person: sponsor, subject: counterparty, links: thread ? [thread] : [] }, draft => {
+    const from = draft.households![home], to = draft.households![counterparty];
+    if (give) { from.stocks[give.stock] = round2((from.stocks[give.stock] ?? 0) - give.amount); to.stocks[give.stock] = round2((to.stocks[give.stock] ?? 0) + give.amount); }
+    if (get) { to.stocks[get.stock] = round2((to.stocks[get.stock] ?? 0) - get.amount); from.stocks[get.stock] = round2((from.stocks[get.stock] ?? 0) + get.amount); }
+    for (const id of terms.people) if (draft.people?.[id]?.alive) remember(draft.people[id], 'Traded in year ' + st(draft).clock.year + ': ' + text);
+  });
+}
 const movingPeople = (world: World, sponsor: string, terms: ActionTerms) => [sponsor, ...terms.people.filter(id => id !== sponsor && world.people?.[id]?.alive && world.people[id].household === world.people![sponsor].household)];
+/**
+ * E6 (residents): what movers take from the household they leave. Their terms decide (`offer`: some / most / all of one
+ * resource the old household holds); only silent terms fall back to the Law: their per-head share of `moveFallbackResources`.
+ */
+export function moverTakings(world: World, from: string, movers: string[], terms: ActionTerms): Record<string, number> {
+  const old = world.households![from];
+  const offer = terms.offer;
+  if (offer) return world.codexResources?.[offer.stock] ? { [offer.stock]: round2(Math.max(0, old.stocks[offer.stock] ?? 0) * shareFraction[offer.share]) } : {};
+  const living = old.members.filter(id => world.people?.[id]?.alive).length;
+  // LAW E6: silent terms -> a per-head share of the fallback resources.
+  return Object.fromEntries(moveFallbackResources.map(id => [id, living ? round2(Math.max(0, old.stocks[id] ?? 0) * Math.min(movers.length, living) / living) : 0]));
+}
+const carry = (draft: World, from: string, to: string, takings: Record<string, number>) => {
+  for (const [id, amount] of Object.entries(takings)) {
+    draft.households![from].stocks[id] = round2((draft.households![from].stocks[id] ?? 0) - amount);
+    draft.households![to].stocks[id] = round2((draft.households![to].stocks[id] ?? 0) + amount);
+  }
+};
+const describeTakings = (takings: Record<string, number>) => Object.entries(takings).filter(([, amount]) => amount > 0).map(([id, amount]) => amount + ' ' + id).join(', ') || 'nothing';
 /** Moving: a household changes zone, people join another household, or someone without a seat starts a household of their own. */
 function moveHousehold(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string | null) {
   const world = w(ctx);
@@ -246,8 +279,9 @@ function moveHousehold(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: st
   const from = world.people![sponsor].household;
   const target = terms.rule?.households.find(id => id !== from && world.households?.[id]);
   const movers = movingPeople(world, sponsor, terms);
+  const takings = moverTakings(world, from, movers, terms);
   if (target) {
-    ctx.journal.emit({ category: 'work', title: movers.map(id => nameOf(world, id)).join(' and ') + ' joined ' + householdName(world, target), detail: describeTerms(world, terms), person: sponsor, links,
+    ctx.journal.emit({ category: 'work', title: movers.map(id => nameOf(world, id)).join(' and ') + ' joined ' + householdName(world, target), detail: describeTerms(world, terms) + '; they brought ' + describeTakings(takings), person: sponsor, links,
       moment: { kind: 'arrival', record: sponsor, people: movers.map(id => ({ id, part: 'newcomer' as const })) } }, draft => {
       for (const id of movers) {
         const old = draft.households![draft.people![id].household];
@@ -256,6 +290,7 @@ function moveHousehold(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: st
         draft.people![id].household = target;
         remember(draft.people![id], 'Joined ' + draft.households![target].name + ' in year ' + st(draft).clock.year);
       }
+      carry(draft, from, target, takings);
     });
     householdEmptied(ctx, from);
     return;
@@ -267,15 +302,17 @@ function moveHousehold(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: st
     return;
   }
   const house = uniqueId('h-' + sponsor, new Set(Object.keys(world.households ?? {})));
-  ctx.journal.emit({ category: 'work', title: nameOf(world, sponsor) + ' started a household', detail: describeTerms(world, terms), person: sponsor, subject: house, links,
+  ctx.journal.emit({ category: 'work', title: nameOf(world, sponsor) + ' started a household', detail: describeTerms(world, terms) + '; they took ' + describeTakings(takings), person: sponsor, subject: house, links,
     moment: { kind: 'arrival', record: sponsor, people: movers.map(id => ({ id, part: 'newcomer' as const })) } }, draft => {
-    // HARDCODED E6 -> residents: a new household starts with 2 food (the movers' terms should decide what it takes).
-    draft.households![house] = { id: house, name: nameOf(draft, sponsor) + '’s household', members: [...movers], stocks: { ...zeros(), food: 2 }, home: null, zone: terms.zone!, unmet: 0, shortSeasons: 0 };
+    // E6 (residents): a new household holds every codex resource at zero plus what the movers took; it has no shelter until it builds or is offered one.
+    const stocks = Object.fromEntries(Object.keys(draft.codexResources ?? {}).sort().map(id => [id, 0]));
+    draft.households![house] = { id: house, name: nameOf(draft, sponsor) + '’s household', members: [...movers], stocks, home: null, zone: terms.zone!, unmet: 0, shortSeasons: 0 };
     for (const id of movers) {
       const old = draft.households![draft.people![id].household];
       old.members = old.members.filter(member => member !== id);
       draft.people![id].household = house;
     }
+    carry(draft, from, house, takings);
   });
 }
 /** A household with nobody left: its places have no living owners until residents claim them. */

@@ -1,5 +1,7 @@
 # settlement-v4 cross-stream requests
 
+**Status: every request below is resolved (wave 1 integration). See "Resolution" at the end for how each was closed.**
+
 Each stream writes requests for another stream under a heading naming that stream.
 
 ## Notices from Stream C (rules, institutions, governance)
@@ -131,3 +133,45 @@ New checks other streams will see fail until their rows move. Run them alone wit
 - Test assertions I changed because they pinned rows this stream changes: `tests/settlement.test.ts` (cache keyed by kind and object text, E15; the grain-store story's denial reply; both fields share one kind), `tests/settlement-people.test.ts` (O3: no automatic broken promise; P3: founding camps are pre-built), `tests/settlement-v4-foundation.test.ts` (the camp kind exists at founding), `tests/settlement-foundations.test.ts` (fake world-turn reply carries `corrections: null`), `tests/settlement-server.test.ts` (v2 shape names).
 - `packages/scenarios/grain-store.ts` (no owner): the fixture world returns codex kinds (`fixtureKinds`) and v4 events with effects, but only to rules '4' views (`'codex' in view`), so the rules '3' recording still replays to its hashes. It no longer imports `objectClass`.
 - Still failing and not mine: `settlement-server.test.ts` "the fields are not there yet in year 1" (the claim thread now settles in year 0, so the fields are built in year 1, a thread-pacing change); `settlement-r3.test.ts` "start out behaving exactly like rules 3" (no longer true by design); the profile-version test; `historyCap` has no reason.
+
+## Resolution (integrator, wave 1)
+
+Every request above is closed. One line each, in the order they appear.
+
+**Stream C notices and requests**
+- B: `termsCFields` in the resident turn: done by B; the turn shape is now `civil_resident_turn_v2` (`settlementVersions.turn` '3'), and the view/prompt (profile v3) name the fields with no example objects. RESOLVED.
+- B: G7 `claimOrder` in `detectConflicts`: done by B (the `LAW G7` comment points at `claimOrder`). RESOLVED.
+- B: A9 seat claims read `terms.seat` / `terms.heir`: done by B. A live turn always carries the fields (the provider schema fills absent ones with null), so rules '4' never reads role words; `legacyRoleWords` is Plumbing for scripted terms written before the fields. Test: `tests/settlement-v4-integration.test.ts` (A9). RESOLVED.
+- B: compiler prompt in the profile: `compilerInstructions` is in `default.json` (v2 and v3). RESOLVED.
+- B: confirmation revisions: unchanged, as C asked. RESOLVED.
+- A: `ownershipFromTerms` in `finishProject`, `ruleAllows` for withdrawals, `applyCompiledRules` each season, O3, O6 shares: all done by A. RESOLVED.
+- D: compile state in the viewer: D's viewer reads the rule fields; no engine change needed. RESOLVED.
+- Integrator: `applyCompilations` in `runSettlement` and the server's compile requests: kept; the server and the scripted path now both take compile requests from the engine (`engineFor(world).compileRequests` / `compileView`; rules '3' has none). RESOLVED.
+
+**Stream B requests**
+- A: `shortfallSeasonEnd` each season: called in `settlement-economy.ts`. RESOLVED.
+- A: drop `standingAccepts`: the stub and its re-export are deleted. RESOLVED.
+- World-turn text: A's texts are in profile `default` v3 (v2 archived as `default@2.json`). The ruling text is A's verbatim except one clause: A's "(explore, trade, other)" is a parenthesised verb menu the no-example gate rejects, so B's "an action that leaves no lasting place" stays. Both texts gain one sentence each for teaching (P9) and outsiders' trade (E12). RESOLVED.
+- Integrator: the foundation profile test now checks that v1 is the rules '3' text verbatim, that the current profile (whatever version `defaultProfileRef` names) holds no example object, and that a run records it. RESOLVED.
+- Integrator: `settlement-engine.ts` `residentInstructionsFor`: kept. RESOLVED.
+- D: founder swap `replace` / `name` / `traits` in the fork route: done (`apps/server/settlement.ts` `fork`). RESOLVED.
+- C: grain-store build terms carry `owners [h-ari, h-bryn]` and `keeper: bryn` on the rules '4' path only; the rules '3' recording replays byte-exact. RESOLVED.
+- C: fake transport and `scriptedSettlementInput` compile hook: both use `scriptedCompile(agents, view)` (an `agents.compile` hook, default an empty form), so scripted and live paths match. RESOLVED.
+
+**Stream D requests**
+- A: `terrainPrompt` in the setup: accepted; now wired end to end. POST `/settlement/terrain` makes the one `world_terrain` call (instructions: profile `terrainInstructions`, v3), validates it, and returns the spec; the viewer sends it as `terrainSpec`; run creation refuses a prompt without its spec instead of silently using a preset. Test: `tests/settlement-server.test.ts` (described terrain). RESOLVED.
+- A: place kind on `place.kind`: as stored. RESOLVED.
+- B: Ari's value: `defaultFounders` was already reworded; the grain-store scenario's Ari now values "no one in the household going hungry" (the rules '3' recording keeps its own founders, `grainStoreFoundersR3`). RESOLVED.
+- Integrator: `registerSettlementReads` in `apps/server/index.ts`: kept. The Playwright check has `npm run test:e2e:v4`. The fake transport answers every settlement shape by the provider's own names (`shapeName`). The play test change stays. RESOLVED.
+
+**Stream G requests**
+- A: laws rows without ids: all have ids now (the tracker test passes). `historyCap` is V1 Plumbing with a reason. RESOLVED.
+- B, C, D: the read paths G uses exist as described. The study fixtures now give every initiative a why that cites the resident's own value (or temperament), so `citesOwnValues` is measured offline. RESOLVED.
+- Tests B edited: kept. `tests/settlement-r3.test.ts` no longer claims rules '4' equals rules '3'; it checks that new runs record the current rules and profile and that a rules '3' replay in the same process stays byte-exact. RESOLVED.
+
+**Stream A requests**
+- B: profile text (W1, V2): in v3 (see above). P3: `housing()` is `shelterCapacity`; P1/P2 use `demographyFor` (`mortality`, `crowded`). RESOLVED.
+- C: `moveHousehold`: a new household holds every codex resource at zero plus what the movers' terms take (`offer`, which needs the old household's voice); Law fallback only when silent (`moveFallbackResources`, a per-head share). No shelter until it builds or is offered one. RESOLVED.
+- D: new place, event and economy fields: D's viewer reads them. Founding camps are labelled founding conditions (`PlaceView.founding`, era summaries never count them as built). RESOLVED.
+- Integrator: shape bumps (`civil_world_ruling_v3`, `civil_world_turn_v3` with outsiders' `trade`; `civil_world_terrain_v1` wired as above). The "fields not there yet in year 1" assertion is updated: G5 lets the consequential meadow claim settle in the founding season, so the fields stand in year 1 (intended). RESOLVED.
+

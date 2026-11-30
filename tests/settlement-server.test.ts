@@ -7,6 +7,7 @@ import { grainStoreSeed, grainStoreSetup, playScripted } from '../packages/scena
 import { placeHistory } from '../packages/sim/settlement-history.ts';
 import { sentinel } from './fixtures/responses.ts';
 import { settlementTransport } from './fixtures/settlement.ts';
+import { shapeName } from '../packages/agency/provider.ts';
 import type { Recorded } from './fixtures/settlement.ts';
 
 const host = '127.0.0.1:4310';
@@ -43,9 +44,14 @@ test('the server runs the scripted grain-store scenario and exposes place histor
     const places = await get<PlacesResponse>('/saves/' + run.id + '/places');
     const store = places.places.find(place => place.archetype === 'store')!;
     assert.ok(store.threads >= 2);
+    // G5 (intended): the meadow claim is consequential, so it may take up to 3 rounds inside the founding season. It
+    // settles in year 0, and the fields are planned and built at the start of year 1 (under rules '3' it took a round a season).
+    const founding = await get<PlacesResponse>('/saves/' + run.id + '/places?year=0');
+    assert.ok(founding.year <= 0, 'a year resolves to the last scene at or before it');
+    assert.equal(founding.places.filter(place => place.archetype === 'field').length, 0, 'the fields are not there in the founding year');
     const early = await get<PlacesResponse>('/saves/' + run.id + '/places?year=1');
-    assert.ok(early.year <= 1, 'a year resolves to the last scene at or before it');
-    assert.equal(early.places.filter(place => place.archetype === 'field').length, 0, 'the fields are not there yet in year 1');
+    assert.ok(early.year <= 1);
+    assert.ok(early.places.some(place => place.archetype === 'field'), 'the claim settled in the founding season, so the fields stand in year 1');
     const detail = await get<PlaceDetail>('/saves/' + run.id + '/places/' + encodeURIComponent(store.id));
     const built = detail.history.find(line => line.kind === 'built')!;
     const changed = detail.history.find(line => line.kind === 'rule' && /changed/.test(line.text))!;
@@ -87,12 +93,33 @@ test('a live settlement run through the fake provider matches the offline story,
     const lines = (world: typeof live) => placeHistory(world, Object.values(world.places!).find(place => place.archetype === 'store')!.id)!.history.map(line => line.kind + ':' + line.text);
     assert.deepEqual(lines(live), lines(offline), 'the provider path tells the same story as the scripted path');
     const names = new Set(log.map(entry => entry.name));
-    assert.ok(names.has('civil_resident_turn_v1') && names.has('civil_world_ruling_v2') && names.has('civil_world_turn_v2'));
+    assert.ok((['resident_turn', 'world_ruling', 'world_turn'] as const).every(shape => names.has(shapeName(shape))), 'the run sent the current shapes: ' + [...names].join(', '));
     assert.ok(provider.peak >= 3 && provider.peak <= 4, 'a four-resident round ran in parallel (peak ' + provider.peak + ')');
     const buckets = store.bucketSpend(store.run(run.id)!.lineage);
     assert.ok(buckets['era-0'].calls > 20);
     const attempts = store.attemptsForRun(run.id);
     assert.ok(attempts.every(attempt => attempt.reasoning === 300 && ['era-0', 'exempt'].includes(String(attempt.bucket))), 'era spend, plus the exempt pool for coming of age and handovers');
     assert.equal(store.usage(null).purposes.world, attempts.filter(attempt => attempt.purpose === 'world').length);
+  } finally { await app.close(); }
+});
+
+test('a described terrain is written by one world call before the run, recorded in the setup, and never silently dropped', async () => {
+  const log: Recorded[] = [];
+  const { app, post, provider, store } = await harness(log);
+  try {
+    await provider.connect(sentinel, false, 'connect');
+    const prompt = 'a windy plain with a slow stream';
+    const refused = await post('/saves', { ...settings('live'), settlement: { ...grainStoreSetup, terrainPrompt: prompt } });
+    assert.notEqual(refused.statusCode, 200, 'a prompt without its written terrain is refused, not ignored');
+    const described = await post('/settlement/terrain', { prompt });
+    assert.equal(described.statusCode, 200, described.body);
+    const terrainSpec = described.json().result;
+    assert.equal(log.filter(entry => entry.name === shapeName('world_terrain')).length, 1, 'one world call');
+    const created = await post('/saves', { ...settings('live'), settlement: { ...grainStoreSetup, terrainPrompt: prompt, terrainSpec } });
+    assert.equal(created.statusCode, 200, created.body);
+    const run = created.json().result;
+    const world = store.scene(run.id, run.head)!.state;
+    assert.deepEqual(Object.keys(world.settlement!.zones).sort(), terrainSpec.zones.map((zone: { id: string }) => zone.id).sort());
+    assert.equal(store.run(run.id)!.settlement!.terrainSpec!.name, terrainSpec.name, 'the written terrain is in the recorded setup, so replay never calls');
   } finally { await app.close(); }
 });

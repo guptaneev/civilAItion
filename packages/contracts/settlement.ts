@@ -9,7 +9,8 @@ export const settlementEngine = 'settlement-v1' as const;
  * replay through the frozen copy in packages/sim/settlement-r3/, rules '4' through the live engine
  * (packages/sim/settlement-engine.ts dispatches). Bump `rules` only with a new frozen copy of the engine it replaces.
  */
-export const settlementVersions = { engine: settlementEngine, rules: '4', turn: '2', ruling: '1', worldTurn: '1', narrator: '1' } as const;
+/** `turn`, `ruling` and `worldTurn` move with their provider shapes (resident turn v2, world ruling v3, world turn v3 at rules '4'). */
+export const settlementVersions = { engine: settlementEngine, rules: '4', turn: '3', ruling: '3', worldTurn: '3', narrator: '1' } as const;
 export type SettlementVersions = { engine: typeof settlementEngine; rules: string; turn: string; ruling: string; worldTurn: string; narrator: string };
 /** settlement-v1 runs may hold far more scenes than legacy runs (one scene is one season batch or one round). */
 export const settlementSceneLimit = 9000;
@@ -24,7 +25,7 @@ export const recordId = z.string().min(1).max(90).regex(idPattern).refine(value 
 /** Open-ended person id. Founders get ids from their names; births and arrivals get fresh ids. */
 export const personIdSchema = recordId;
 export type PersonId = string;
-// HARDCODED G1 -> residents (Stream C): four seats at founding; residents may grant more (cap 12, plumbing).
+// G1 (moved to the residents): four seats at founding; residents may grant more (cap 12, plumbing `seatCap`).
 /** The four seats created at founding. Seat ids are open strings (`seat-` plus a short id): Stream C may grant more. */
 export const seatIds = ['seat-1', 'seat-2', 'seat-3', 'seat-4'] as const;
 export const seatIdPattern = /^seat-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -32,12 +33,15 @@ export const seatSchema = z.string().max(40).regex(seatIdPattern);
 export type SeatId = string;
 
 /**
- * The initial resource set (E1). Resource ids are open strings: Stream A's codex adds resources. The provider schemas
- * still accept only these six until Stream A opens `stockSchema` to the codex, so live behaviour is unchanged.
+ * Resources are open (E1): a run's resources are its codex (the terrain's land resources plus the made resources rulings
+ * add), and every schema takes any resource id. The engine checks an id against the run's codex, never against a list.
+ * `stocks` is only the six the preset terrains start with: a display default for the founder editor and the ids old
+ * (rules '3') saves used. Nothing validates against it.
  */
-// HARDCODED E1 -> world: the six initial resources.
 export const stocks = ['food', 'timber', 'stone', 'reeds', 'clay', 'tools'] as const;
-export const stockSchema = z.enum(stocks);
+/** Any codex resource id (lowercase, digits and dashes, up to 40 characters). */
+export const resourceIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const stockSchema = resourceIdSchema;
 export type ResourceId = string;
 export type Stock = ResourceId;
 export type Stocks = Record<Stock, number>;
@@ -48,7 +52,8 @@ export type Share = typeof shares[number];
 // LAW A6: some / most / all (re-exported by packages/sim/settlement-laws.ts).
 export const shareFraction: Record<Share, number> = { some: .25, most: .6, all: 1 };
 
-// HARDCODED A5 -> world: 10 archetypes; they stay only as render families once kinds are open (Stream A).
+// A5 (moved to the world): kinds are open codex entries. These 10 are only the render families the viewer can draw
+// (a visual list: each kind names one); nothing decides an outcome by family except E16's count of distinct families.
 export const archetypes = ['dwelling', 'store', 'water', 'field', 'workshop', 'hall', 'shrine', 'wall', 'dock', 'path'] as const;
 export const archetypeSchema = z.enum(archetypes);
 export type Archetype = typeof archetypes[number];
@@ -60,19 +65,19 @@ export const verbs = ['build', 'repair', 'abandon', 'repurpose', 'set_rule', 'ch
   'take_role', 'hand_over_role', 'refuse_role', 'teach', 'move_household', 'explore', 'claim', 'open_trade', 'found_custom', 'other'] as const;
 export const verbSchema = z.enum(verbs);
 export type Verb = typeof verbs[number];
-/** Verbs whose physical outcome the world agent rules on. Everything else is a social act the engine records. */
-export const physicalVerbs: readonly Verb[] = ['build', 'repair', 'repurpose', 'explore', 'open_trade', 'other'];
+/**
+ * Verbs whose physical outcome the world agent rules on. Everything else is a social act the engine records. Teaching
+ * (P9) is ruled per skill: the world says how long it takes and what level a learner reaches.
+ */
+export const physicalVerbs: readonly Verb[] = ['build', 'repair', 'repurpose', 'explore', 'open_trade', 'other', 'teach'];
 
 export const hazardLevels = ['calm', 'normal', 'harsh'] as const;
 export type HazardLevel = typeof hazardLevels[number];
 /** World events per century, scaled to the horizon. */
 export const eventBudgets: Record<HazardLevel, number> = { calm: 5, normal: 12, harsh: 25 };
-// HARDCODED W1 -> world: eight event kinds (W7, the per-century budgets above, is plumbing).
+// W1 (moved to the world): event kinds and hazard names are open strings the world writes (W7, the per-century budgets above, is plumbing).
+/** Hazard names the rules '3' engine knew; kept as a type for old saves only. Rules '4' events and risks take any name. */
 export const hazards = ['flood', 'blight', 'fire', 'drought', 'storm'] as const;
-export const opportunities = ['rich_seam', 'trader', 'newcomers'] as const;
-export const eventKinds = [...hazards, ...opportunities] as const;
-export const eventKindSchema = z.enum(eventKinds);
-export type EventKind = typeof eventKinds[number];
 
 export const tiers = ['routine', 'consequential', 'contested'] as const;
 export type Tier = typeof tiers[number];
@@ -81,7 +86,7 @@ export const roundCaps: Record<Tier, number> = { routine: 1, consequential: 3, c
 export const reopenLimitPerEra = 4;
 
 // ==== Stream A (codex schemas, placed here so the setup, ruling and world-turn schemas can use them; see the Stream A section)
-const codexId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+const codexId = resourceIdSchema;
 const amountsSchema = (max: number) => z.array(z.strictObject({ resource: codexId, amount: z.number().min(0).max(max) })).max(6);
 /** Physical shortfalls a kind can relieve. Views list a household's physical shortfalls only; never a menu of things to build. */
 export const shortfalls = ['food', 'shelter', 'water', 'materials', 'wear', 'sickness'] as const;
@@ -143,6 +148,8 @@ export const eventSchema = z.strictObject({
     amount: z.number().min(-20).max(20).nullable(), factor: z.number().min(0).max(2).nullable(), seasons: z.number().int().min(0).max(12).nullable() })).max(4).nullable().optional(),
   /** Newcomers the world describes; residents decide where they settle and whether they get a voice. */
   arrivals: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), age: z.number().int().min(0).max(80), skills: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), level: z.number().int().min(1).max(5) })).max(3) })).max(6).nullable().optional(),
+  /** E12: outsiders who come to trade: the resources they want and offer, and how many seasons they stay. Residents set the terms of any exchange. */
+  trade: z.strictObject({ wants: z.array(codexId).max(4), offers: z.array(codexId).max(4), seasons: z.number().int().min(1).max(8) }).nullable().optional(),
 });
 /** A world correction (section 3b.4): revised numbers for one kind or resource, versioned in codexRevisions. */
 export const correctionSchema = z.strictObject({
@@ -167,7 +174,8 @@ export const founderProfileSchema = z.strictObject({
     name: shortText(60),
     members: z.array(z.strictObject({ name: shortText(40), age: z.number().int().min(0).max(80) })).max(6),
   }),
-  stocks: z.partialRecord(stockSchema, z.number().int().min(0).max(80)),
+  /** Starting stocks by resource id; ids the run's terrain does not know are dropped at founding. */
+  stocks: z.record(stockSchema, z.number().int().min(0).max(80)),
   /** Stream B: behavior traits as descriptions (trait name -> how this founder is), never numbers. */
   traits: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(160)).optional(),
 });
@@ -234,6 +242,11 @@ export const termsCFields = {
   seat: seatSchema.nullable(),
   /** The full wording of a rule, custom, agreement or institution in plain language (compiled by the world). */
   wording: z.string().trim().max(600).nullable(),
+  /**
+   * E12 (residents): in a trade, what the sponsor's household asks for in return, as a share of what the other side holds
+   * (another household's stock, or what visiting outsiders offer). The sponsor's own side is `offer`.
+   */
+  want: z.strictObject({ stock: resourceIdSchema, share: shareSchema }).nullable(),
 };
 export const actionTermsSchema = z.strictObject({
   verb: verbSchema,
@@ -308,7 +321,8 @@ export const effectSchema = z.strictObject({
   seasons: z.number().int().min(0).max(40).nullable(),
 });
 export type Effect = z.infer<typeof effectSchema>;
-export const physicalEffectKinds = ['capacity', 'condition', 'yield', 'storage', 'stock', 'duration', 'risk'] as const;
+/** `skill` (P9): in a teaching ruling, the skill level a learner reaches (never above the teacher's). */
+export const physicalEffectKinds = ['capacity', 'condition', 'yield', 'storage', 'stock', 'duration', 'risk', 'skill'] as const;
 export const forbiddenEffectWords = ['agreement', 'rule', 'role', 'access', 'owner', 'ownership', 'maintainer', 'succession', 'heir', 'thread',
   'consent', 'relationship', 'trust', 'promise', 'law', 'custom', 'seat', 'term', 'vote'];
 const worldRulingBase = z.strictObject({
@@ -321,7 +335,8 @@ const worldRulingBase = z.strictObject({
   odds: z.strictObject({ success: z.number().int().min(0).max(100), partial: z.number().int().min(0).max(100), failure: z.number().int().min(0).max(100) }),
   capacity: z.number().int().min(0).max(200),
   effects: z.array(effectSchema).max(6),
-  risks: z.array(z.strictObject({ hazard: z.enum(hazards), note: z.string().max(160) })).max(4),
+  /** W1: hazards are open names (the world's own, matched to a kind's vulnerability by name). */
+  risks: z.array(z.strictObject({ hazard: z.string().trim().min(1).max(40), note: z.string().max(160) })).max(4),
 });
 /** Stream A (E14, E15): the ruling names the codex kind: an existing kind id, or a new kind entry (and any made resources it needs). */
 const rulingKindFields = { kind: codexId.nullable(), newKind: kindDraftSchema.nullable(), newResources: z.array(resourceDraftSchema).max(3).nullable() };
@@ -339,7 +354,7 @@ export const worldTurnSchema = z.strictObject({
 /** Stream A: the provider asks for every field (nullable), as strict structured output needs. */
 export const worldTurnProviderSchema = z.strictObject({
   events: z.array(eventSchema.extend({ reach: z.enum(['exposed', 'all', 'none']).nullable(), damage: z.number().min(0).max(1).nullable(),
-    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap() })).max(2),
+    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap(), trade: eventSchema.shape.trade.unwrap() })).max(2),
   note: z.string().max(200),
   corrections: z.array(correctionSchema).max(3).nullable(),
 });
@@ -737,7 +752,11 @@ export type EconomyState = {
   rotation: number;
   /** Last season's places that ran short of inputs (or hands), with what they lacked. */
   short?: Record<string, string[]>;
+  /** E12: outsiders the world described who are here to trade (until the season counter passes `until`). */
+  outsiders?: Outsiders[];
 };
+/** Visiting traders a world event brought: what they want and offer, where (null: anywhere), and until when. */
+export type Outsiders = { event: string; kind: string; zone: string | null; wants: ResourceId[]; offers: ResourceId[]; until: number };
 /** The run monitor (section 3b.4): sane-bound breaches, and whether a correction fixed them. */
 export type MonitorState = {
   breaches: { year: number; season: number; metric: string; value: number; low: number; high: number; corrected: boolean; revision?: string }[];
@@ -764,6 +783,8 @@ export const behaviorProfileSchema = z.strictObject({
   narratorInstructions: z.string().min(1),
   /** Stream C's rule compiler prompt (empty until it exists). */
   compilerInstructions: z.string(),
+  /** W8: the world's instructions for writing a terrain from the player's one-line description (absent before v3). */
+  terrainInstructions: z.string().min(1).optional(),
   /** Trait name -> how to describe it in a view (descriptions, never numbers). */
   traitDescriptions: z.record(z.string().max(40), z.string().max(400)),
 });

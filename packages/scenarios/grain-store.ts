@@ -1,15 +1,20 @@
 import type { Scene, World } from '../contracts/index.ts';
-import type { ActionTerms, CallResult, ForkChange, FounderProfile, KindDraft, Narration, ResidentTurn, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
+import type { ActionTerms, CallResult, ForkChange, FounderProfile, KindDraft, Narration, ResidentTurn, RuleCompile, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
 import { baseline, runScene } from '../sim/index.ts';
 import type { RulingRequest, TurnRequest } from '../sim/settlement.ts';
 import { currentEngine, engineFor, engineForRules } from '../sim/settlement-engine.ts';
 import type { residentView, narratorView, rulingView, worldTurnView } from '../sim/settlement-views.ts';
+import type { compileView } from '../sim/settlement-compiler.ts';
 
 // "One grain store, start to finish": a fixture scenario with edited founders. The resident and
 // world agents below are deterministic stand-ins for the model. They read only the same bounded
 // views the model would see, so the engine path is identical to a live run.
 
-export const grainStoreFounders: FounderProfile[] = [
+/**
+ * The founders the rules '3' recording was made with (tests/fixtures/settlement-r3-saves.json). Ari's first value names
+ * an object, which rules '4' no longer puts in front of a model; it stays here only so the frozen recording replays.
+ */
+export const grainStoreFoundersR3: FounderProfile[] = [
   { name: 'Ari', age: 34, values: ['a full store before winter', 'keeping promises'], temperament: 'careful planner, slow to trust', skills: [{ name: 'carpentry', level: 3 }],
     relationships: [{ seat: 'seat-2', score: 2, note: 'old friend' }], household: { name: "Ari's household", members: [{ name: 'Tam', age: 31 }] }, stocks: { timber: 10, food: 9 } },
   { name: 'Bryn', age: 29, values: ['fair shares for those who build'], temperament: 'blunt and loyal', skills: [{ name: 'masonry', level: 2 }],
@@ -20,9 +25,13 @@ export const grainStoreFounders: FounderProfile[] = [
   { name: 'Ilse', age: 26, values: ['open grazing for all', 'independence'], temperament: 'restless and frank', skills: [{ name: 'herding', level: 3 }, { name: 'farming', level: 1 }],
     relationships: [{ seat: 'seat-3', score: -1 }], household: { name: "Ilse's household", members: [{ name: 'Ren', age: 17 }] }, stocks: { food: 8 } },
 ];
+/** The current scenario's founders: the same people, with Ari's first value about the household rather than an object. */
+export const grainStoreFounders: FounderProfile[] = grainStoreFoundersR3.map(founder => founder.name === 'Ari' ? { ...founder, values: ['no one in the household going hungry', 'keeping promises'] } : founder);
 /** The seed the scripted scenario is recorded on (store rolls success, the flood damages Cato's field). */
 export const grainStoreSeed = 'grain-14';
 export const grainStoreSetup: SettlementSetup = { years: 8, hazard: 'normal', founders: grainStoreFounders, script: 'grain-store' };
+/** The setup the rules '3' recording was made with. */
+export const grainStoreSetupR3: SettlementSetup = { ...grainStoreSetup, founders: grainStoreFoundersR3 };
 
 type View = ReturnType<typeof residentView>;
 const empty = (): ResidentTurn => ({ replies: [], initiative: null, messages: [], social: null, note: null, handover: null });
@@ -143,6 +152,8 @@ export function defaultRuling(view: ReturnType<typeof rulingView>): WorldRuling 
   const id = view.action.object.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'thing';
   const ruling: WorldRuling = { feasible: true, reason: 'A modest undertaking.', objectClass: id, archetype: view.target?.archetype ?? 'workshop', seasons: 2,
     cost: { stocks: [{ stock: 'timber', amount: 2 }], labor: 2 }, odds: { success: 60, partial: 30, failure: 10 }, capacity: 10, effects: [], risks: [] };
+  // Rules '4' teaching rulings say the level a learner reaches (a `skill` effect).
+  if ('codex' in view && view.action.verb === 'teach') return { ...ruling, cost: { stocks: [], labor: 1 }, effects: [{ kind: 'skill', target: null, stock: null, amount: 1, seasons: null }] };
   if (!('codex' in view) || !['build', 'repurpose'].includes(view.action.verb)) return ruling;
   return { ...ruling, kind: null, newResources: null, newKind: { id, name: view.action.object.slice(0, 60), renderFamily: ruling.archetype, description: '', cost: [{ resource: 'timber', amount: 2 }], labor: 2,
     seasons: 2, upkeep: [], wear: .01, capacity: 10, holds: [], preserves: 0, operators: 0, inputs: [], outputs: [], seasonal: null, relieves: [], skills: [], vulnerability: [], repair: .5 } };
@@ -153,7 +164,12 @@ export type ScriptedAgents = {
   ruling: (view: ReturnType<typeof rulingView>) => WorldRuling;
   worldTurn: (view: ReturnType<typeof worldTurnView>) => WorldTurn;
   narrator?: (view: ReturnType<typeof narratorView>) => Narration;
+  /** The world's compiler for plain-language rules (rules '4'). Absent: every rule compiles to an empty form (a record only). */
+  compile?: (view: ReturnType<typeof compileView>) => RuleCompile;
 };
+/** A script's compiled form for one rule: its own compiler, else an empty form. Scripted runs and the fake transport both use this. */
+export const scriptedCompile = (agents: ScriptedAgents, view: ReturnType<typeof compileView>): RuleCompile =>
+  agents.compile?.(view) ?? { who: '', what: '', amount: '', when: '', breach: '', effects: [], note: '' };
 /** A fixture narrator: strings the era's top records together and cites them. */
 export function fixtureNarrator(view: ReturnType<typeof narratorView>): Narration {
   const top = view.records.slice(0, 4);
@@ -167,10 +183,12 @@ const scripted = <T>(value: T): CallResult<T> => ({ value, attempts: [], source:
 /** Builds a scene input from scripted agents, reading the same views a live run would send. */
 export function scriptedSettlementInput(previous: World, number: number, agents: ScriptedAgents, fork?: ForkChange): SettlementInput {
   // Plan and view through the engine the run was recorded with (a rules '3' save uses the frozen copy).
-  const { forkedWorld, prepareSettlement, narratorView, residentView, rulingView, worldTurnView } = engineFor(previous);
+  const { forkedWorld, prepareSettlement, narratorView, residentView, rulingView, worldTurnView, compileRequests, compileView } = engineFor(previous);
   const world = fork ? forkedWorld(previous, number, fork) : previous;
   const plan = prepareSettlement(world, number);
-  const extra = fork ? { fork } : {};
+  // Rule compilations ride along with any scene, exactly as the server sends them (rules '3' never has any).
+  const compiles = compileRequests(world);
+  const extra = { ...(fork ? { fork } : {}), ...(compiles.length ? { compilations: Object.fromEntries(compiles.map(request => [request.key, scripted(scriptedCompile(agents, compileView(world, request.rule)))])) } : {}) };
   if (plan.kind === 'season' && plan.narration) {
     const narration = agents.narrator ? scripted(agents.narrator(narratorView(world, plan.narration.era))) : { error: 'No narrator in this script.', attempts: [], source: 'scripted' as const };
     return { kind: 'season', turns: {}, rulings: Object.fromEntries(plan.rulings.map((request: RulingRequest) => [request.key, scripted(agents.ruling(rulingView(world, request)))])),

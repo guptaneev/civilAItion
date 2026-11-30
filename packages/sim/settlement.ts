@@ -249,7 +249,7 @@ export type { Wake } from '../contracts/settlement.ts';
 export * from './settlement-core.ts';
 export type { Ctx } from './settlement-core.ts';
 export { businessItems, callable, closeThread, comingOfAgeWake, consenting, crisisWake, extraVoices, governBusiness, hasTerms, initialTier, openThread, pendingBusiness,
-  reviewDue, roundCap, sameTerms, staleThreads, standingAccepts, threadDue, threadMessage, tooSmall, affectedParties } from './settlement-threads.ts';
+  reviewDue, roundCap, sameTerms, staleThreads, threadDue, threadMessage, tooSmall, affectedParties } from './settlement-threads.ts';
 export type { BusinessClass, BusinessItem } from './settlement-threads.ts';
 export { execute, householdEmptied, nameHeir, succeed } from './settlement-actions.ts';
 export { foundEconomy, shelterCapacity } from './settlement-economy.ts';

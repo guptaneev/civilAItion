@@ -1,15 +1,26 @@
-import type { ActionTerms, ResidentTurn, WorldRuling, WorldTurn } from '../../packages/contracts/settlement.ts';
+import type { ActionTerms, KindDraft, ResidentTurn, RuleCompile, WorldRuling, WorldTurn } from '../../packages/contracts/settlement.ts';
 import type { ScriptedAgents } from '../../packages/scenarios/grain-store.ts';
 import { fixtureNarrator } from '../../packages/scenarios/grain-store.ts';
+import type { compileView } from '../../packages/sim/settlement-compiler.ts';
 import type { residentView, rulingView, worldTurnView } from '../../packages/sim/settlement-views.ts';
 import { objectClass } from '../../packages/sim/settlement-world.ts';
 
 // Generic deterministic stand-ins for the model, used only to test the study runner offline. They read the
-// founders' values and the view, so different founders and seeds produce different first decades.
+// founders' values and the view, so different founders and seeds produce different first decades. Rules '4' views
+// (they carry `codex`) get rules '4' answers: rulings name a codex kind, teaching and trade rulings follow the world's
+// shapes, and every initiative carries a why that cites the resident's own records. The fixture world tells kinds apart
+// by the object's words, as a model would; the engine never does.
 
 type View = ReturnType<typeof residentView>;
 const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object' | 'people'>): ActionTerms => ({ zone: null, place: null, offer: null, rule: null, ...patch });
 const hash = (text: string) => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
+/** A why that cites the resident's own records: a value when they hold one, else their temperament. */
+function whyFor(view: View, text: string): ResidentTurn['why'] {
+  const me = view.you;
+  const value = me.values[hash(me.id + view.when.year) % Math.max(1, me.values.length)];
+  if (value) return { text: text + ', because I hold to ' + value + '.', cites: { kind: 'value', ref: value } };
+  return me.temperament ? { text: text + ', as is my way.', cites: { kind: 'temperament', ref: me.temperament } } : null;
+}
 
 export function studyResident(view: View): ResidentTurn {
   const turn: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
@@ -22,7 +33,10 @@ export function studyResident(view: View): ResidentTurn {
   if (!me.seat && !me.comingOfAge) return turn;
   if (me.comingOfAge && !me.seat) {
     const free = view.zones.filter(zone => zone.freeSlots > 0).sort((a, b) => a.id.localeCompare(b.id))[0];
-    if (hash(me.id) % 2 === 0 && free) turn.initiative = terms({ verb: 'move_household', object: 'a household of my own', people: [me.id], zone: free.id });
+    if (hash(me.id) % 2 === 0 && free) {
+      turn.initiative = terms({ verb: 'move_household', object: 'a household of my own', people: [me.id], zone: free.id });
+      turn.why = whyFor(view, 'I want a household of my own');
+    }
     return turn;
   }
   const mine = view.places.filter(place => place.owners.includes(view.household.id));
@@ -35,7 +49,7 @@ export function studyResident(view: View): ResidentTurn {
     if (/common|shar|together/.test(values) && !view.places.some(place => place.archetype === 'store') && dry && others)
       turn.initiative = terms({ verb: 'build', object: 'a shared granary', people: [me.id, ...view.others.slice(0, 2).map(item => item.id)], zone: dry.id, rule: { kind: 'access', who: 'everyone', households: [], share: 'some' } });
     else if (!mine.some(place => place.archetype === 'field') && rich) turn.initiative = terms({ verb: 'build', object: hash(me.id + view.when.year) % 2 ? 'a barley field' : 'a bean garden', people: [me.id], zone: rich.id });
-    else if (!mine.some(place => place.archetype === 'dwelling') && dry) turn.initiative = terms({ verb: 'build', object: /yours|first|family/.test(values) ? 'a stout timber house' : 'a longhouse', people: [me.id], zone: dry.id });
+    else if (!mine.some(place => place.archetype === 'dwelling' && !place.id.startsWith('place:camp:')) && dry) turn.initiative = terms({ verb: 'build', object: /yours|first|family/.test(values) ? 'a stout timber house' : 'a longhouse', people: [me.id], zone: dry.id });
     else {
       const damaged = mine.find(place => place.status === 'damaged');
       if (damaged) turn.initiative = terms({ verb: 'repair', object: 'repair the ' + damaged.name.toLowerCase(), people: [me.id], place: damaged.id });
@@ -45,26 +59,92 @@ export function studyResident(view: View): ResidentTurn {
         if (learner && skill) turn.initiative = terms({ verb: 'teach', object: skill, people: [me.id, learner.id] });
       }
     }
+    if (turn.initiative) turn.why = whyFor(view, 'My household needs this');
   }
   const heir = view.household.members.filter(member => member.id !== me.id && member.age >= 16).sort((a, b) => b.age - a.age)[0];
   if (heir && (me.dying || !view.seats.find(seat => seat.yours)?.heir)) turn.handover = { heir: heir.id, message: 'Look after ' + view.household.name + ' and keep what we agreed.', promises: [] };
   if (view.others[0] && view.when.year % 4 === 0) turn.social = { to: view.others[hash(me.id) % view.others.length].id, text: 'Good work this year.', tone: /independ/.test(values) ? 'neutral' : 'warm' };
   return turn;
 }
+
+// ---------------------------------------------------------------- the fixture world
+
+const slug = (text: string) => objectClass(text).replace(/ /g, '-').slice(0, 40) || 'thing';
+const mean = (values: number[] | null) => values ? values.reduce((sum, value) => sum + value, 0) / values.length : 1;
+/** A rules '4' kind for an object, sized inside the view's bounds (as a careful world would). */
+function fixtureKind(view: ReturnType<typeof rulingView>): KindDraft {
+  const object = view.action.object.toLowerCase();
+  const resources = view.codex.resources.map(item => item.id);
+  const made = resources.find(id => !view.codex.resources.find(item => item.id === id)!.zones.length) ?? resources.find(id => id !== 'food') ?? 'food';
+  const raw = resources.find(id => id !== 'food' && id !== made) ?? 'food';
+  const base: KindDraft = { id: slug(object), name: view.action.object.replace(/^(a|an|the)\s+/i, '').slice(0, 60), renderFamily: 'hall', description: '', cost: [{ resource: raw, amount: 2 }], labor: 2, seasons: 2,
+    upkeep: [{ resource: raw, amount: 1 }], wear: .01, capacity: 10, holds: [], preserves: 0, operators: 0, inputs: [], outputs: [], seasonal: null, relieves: [], skills: [], vulnerability: [], repair: .5 };
+  if (/field|garden|orchard|plot/.test(object)) {
+    const seasonal = [.5, 1, 2, 0];
+    return { ...base, renderFamily: 'field', cost: [], upkeep: [], operators: 1, seasonal, relieves: ['food'], skills: ['farming'], vulnerability: [{ hazard: 'flood', factor: 1.2 }],
+      outputs: [{ resource: 'food', amount: Math.floor(view.bounds.outputPerWorker * .8 / mean(seasonal) * 10) / 10 }] };
+  }
+  if (/house|home|longhouse|hut/.test(object)) return { ...base, renderFamily: 'dwelling', capacity: 6, relieves: ['shelter'], skills: ['carpentry'] };
+  if (/granary|store|barn/.test(object)) return { ...base, renderFamily: 'store', capacity: Math.min(30, view.bounds.capacity), holds: ['food'], preserves: .9, relieves: ['food'] };
+  if (/workshop|forge|kiln/.test(object)) return { ...base, renderFamily: 'workshop', operators: 1, inputs: [{ resource: raw, amount: 1 }], outputs: [{ resource: made, amount: .5 }], relieves: ['materials'] };
+  return base;
+}
 export function studyRuling(view: ReturnType<typeof rulingView>): WorldRuling {
-  const kind = objectClass(view.action.object);
-  const archetype = view.target?.archetype ?? (({ store: 'store', field: 'field', dwelling: 'dwelling', water: 'water' } as const)[kind as 'store'] ?? 'workshop');
+  const v4 = 'codex' in view;
+  const kind = slug(view.action.object);
+  const words = view.action.object.toLowerCase();
+  const archetype = view.target?.archetype ?? (/field|garden/.test(words) ? 'field' : /granary|store/.test(words) ? 'store' : /house|home/.test(words) ? 'dwelling' : 'workshop');
   const effects = archetype === 'field' ? [{ kind: 'yield', target: 'self', stock: 'food', amount: 2.5, seasons: null }] : archetype === 'store' ? [{ kind: 'storage', target: 'self', stock: 'food', amount: 40, seasons: null }] : [];
-  return { feasible: true, reason: 'Within reach.', objectClass: kind, archetype, seasons: view.action.verb === 'repair' ? 1 : 2,
-    cost: { stocks: archetype === 'field' ? [] : [{ stock: 'timber' as const, amount: 2 }], labor: 2 }, odds: { success: 65, partial: 25, failure: 10 },
+  const ruling: WorldRuling = { feasible: true, reason: 'Within reach.', objectClass: kind, archetype, seasons: view.action.verb === 'repair' ? 1 : 2,
+    cost: { stocks: archetype === 'field' ? [] : [{ stock: 'timber', amount: 2 }], labor: 2 }, odds: { success: 65, partial: 25, failure: 10 },
     capacity: archetype === 'dwelling' ? 6 : archetype === 'field' ? 6 : 20, effects, risks: [] };
+  if (!v4) return ruling;
+  const flat = { ...ruling, effects: [], cost: { stocks: [], labor: 1 } };
+  if (view.action.verb === 'teach') {
+    const skill = words.trim();
+    const best = Math.max(1, ...view.people.flatMap(person => person.skills.filter(item => item.name === skill).map(item => item.level)));
+    return { ...flat, seasons: 2, effects: [{ kind: 'skill', target: null, stock: null, amount: Math.max(1, best - 1), seasons: null }] };
+  }
+  if (view.action.verb === 'repair') return { ...flat, effects: [{ kind: 'condition', target: 'self', stock: null, amount: 60, seasons: null }] };
+  if (view.action.verb === 'open_trade') {
+    const visitors = view.outsiders ?? [];
+    const offered = visitors.flatMap(item => item.offers)[0], wanted = visitors.flatMap(item => item.wants)[0];
+    return { ...flat, effects: [...(offered ? [{ kind: 'stock', target: null, stock: offered, amount: 2, seasons: null }] : []), ...(wanted ? [{ kind: 'stock', target: null, stock: wanted, amount: -1, seasons: null }] : [])] };
+  }
+  if (view.action.verb === 'build' || view.action.verb === 'repurpose') {
+    const draft = fixtureKind(view);
+    const known = view.codex.kinds.find(item => item.id === draft.id);
+    return { ...ruling, effects: [], kind: known ? known.id : null, newKind: known ? null : draft, newResources: null };
+  }
+  return { ...flat, effects: [] };
 }
 export function studyWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTurn {
   if (!view.eventsRemaining || view.year % 6 !== 4) return { events: [], note: 'Quiet.' };
   const exposed = view.zones.find(zone => zone.exposure === 'exposed');
-  return { events: [{ kind: view.year % 12 === 4 ? 'flood' : 'trader', zone: exposed?.id ?? null, severity: 2, text: 'The river rises.' }], note: 'A wet year.' };
+  const flood = view.year % 12 === 4;
+  if (!('codex' in view)) return { events: [{ kind: flood ? 'flood' : 'trader', zone: exposed?.id ?? null, severity: 2, text: 'The river rises.' }], note: 'A wet year.' };
+  if (flood) return { events: [{ kind: 'flood', zone: exposed?.id ?? null, severity: 2, text: 'The river rises.', reach: 'exposed', damage: .3,
+    effects: [{ kind: 'modifier', resource: 'food', zone: exposed?.id ?? null, amount: null, factor: .5, seasons: 2 }], arrivals: null, trade: null }], note: 'A wet year.' };
+  // Outsiders come to trade: what they want and offer is the world's; whether anyone trades is the residents'.
+  const ids = view.codex.resources.map(item => item.id).filter(id => id !== 'food');
+  return { events: [{ kind: 'traders', zone: null, severity: 1, text: 'Traders camp by the ford.', reach: 'none', damage: null, effects: null, arrivals: null,
+    trade: { wants: ids.slice(0, 1), offers: ids.slice(-1), seasons: 4 } }], note: 'Visitors.' };
 }
-export const studyAgents: ScriptedAgents = { resident: studyResident, ruling: studyRuling, worldTurn: studyWorldTurn, narrator: fixtureNarrator };
+/**
+ * The fixture compiler: a plain-language pact to pool food becomes a stock move into a store the parties own, or, with no
+ * store, from the second party's household to the first's (the helper sends food); anything else compiles to a record only.
+ */
+export function studyCompile(view: ReturnType<typeof compileView>): RuleCompile {
+  const empty: RuleCompile = { who: 'the parties', what: view.rule.text, amount: '', when: '', breach: '', effects: [], note: '' };
+  if (!/pool|common|share/.test(view.rule.text.toLowerCase())) return empty;
+  const houses = [...new Set(view.parties.map(item => item.household))];
+  const store = view.places.find(place => place.status === 'in_use' && place.owners.some(owner => houses.includes(owner.id)) && 'food' in place.holdings);
+  const move = store ? { from: null, to: store.id } : houses.length > 1 ? { from: houses[1], to: houses[0] } : null;
+  if (!move) return empty;
+  return { ...empty, amount: 'one unit', when: 'each season', breach: 'raised with the parties',
+    effects: [{ kind: 'stock_move', ...move, resource: 'food', amount: 1, place: null, skill: null }] };
+}
+export const studyAgents: ScriptedAgents = { resident: studyResident, ruling: studyRuling, worldTurn: studyWorldTurn, narrator: fixtureNarrator, compile: studyCompile };
 
 /**
  * A chatty stand-in modelled on the phase 3 live runs: every turn it answers every thread (often by restating a
@@ -98,12 +178,17 @@ export function chattyResident(view: View): ResidentTurn {
       const partner = others[hash(salt + 'p') % others.length];
       const place = view.places.find(item => item.owners.includes(view.household.id) && ['in_use', 'damaged'].includes(item.status));
       const zone = view.zones.filter(item => item.freeSlots > 0).sort((a, b) => a.id.localeCompare(b.id))[hash(salt + 'z') % Math.max(1, view.zones.length)] ?? view.zones.find(item => item.freeSlots > 0);
-      const pick = hash(salt + 'k') % 4;
+      const resources = Object.keys(view.household.stocks).filter(id => (view.household.stocks[id] ?? 0) > 1).sort();
+      const pick = hash(salt + 'k') % 5;
       if (pick === 0 && place) turn.initiative = terms({ verb: 'set_rule', object: 'shares at the ' + place.name.toLowerCase(), people: [me.id, partner.id], place: place.id,
         rule: { kind: 'access', who: 'named', households: [view.household.id, partner.household], share: 'some' } });
-      else if (pick === 1) turn.initiative = terms({ verb: 'form_agreement', object: 'help each other at harvest', people: [me.id, partner.id] });
+      else if (pick === 1) turn.initiative = { ...terms({ verb: 'form_agreement', object: 'help each other at harvest', people: [me.id, (others.find(item => item.household !== view.household.id) ?? partner).id] }),
+        ...('codex' in view ? { wording: 'Each of our households pools some food in the common store every season.' } : {}) };
       else if (pick === 2 && zone) turn.initiative = terms({ verb: 'build', object: 'a shared workshop', people: [me.id, partner.id], zone: zone.id });
+      else if (pick === 3 && 'codex' in view && resources.length && partner.household !== view.household.id) turn.initiative = { ...terms({ verb: 'open_trade', object: 'an exchange between our households', people: [me.id, partner.id] }),
+        offer: { stock: resources[hash(salt + 'o') % resources.length], share: 'some' }, want: { stock: 'food', share: 'some' } };
       else turn.initiative = terms({ verb: 'teach', object: me.skills[0]?.name ?? 'farming', people: [me.id, partner.id] });
+      turn.why = whyFor(view, 'This is how I want us to live');
     }
   }
   return turn;

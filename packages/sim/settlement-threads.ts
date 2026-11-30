@@ -2,7 +2,7 @@ import type { World } from '../contracts/index.ts';
 import type { ActionTerms, AgencyState, BudgetNote, ReopenCondition, Reply, ResidentTurn, Thread, Tier, Wake, WhyRecord } from '../contracts/settlement.ts';
 import { consequentialPerSeason } from './settlement-budget.ts';
 import {
-  clamp, describeTerms, eraOf, feedback, isAdult, markUseful, nameOf, order, ownerless, ownersHouseholds, placeOwnerVoices, seatHolderOf, seatHolders, st, voiceOf, voicesActive, w, wake, when,
+  clamp, describeTerms, eraOf, feedback, isAdult, markUseful, nameOf, order, outsidersHere, ownerless, ownersHouseholds, placeOwnerVoices, seatHolderOf, seatHolders, st, tradeCounterparty, voiceOf, voicesActive, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { claimOrder, execute, nameHeir } from './settlement-actions.ts';
@@ -35,8 +35,6 @@ export function threadDue(world: World, thread: Thread) {
 export const hasTerms = (thread: Thread) => !!thread.revisions.at(-1)?.terms;
 // A12 (removed): there is no standing stance. Nobody consents on anyone's behalf; under thrift the pacing governor may
 // only defer a thread's round to a later season.
-/** A12 (removed): kept only so existing imports compile; always empty. Nobody accepts on anyone's behalf. */
-export const standingAccepts = (_world: World): { thread: string; person: string }[] => [];
 
 // ---------------------------------------------------------------- agency bookkeeping (Stream B)
 
@@ -200,6 +198,12 @@ function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?:
   if (terms.verb === 'claim' && terms.place && !ownerless(world, world.places![terms.place])) return { problem: 'That place still has living owners; ask them instead of claiming it.' };
   if (terms.verb === 'move_household' && !terms.zone && !terms.rule?.households.length) return { problem: 'Name a zone to move to, or the household to join (rule households).' };
   if (terms.rule) for (const house of terms.rule.households) if (!world.households?.[house]) return { problem: 'Unknown household ' + house + '.' };
+  for (const side of [terms.offer, terms.want]) if (side && !world.codexResources?.[side.stock]) return { problem: 'Unknown resource ' + side.stock + '.' };
+  // E12 (residents): a trade needs someone to trade with: people of another household, or outsiders the world has brought.
+  if (terms.verb === 'open_trade') {
+    if (!terms.offer && !terms.want) return { problem: 'Say what your household gives (offer) and what it asks for in return (want).' };
+    if (!tradeCounterparty(world, person, terms) && !outsidersHere(world, terms.zone).length) return { problem: 'There is no one to trade with: name people of another household, or wait until outsiders come.' };
+  }
   return { terms: { ...terms, people } };
 }
 /**
@@ -216,8 +220,9 @@ export function affectedParties(world: World, person: string, terms: ActionTerms
   const parties = new Set<string>();
   const proposer = world.people![person];
   for (const id of terms.people) { if (id === person) continue; const voice = voiceOf(world, id); if (voice) parties.add(voice); }
-  // Someone without a seat acts with their household's stocks and name, so its seat holder is asked (moving out is their own affair).
-  if (!proposer.seat && terms.verb !== 'move_household') { const own = seatHolderOf(world, proposer.household); if (own) parties.add(own); }
+  // Someone without a seat acts with their household's stocks and name, so its seat holder is asked. Moving out is their own
+  // affair, unless the move takes part of the household's stocks (E6: an `offer` in the move terms).
+  if (!proposer.seat && (terms.verb !== 'move_household' || terms.offer)) { const own = seatHolderOf(world, proposer.household); if (own) parties.add(own); }
   // Rules about the seats themselves, a claim on a vacant seat, or on an ownerless place concern every seat.
   if (terms.rule?.kind === 'succession' || seatClaim(terms) || (terms.verb === 'claim' && terms.place)) for (const holder of seatHolders(world)) parties.add(holder);
   const place = terms.place ? world.places?.[terms.place] : undefined;

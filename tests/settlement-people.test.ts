@@ -12,6 +12,8 @@ import { defaultFounders, prepareSettlement } from '../packages/sim/settlement.t
 import type { Ctx } from '../packages/sim/settlement.ts';
 import { die, mortality } from '../packages/sim/settlement-people.ts';
 import { residentView } from '../packages/sim/settlement-views.ts';
+import { isFoundingPlace, placesAt } from '../packages/sim/settlement-history.ts';
+import { eraHighlights } from '../packages/sim/settlement-read.ts';
 
 type View = ReturnType<typeof residentView>;
 const empty = (): ResidentTurn => ({ replies: [], initiative: null, messages: [], social: null, note: null, handover: null });
@@ -178,8 +180,17 @@ test('starter scenarios are starting conditions only and validate', () => {
     assert.equal(scenario.setup.script, undefined, 'no scripted agents');
     assert.ok(scenario.setup.terrain);
     const world = playScripted('s-' + scenario.id, { ...scenario.setup, years: 1, script: 'quiet' }, scripts.quiet).at(-1)!.state;
-    // Rules '4' (P3, Stream A): the only places at founding are each household's camp, a codex kind that wears.
-    assert.ok(Object.values(world.places!).every(place => place.kind === 'camp' && place.project === null), 'nothing but the founding camps is pre-built');
+    // Rules '4' (P3): each household starts with its founding camp, the terrain's shelter kind that wears without upkeep.
+    // A camp is a founding condition, not a resident build: camps are allowed, and nothing else stands at the start.
+    const places = Object.values(world.places!);
+    assert.deepEqual(places.map(place => place.id).sort(), Object.keys(world.households!).map(house => 'place:camp:' + house).sort(), 'one founding camp per household');
+    for (const place of places) {
+      assert.equal(place.kind, 'camp');
+      assert.ok(isFoundingPlace(place), 'no project and no builders: no resident decided it');
+      assert.match(place.history[0].text, /founding condition/);
+    }
+    assert.ok(placesAt(world).every(place => place.founding), 'the viewer labels every camp a founding condition');
+    assert.equal(eraHighlights(world, 0).counts.built, 0, 'era summaries never count a founding camp as built');
     assert.equal(Object.values(world.settlementRules!).filter(rule => !rule.engineDefault).length, 0, 'no rule is pre-set');
   }
   const divided = scenarios.find(item => item.id === 'divided-founders')!.setup.founders;

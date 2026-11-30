@@ -131,7 +131,8 @@ export default function SettlementMap({ world, places, villagers = [], diff, yea
         ref={element => { if (element) labels.current.set(place.id, element); else labels.current.delete(place.id); }}
         data-closed={place.status === 'damaged' || place.status === 'abandoned'} data-diff={diff?.get(place.id)} data-ruled={!!place.access}
         data-family={place.archetype} data-kind={place.kind?.id} data-stalled={!!place.stalled}
-        title={'History of ' + place.name + ' (' + (place.kind ? place.kind.name + ', ' : '') + label(place.archetype) + ')' + (place.stalled ? ' · stalled: ' + place.stalled.reason : '')}
+        data-founding={!!place.founding}
+        title={'History of ' + place.name + ' (' + (place.kind ? place.kind.name + ', ' : '') + label(place.archetype) + ')' + (place.founding ? ' · a founding condition, not built by a decision' : '') + (place.stalled ? ' · stalled: ' + place.stalled.reason : '')}
         onClick={() => select(place.id)}>{place.access && <span aria-label="rule-governed">⚑ </span>}{place.stalled && <span aria-label="stalled site">⏸ </span>}{place.name}</button>)}
       <div className="map-controls"><button title="Zoom in" aria-label="Zoom in" onClick={() => commands.current.zoom(1.2)}><Plus size={15}/></button><button title="Zoom out" aria-label="Zoom out" onClick={() => commands.current.zoom(1 / 1.2)}><Minus size={15}/></button><button title="Reset camera" aria-label="Reset camera" onClick={() => commands.current.reset()}><Crosshair size={14}/></button></div>
     </div>

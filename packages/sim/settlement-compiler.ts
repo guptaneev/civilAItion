@@ -1,5 +1,5 @@
 import type { World } from '../contracts/index.ts';
-import { compiledEffectKinds, ruleCompileSchema, shareFraction, stocks } from '../contracts/settlement.ts';
+import { compiledEffectKinds, ruleCompileSchema, shareFraction } from '../contracts/settlement.ts';
 import type { ActionTerms, CallResult, CompiledEffect, CompiledRule, CompileState, RuleApplication, RuleCompile, SeatId, SettlementRule, Thread } from '../contracts/settlement.ts';
 import {
   clamp, feedback, householdName, isAdult, nameOf, order, ownersHouseholds, placeOwnerVoices, round2, seatHolderOf, seatHolders, seatOrder, st, voiceOf, w, wake, when,
@@ -64,7 +64,8 @@ export function compileView(world: World, ruleId: string) {
   const partyHouses = new Set(parties.map(id => world.people![id].household));
   const places = Object.values(world.places ?? {}).filter(place => place.status !== 'abandoned'
     && (rule.places.includes(place.id) || ownersHouseholds(place).some(house => partyHouses.has(house)) || Object.values(place.holdings).some(amount => (amount ?? 0) > 0)));
-  const resources = Object.keys(world.codexResources ?? {}).length ? Object.keys(world.codexResources!) : [...stocks];
+  // E1: the run's resources are its codex.
+  const resources = Object.keys(world.codexResources ?? {});
   return {
     rule: { id: rule.id, kind: rule.kind, text: rule.compile?.text ?? rule.text, year: st(world).clock.year },
     parties: parties.map(id => ({ id, name: nameOf(world, id), household: world.people![id].household, seat: world.people![id].seat })),
@@ -81,7 +82,7 @@ export function compileView(world: World, ruleId: string) {
 // ---------------------------------------------------------------- validation
 
 type Checked = { ok: true; effects: CompiledEffect[]; parties: string[] } | { ok: false; reason: string };
-const resourceKnown = (world: World, id: string) => !!world.codexResources?.[id] || (stocks as readonly string[]).includes(id);
+const resourceKnown = (world: World, id: string) => !!world.codexResources?.[id];
 const holderKnown = (world: World, id: string) => !!world.households?.[id] || !!world.places?.[id];
 /** Next free seat id for a new seat: `seat-` plus one more than the highest numbered seat. */
 export function nextSeatId(world: World, taken: Set<string> = new Set()) {
@@ -326,10 +327,13 @@ function moveStock(ctx: Ctx, ruleId: string, effect: CompiledEffect) {
         else draft.places![to].holdings[resource] = round2((draft.places![to].holdings[resource] ?? 0) + moved);
       }
       const target = draft.settlementRules![ruleId];
+      // Plumbing (pacing): a breach wakes the parties when it begins; while the same source keeps falling short it is
+      // recorded each season but wakes no one again (a standing breach would otherwise call every party every season).
+      const continuing = [...(target.applied ?? [])].reverse().find(item => item.effect === effect.kind && item.from === from && item.to === to)?.breach === true;
       target.applied = [...(target.applied ?? []), { ...when(draft), effect: effect.kind, place: draft.places?.[to] ? to : draft.places?.[from] ? from : null, resource, amount: moved,
         from, to, seat: null, breach }].slice(-appliedLogCap);
       // A breach wakes the parties; what follows (forgiveness, a new rule, a grudge) is theirs to decide. No trust changes here.
-      if (breach) for (const party of target.parties) wake(draft, party, 'Breach of "' + target.text + '": ' + holderName(draft, from) + ' owed ' + amount + ' ' + resource + ' and gave ' + moved + '.', ruleId, null, 'broken_promise');
+      if (breach && !continuing) for (const party of target.parties) wake(draft, party, 'Breach of "' + target.text + '": ' + holderName(draft, from) + ' owed ' + amount + ' ' + resource + ' and gave ' + moved + '.', ruleId, null, 'broken_promise');
     });
   }
 }
