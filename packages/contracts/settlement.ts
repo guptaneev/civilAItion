@@ -10,7 +10,7 @@ export const settlementEngine = 'settlement-v1' as const;
  * (packages/sim/settlement-engine.ts dispatches). Bump `rules` only with a new frozen copy of the engine it replaces.
  */
 /** `turn`, `ruling` and `worldTurn` move with their provider shapes (resident turn v2, world ruling v3, world turn v3 at rules '4'). */
-export const settlementVersions = { engine: settlementEngine, rules: '4', turn: '3', ruling: '3', worldTurn: '3', narrator: '1' } as const;
+export const settlementVersions = { engine: settlementEngine, rules: '4', turn: '4', ruling: '3', worldTurn: '3', narrator: '1' } as const;
 export type SettlementVersions = { engine: typeof settlementEngine; rules: string; turn: string; ruling: string; worldTurn: string; narrator: string };
 /** settlement-v1 runs may hold far more scenes than legacy runs (one scene is one season batch or one round). */
 export const settlementSceneLimit = 9000;
@@ -69,7 +69,8 @@ export type Verb = typeof verbs[number];
  * Verbs whose physical outcome the world agent rules on. Everything else is a social act the engine records. Teaching
  * (P9) is ruled per skill: the world says how long it takes and what level a learner reaches.
  */
-export const physicalVerbs: readonly Verb[] = ['build', 'repair', 'repurpose', 'explore', 'open_trade', 'other', 'teach'];
+/** M4 (wave 2): `other` is a social act, not physics: it opens a thread and goes to the rule compiler, never to a world ruling. */
+export const physicalVerbs: readonly Verb[] = ['build', 'repair', 'repurpose', 'explore', 'open_trade', 'teach'];
 
 export const hazardLevels = ['calm', 'normal', 'harsh'] as const;
 export type HazardLevel = typeof hazardLevels[number];
@@ -298,13 +299,19 @@ const residentTurnFields = {
     temperament: sourcedText(120).nullable(),
     traits: z.array(z.strictObject({ trait: z.string().trim().min(1).max(40), text: z.string().trim().min(1).max(160), from: personIdSchema.nullable() })).max(6),
   }).nullable(),
+  /**
+   * Stream B (H2, wave 2): the labour plan for the resident's own household, applied only when they hold its voice. Null
+   * leaves the plan as it is; an empty list clears it. Same shape as Stream A's `labourPlanSchema` (declared later in this
+   * file, so it is spelled out here to avoid a load-order error).
+   */
+  labour: z.array(z.strictObject({ target: z.string().trim().min(1).max(90), share: z.enum(['some', 'most', 'all']) })).max(8).nullable(),
 };
-export const residentTurnSchema = withNulls(z.strictObject(residentTurnFields), ['why', 'partner', 'names', 'formation']);
+export const residentTurnSchema = withNulls(z.strictObject(residentTurnFields), ['why', 'partner', 'names', 'formation', 'labour']);
 type TurnShape = z.infer<z.ZodObject<typeof residentTurnFields>>;
 /** The fields Stream B added are optional in the type (older recorded and scripted turns omit them). */
-export type ResidentTurn = Omit<TurnShape, 'replies' | 'initiative' | 'why' | 'partner' | 'names' | 'formation'> & {
+export type ResidentTurn = Omit<TurnShape, 'replies' | 'initiative' | 'why' | 'partner' | 'names' | 'formation' | 'labour'> & {
   replies: Reply[]; initiative: ActionTerms | null;
-  why?: TurnShape['why']; partner?: TurnShape['partner']; names?: TurnShape['names']; formation?: TurnShape['formation'];
+  why?: TurnShape['why']; partner?: TurnShape['partner']; names?: TurnShape['names']; formation?: TurnShape['formation']; labour?: TurnShape['labour'];
 };
 
 // ---------------------------------------------------------------- world agent
@@ -408,7 +415,9 @@ export type Seat = { id: SeatId; holder: PersonId | null; heir?: PersonId | null
   history: { holder: PersonId; from: number; to: number | null; reason: string }[] };
 export type Household = { id: string; name: string; members: PersonId[]; stocks: Stocks; home: string | null; zone: string; unmet: number;
   /** Short seasons so far this year (births, deaths and departures read it). */
-  shortSeasons?: number };
+  shortSeasons?: number;
+  /** Stream A (H2, wave 2): the household's own labour plan, set by its voice (see `LabourPlan` in the Stream A section). Absent: the day-0 default (Law, counted). */
+  labour?: LabourPlan };
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
   year: number; season: number;
@@ -453,9 +462,13 @@ export type Thread = {
   seasonRounds?: { minute: number; count: number };
   /** Stream B: the proposer's reason for the initiative and what it cited (checked against their own records). */
   why?: WhyRecord | null;
+  /** Stream C (H1, wave 2): what the thread decides under the constitution (absent: read from its latest terms). */
+  scope?: ConstitutionScope;
 };
 export type SettlementRule = {
-  id: string; kind: 'access' | 'ownership' | 'sharing' | 'succession' | 'agreement' | 'custom' | 'role'; text: string;
+  id: string; kind: 'access' | 'ownership' | 'sharing' | 'succession' | 'agreement' | 'custom' | 'role'
+    /** Stream C (H1, wave 2): a compiled change to the decision procedure. */
+    | 'constitution'; text: string;
   /** True for a world fact the engine applies until residents decide otherwise. */
   engineDefault?: boolean;
   /** Stream C: the world's compiled form of the rule's text, in effect once every party has accepted it. */
@@ -534,6 +547,10 @@ export type SettlementState = {
   /** Stream A: zone resource pools and the economy monitor (rules '4'). */
   economy?: EconomyState;
   monitor?: MonitorState;
+  /** Stream G (H3, wave 2): how often each Law fallback decided an outcome, by inventory row (see `FallbackTally`). */
+  fallbacks?: Record<string, FallbackTally>;
+  /** Stream C (H1, wave 2): the decision procedure (see `Constitution`). Absent: the day-0 default (`dayZeroConstitution`). */
+  constitution?: Constitution;
 };
 /**
  * Pacing governor state. The server computes each season's allowance (resident calls) from the era's remaining dollars,
@@ -747,13 +764,19 @@ export type CodexRevision = {
 /** Zone resource pools, and a pending world correction requested by the monitor. */
 export type EconomyState = {
   pools: Record<string, Record<ResourceId, number>>;
-  correction: { reason: string; metric: string; value: number; requested: When; kinds: string[] } | null;
+  correction: { reason: string; metric: string; value: number; requested: When; kinds: string[];
+    /** E22 (wave 2): 'treadmill' when one action on one kind dominates, or one resource blocks most stalled builds; 'bounds' (or absent) for the E20 bounds. */
+    trigger?: 'bounds' | 'treadmill'; resources?: ResourceId[] } | null;
   /** Seeded rotation offset for shortage withdrawals (O5). */
   rotation: number;
   /** Last season's places that ran short of inputs (or hands), with what they lacked. */
   short?: Record<string, string[]>;
   /** E12: outsiders the world described who are here to trade (until the season counter passes `until`). */
   outsiders?: Outsiders[];
+  /** E23 (wave 2): who wrote the founding conditions: the world (a recorded `terrainSpec`), or a preset's fallback numbers (counted once). */
+  founding?: { source: 'world' | 'preset'; counted: boolean };
+  /** E22 (wave 2): physical initiatives (projects) by the year they were first ruled on, kept for the treadmill monitor's window. */
+  initiatives?: { project: string; year: number }[];
 };
 /** Visiting traders a world event brought: what they want and offer, where (null: anywhere), and until when. */
 export type Outsiders = { event: string; kind: string; zone: string | null; wants: ResourceId[]; offers: ResourceId[]; until: number };
@@ -764,6 +787,19 @@ export type MonitorState = {
 };
 /** A stalled build: what it waits on, since when, and when it was last touched (abandoned after a law number of years). */
 export type ProjectStall = { reason: string; waitingOn: ResourceId[]; since: When; touched: When };
+/**
+ * H2 (wave 2): a household's labour plan. Each entry puts a share of the household's workers on a target: a land
+ * resource id (they gather it) or a place id the household keeps or owns (they tend it). Shares are coarse words
+ * (A6): some / most / all of the hands still free when the entry is reached, in the order the household wrote them.
+ * The resident-turn field `labour` (Stream B) sets it for the resident's own household when they hold its voice.
+ */
+export const labourShares = ['some', 'most', 'all'] as const;
+export const labourEntrySchema = z.strictObject({ target: z.string().trim().min(1).max(90), share: z.enum(labourShares) });
+export const labourPlanSchema = z.array(labourEntrySchema).max(8);
+export type LabourEntry = z.infer<typeof labourEntrySchema>;
+export type LabourPlan = LabourEntry[];
+/** What `labourOptions(world, house)` lists for the view: targets only, never a recommendation. */
+export type LabourOption = { target: string; kind: 'resource' | 'place'; name: string; zones?: string[]; workers?: number };
 /** The resources of a terrain, as codex entries. */
 export const initialResources = (resources: ResourceDraft[]): Resource[] => resources.map(item => ({ id: item.id, name: item.name, zones: [...item.zones],
   regrowth: item.regrowth, spoilage: item.spoilage, pool: item.pool, wild: [...item.wild], createdBy: 'founding', version: 1, description: item.description }));
@@ -787,6 +823,13 @@ export const behaviorProfileSchema = z.strictObject({
   terrainInstructions: z.string().min(1).optional(),
   /** Trait name -> how to describe it in a view (descriptions, never numbers). */
   traitDescriptions: z.record(z.string().max(40), z.string().max(400)),
+  /** Stream A (wave 2): the world's instructions for founding conditions, if the profile carries them. */
+  foundingInstructions: z.string().min(1).optional(),
+  /**
+   * L4 (wave 2, v4 and later): per-person variety beyond the persona text. Each resident's reasoning effort is drawn once,
+   * by the run seed and their id, from `efforts`, and recorded on the person (`PersonAgency.style`).
+   */
+  residentVariety: z.strictObject({ efforts: z.array(z.enum(['low', 'medium', 'high'])).min(1).max(6) }).optional(),
 });
 export type BehaviorProfile = z.infer<typeof behaviorProfileSchema>;
 /** Trait name -> a short description ("slow to trust strangers"). */
@@ -805,9 +848,12 @@ export type PersonAgency = {
   formed?: number; formedBy?: 'turn' | 'law' | 'setup';
   /** P7: the parent who named them. */
   namedBy?: PersonId | null;
-  /** A: the minute the engine last re-asked after a too-small initiative (once a season). */
+  /** A: the minute the engine last re-asked after a too-small initiative (once a season). Unused from wave 2 (the world judges the five-year test). */
   reprompted?: number;
+  /** L4 (wave 2): the reasoning effort this person's calls use, drawn once by seed from the profile's `residentVariety` and recorded here. */
+  style?: { effort: ResidentEffort };
 };
+export type ResidentEffort = 'low' | 'medium' | 'high';
 /** Run-level agency tallies: initiatives and how many cited the resident's own records, yearly reviews, shortfall streaks. */
 export type AgencyState = {
   initiatives: number; cited: number; citedBy: Partial<Record<WhyKind, number>>;
@@ -847,6 +893,8 @@ export type CompiledRule = {
   effects: CompiledEffect[];
   /** Parties who have accepted the compiled form; it takes effect when every party has. */
   acceptedBy: PersonId[];
+  /** H1 (wave 2): the change to the decision procedure, if the text makes one (decided under the `constitution` scope). */
+  constitution?: ConstitutionChange | null;
 };
 /**
  * Where a rule's compilation stands. pending: awaiting the world call (`key` in SettlementInput.compilations);
@@ -864,19 +912,93 @@ export type CompileState = {
 /** One time a compiled effect fired (Stream G's "institutions matter" gate reads this). */
 export type RuleApplication = { year: number; season: number; effect: CompiledEffectKind; place: string | null; resource: string | null; amount: number | null;
   from: string | null; to: string | null; seat: SeatId | null; breach: boolean };
+/**
+ * H1 (wave 2): the settlement's constitution, the decision procedure itself. Residents change it only by a compiled rule
+ * of kind `constitution` that passes under the current constitution's own `constitution` scope. Day 0 reproduces the
+ * old fixed procedure and every field still at day 0 is listed in `defaults` (Law fallback rows K1..K8, counted with
+ * `countFallback` each time a default decides something).
+ *
+ * Scopes (what a decision is about):
+ * - household: an action that touches only the proposer's own household (and people named in it);
+ * - shared: an action that touches other households' people, places or zones;
+ * - rules: setting or changing a rule, custom, agreement or institution;
+ * - seats: creating, removing or filling a seat, and voice petitions;
+ * - petition: a household with no voice asking for one (a new seat for one of its members), when `petitions` is on;
+ * - constitution: changing this constitution.
+ */
+export const constitutionScopes = ['household', 'shared', 'rules', 'seats', 'petition', 'constitution'] as const;
+export type ConstitutionScope = typeof constitutionScopes[number];
+/**
+ * Who decides a scope. parties: the people the action touches (their voices); seats: every living seat holder;
+ * households: one voice per household; adults: every living adult; group: the members of `group`.
+ */
+export const deciderKinds = ['parties', 'seats', 'households', 'adults', 'group'] as const;
+/**
+ * How many of the deciders must accept. all: every one (a decline from any refuses a routine thread, as at day 0);
+ * majority: more than half of those who answered, once at least half have answered; share: at least `share` (0..1) of
+ * the deciders; office: the holder of `office` alone decides.
+ */
+export const thresholdKinds = ['all', 'majority', 'share', 'office'] as const;
+export const consentRuleSchema = z.strictObject({
+  deciders: z.enum(deciderKinds), group: z.string().max(60).nullable(), threshold: z.enum(thresholdKinds),
+  share: z.number().min(0).max(1).nullable(), office: z.string().max(60).nullable(),
+});
+export type ConsentRule = z.infer<typeof consentRuleSchema>;
+/** Who may take an initiative at all (pacing limits such as the yearly review are separate). */
+export const initiatorKinds = ['everyone', 'adults', 'seats', 'group'] as const;
+/** Who speaks for a household: its seat holder (day 0), its eldest adult, or each adult for themselves. */
+export const voiceKinds = ['seat', 'eldest', 'self'] as const;
+/** How a vacant seat is filled: hereditary (the holder's heir, else the household's default), election (the `seats` scope decides among claimants), appointed (the office holder names), vacant (left for residents to claim). */
+export const successionKinds = ['hereditary', 'election', 'appointed', 'vacant'] as const;
+export const constitutionChangeSchema = z.strictObject({
+  initiate: z.strictObject({ who: z.enum(initiatorKinds), group: z.string().max(60).nullable(), householdConsent: z.boolean() }).nullable(),
+  consent: z.array(z.strictObject({ scope: z.enum(constitutionScopes), rule: consentRuleSchema })).max(6).nullable(),
+  voice: z.enum(voiceKinds).nullable(),
+  /** Groups to create or replace (a council, an assembly), by id; members are person ids, `seats` adds every seat holder. */
+  groups: z.array(z.strictObject({ id: z.string().max(60), name: z.string().max(80), members: z.array(z.string().max(60)).max(24), seats: z.boolean() })).max(4).nullable(),
+  /** Offices to create or fill (a chief, an elder), by id; `holder` null leaves it vacant until the `seats` scope fills it. */
+  offices: z.array(z.strictObject({ id: z.string().max(60), name: z.string().max(80), holder: z.string().max(60).nullable() })).max(4).nullable(),
+  /** Whether a household with no voice in the seats may petition for one (decided by the `seats` scope). */
+  petitions: z.boolean().nullable(),
+  succession: z.strictObject({ kind: z.enum(successionKinds), office: z.string().max(60).nullable(), text: z.string().max(300) }).nullable(),
+});
+/** A compiled constitutional change: every field null means unchanged. Never trust, relationships or anyone's choices. */
+export type ConstitutionChange = z.infer<typeof constitutionChangeSchema>;
+export type Constitution = {
+  version: number;
+  initiate: { who: typeof initiatorKinds[number]; group: string | null; householdConsent: boolean };
+  consent: Record<ConstitutionScope, ConsentRule>;
+  voice: typeof voiceKinds[number];
+  groups: Record<string, { id: string; name: string; members: PersonId[]; seats: boolean }>;
+  offices: Record<string, { id: string; name: string; holder: PersonId | null }>;
+  petitions: boolean;
+  succession: { kind: typeof successionKinds[number]; office: string | null; text: string };
+  /** Fields still at their labelled day-0 default (Law fallback rows); a field leaves the list when residents change it. */
+  defaults: string[];
+  /** Each adopted change: the rule and thread it came from. */
+  history: { version: number; rule: string | null; thread: string | null; year: number; season: number; text: string }[];
+};
+/** H1 (Plumbing classification): verbs whose agreement makes or changes a rule, custom, agreement or institution (the `rules` scope). `other` is a social act the compiler reads (M4). */
+export const ruleVerbs: readonly Verb[] = ['set_rule', 'change_rule', 'form_agreement', 'amend_agreement', 'end_agreement', 'found_custom', 'other'];
+/** H1 (Plumbing classification): role verbs that can concern a seat or its succession. */
+export const roleVerbs: readonly Verb[] = ['take_role', 'hand_over_role'];
 /** Provider shape `rule_compile`: the world's compiled form of one plain-language rule, custom or institution. */
-export const ruleCompileSchema = z.strictObject({
+export const ruleCompileSchema = withNulls(z.strictObject({
   who: z.string().max(200), what: z.string().max(300), amount: z.string().max(120), when: z.string().max(120), breach: z.string().max(300),
   effects: z.array(compiledEffectSchema).max(6),
   note: z.string().max(300),
-});
-export type RuleCompile = z.infer<typeof ruleCompileSchema>;
+  /** H1 (wave 2): a change to the decision procedure (null: the text changes no procedure). Older recorded answers omit it. */
+  constitution: constitutionChangeSchema.nullable(),
+}), ['constitution']);
+/** Older recorded and scripted answers omit `constitution` (the schema fills it with null). */
+export type RuleCompile = Omit<z.infer<typeof ruleCompileSchema>, 'constitution'> & { constitution?: ConstitutionChange | null };
 
 // Stream C: `termsCFields` is defined above `actionTermsSchema` (the resident-turn block extends it).
 export const termsCSchema = z.strictObject(termsCFields);
 export type ActionTermsC = Partial<z.infer<typeof termsCSchema>>;
 /** What `ownershipFromTerms` returns: owners, the keeper (household and person) and output shares (fractions summing to 1). */
 export type Ownership = { owners: Owner[]; keeper: { household: string; person: PersonId } | null; shares: Record<string, number> | null };
+
 
 // ==== Stream G: beats
 // Story beats are detected from the records afterwards (no model calls) and are read-side only: they are never stored
@@ -893,3 +1015,11 @@ export type Beat = {
   /** Record ids (threads, rules, places, events, people) the beat was detected from. */
   records: string[]; people: PersonId[]; summary: string;
 };
+
+/**
+ * H3 (wave 2): one inventory row's fallback tally, written by `countFallback(draft, rowId, fired?)` in settlement-core.ts.
+ * `outcomes` counts every outcome of the row's kind (a build's owners, a household's season of labour, a succession...);
+ * `fired` counts those the labelled day-0 default decided because the agents were silent. Call with `fired = false`
+ * when the agents decided it, so the share can be read. `byYear` is the same pair per year (the gates read windows).
+ */
+export type FallbackTally = { fired: number; outcomes: number; byYear?: Record<string, [fired: number, outcomes: number]> };

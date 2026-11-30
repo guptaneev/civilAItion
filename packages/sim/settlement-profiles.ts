@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { seedNumber } from '../scenarios/index.ts';
 import type { World } from '../contracts/index.ts';
+import { verbs } from '../contracts/settlement.ts';
+import type { Verb } from '../contracts/settlement.ts';
 import { behaviorProfileSchema } from '../contracts/settlement.ts';
 import type { BehaviorProfile, ProfileRef } from '../contracts/settlement.ts';
 
@@ -7,8 +10,8 @@ import type { BehaviorProfile, ProfileRef } from '../contracts/settlement.ts';
 // `<id>.json` holds the current version of a profile, and `<id>@<version>.json` keeps a version a run has recorded
 // once the current file moves on. A run records the id and version it used, so replay and comparison stay exact.
 
-/** New runs use this profile version. Version 1 (the rules '3' text, verbatim) and version 2 are archived as default@1.json and default@2.json. */
-export const defaultProfileRef: ProfileRef = { id: 'default', version: '3' };
+/** New runs use this profile version. Versions 1 (the rules '3' text, verbatim), 2 and 3 are archived as default@<version>.json. */
+export const defaultProfileRef: ProfileRef = { id: 'default', version: '4' };
 const directory = new URL('../scenarios/profiles/', import.meta.url);
 const loaded = new Map<string, BehaviorProfile>();
 
@@ -43,4 +46,19 @@ export function seatPhrase(world: World) {
 /** A profile's resident instructions for this world: placeholders filled from live state, nothing else changed. */
 export function residentInstructionsFor(world: World, profile: BehaviorProfile = profileOf(world)) {
   return profile.residentInstructions.replaceAll('{seats}', seatPhrase(world));
+}
+
+/**
+ * M3 (wave 2): the verbs a resident's view lists, in an order drawn from the run seed and the call's id (a seeded
+ * Fisher-Yates shuffle), so no verb comes first by construction. The order is a pure function of recorded state, so
+ * replay sees the same list; `verbsShuffled` is recorded in the view itself.
+ */
+// PLUMBING A4 (Stream B): the order is seeded per call; the verb list itself stays the fixed plumbing list.
+export function verbOrder(world: World, callId: string): Verb[] {
+  const list = [...verbs];
+  for (let index = list.length - 1; index > 0; index--) {
+    const pick = seedNumber(world.seed + ':verbs:' + callId + ':' + index) % (index + 1);
+    [list[index], list[pick]] = [list[pick], list[index]];
+  }
+  return list;
 }

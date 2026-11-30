@@ -3,9 +3,9 @@ import type { Frontier, Run, Scene, World } from '../../packages/contracts/index
 import { defaultSettlementSpendCap } from '../../packages/contracts/limits.ts';
 import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
 import type { RuleCompile } from '../../packages/contracts/settlement.ts';
-import type { ProfileRef, TerrainSpec } from '../../packages/contracts/settlement.ts';
+import type { ProfileRef, ResidentEffort, TerrainSpec } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
-import { providerSchema, settlementReserve, shapeLimits } from '../../packages/agency/provider.ts';
+import { effortMax, providerSchema, settlementReserve } from '../../packages/agency/provider.ts';
 import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
 import { scripts, scriptedSettlementInput } from '../../packages/scenarios/grain-store.ts';
@@ -16,13 +16,14 @@ import { currentEngine, engineFor } from '../../packages/sim/settlement-engine.t
 import { budgetConfig, defaultCallCost, eraStatus, planCall, seasonAllowance } from '../../packages/sim/settlement-budget.ts';
 import type { Category } from '../../packages/sim/settlement-budget.ts';
 import { placeHistory, placesAt, threadTranscript } from '../../packages/sim/settlement-history.ts';
+import { residentEffort } from '../../packages/sim/settlement-people.ts';
 import { narratorInstructions, residentTurnInstructions, worldRulingInstructions, worldTurnInstructions } from '../../packages/sim/settlement-views.ts';
 import { buildMoment, codexAt, erasAt, forkOptions, markerOf, momentEvents, momentTouches, parseHardcodedRules, peopleAt } from '../../packages/sim/settlement-read.ts';
 import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/sim/settlement-read.ts';
 import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
 import type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
 import type { PlaceView } from '../../packages/sim/settlement-history.ts';
-import { defaultTerrain, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
+import { defaultTerrain, foundingFromWorld, foundingView, terrainOf, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
 import { defaultProfileRef, loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
@@ -37,13 +38,13 @@ export const settlementProtocol = digest({
   worldTurn: { instructions: worldTurnInstructions, schema: providerSchema('world_turn') },
   narrator: { instructions: narratorInstructions, schema: providerSchema('narrator') },
 });
-/** Provider concurrency for settlement-v1 rounds (the legacy default stays 2). */
-export const settlementConcurrency = 4;
+/** Provider concurrency for settlement-v1 rounds (the legacy default stays 2). Wave 2 (Stream B, wall clock): 8, the provider's `maxParallel`. */
+export const settlementConcurrency = 8;
 const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
 const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
 
-type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
+type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; effort?: ResidentEffort; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
 export type StepResult = { revision: number; blocked: boolean; reason?: string };
 
 export class SettlementRunner {
@@ -64,6 +65,25 @@ export class SettlementRunner {
     const problems = validateTerrain(result.value);
     if (problems.length) throw new StoreError('invalid_setup', 'The described terrain does not fit together: ' + problems.join(' '));
     return result.value as TerrainSpec;
+  }
+  /**
+   * Stream A (E23, wave 2): founding conditions are the world's, for presets too. Before a live run is created, one world
+   * call (the `world_terrain` shape) writes the land resources, regrowth, the founding camp and the starting stocks from
+   * the preset's description, on the preset's layout. The answer is validated (E23 upkeep bound included) and recorded
+   * in the setup as `terrainSpec`, so replay never calls. If the call fails or the answer does not validate, the setup
+   * is returned unchanged: the preset's numbers apply as a labelled fallback, which the engine counts (E23).
+   */
+  async found(setup: SettlementSetup): Promise<{ setup: SettlementSetup; problems: string[] }> {
+    if (setup.terrainSpec || setup.terrainPrompt || setup.terrain && !terrains[setup.terrain]) return { setup, problems: [] };
+    const profileRef = setup.profile ?? defaultProfileRef;
+    const profile = loadProfile(profileRef.id, profileRef.version);
+    const instructions = profile.foundingInstructions ?? profile.terrainInstructions;
+    if (!instructions) return { setup, problems: ['Behavior profile ' + profile.id + ' ' + profile.version + ' has no founding instructions.'] };
+    const preset = terrainOf(setup.terrain);
+    const result = await this.provider.infer('world_terrain', null, 'founding:' + digest({ preset: preset.id, profile: profileRef }).slice(0, 16), instructions, foundingView(preset), () => true, true);
+    if (!result.ok) return { setup, problems: ['The world could not found the run: ' + result.detail] };
+    const { spec, problems } = foundingFromWorld(preset, result.value);
+    return spec ? { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems } : { setup, problems };
   }
   create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap'> & { settlement: SettlementSetup }) {
     const setup = input.settlement;
@@ -116,7 +136,8 @@ export class SettlementRunner {
       const contested = turn.reasons.map(reason => /thread ([\w:-]+)/.exec(reason)?.[1]).find(id => id && world.threads?.[id]?.tier === 'contested');
       // Succession, handovers and coming of age draw on the exempt pool.
       const category: Category = turn.reasons.some(reason => /succession|heir|hand over|came of age|now hold seat/i.test(reason)) ? { kind: 'exempt' } : contested ? { kind: 'crisis', id: contested } : { kind: 'normal' };
-      return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category,
+      // Stream B (L4): the reasoning effort recorded on the person (absent: low).
+      return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category, effort: engine.rules === currentEngine.rules ? residentEffort(world, turn.person) : undefined,
         slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = result; } };
     })];
     const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: instructions.ruling, view: rulingView(world, request),
@@ -173,7 +194,7 @@ export class SettlementRunner {
         save();
         return;
       }
-      const estimate = settlementReserve(Buffer.byteLength(JSON.stringify(request.view)) + request.instructions.length + 6000, shapeLimits(request.shape).output);
+      const estimate = settlementReserve(Buffer.byteLength(JSON.stringify(request.view)) + request.instructions.length + 6000, effortMax(request.shape, request.effort));
       const decision = planCall(config, this.store.bucketSpend(run.lineage), budget.era, request.category, estimate);
       if (!decision.ok) {
         // Only the hard dollar stop pauses a run. A spent envelope makes the run thriftier instead: the call is skipped
@@ -185,7 +206,7 @@ export class SettlementRunner {
       }
       const chosen = request.shape === 'resident_turn' ? models.resident : request.shape === 'narrator' ? models.narrator : models.world;
       const result = await this.provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
-        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency });
+        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort: request.effort });
       if (!result.ok && !result.attempts.length && blocking.includes(result.code)) {
         blocked ??= result.detail;
         // A call refused because the step lost its lease (the viewer paused or left) is a viewer pause, not a provider fault.

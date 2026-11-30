@@ -175,3 +175,94 @@ Every request above is closed. One line each, in the order they appear.
 - D: new place, event and economy fields: D's viewer reads them. Founding camps are labelled founding conditions (`PlaceView.founding`, era summaries never count them as built). RESOLVED.
 - Integrator: shape bumps (`civil_world_ruling_v3`, `civil_world_turn_v3` with outsiders' `trade`; `civil_world_terrain_v1` wired as above). The "fields not there yet in year 1" assertion is updated: G5 lets the consequential meadow claim settle in the founding season, so the fields stand in year 1 (intended). RESOLVED.
 
+
+## Wave 2
+
+### From W-A (economy and founding)
+- **Labour, for W-B.** Contracts (Stream A section) now has `labourShares`, `labourEntrySchema`, `labourPlanSchema`, and the types `LabourEntry`, `LabourPlan` and `LabourOption`. The shared `Household` type has an optional `labour?: LabourPlan`. `labourOptions(world, householdId)` and `visibleKinds(world, personId)` are exported from `packages/sim/settlement-needs.ts` and already work (they are not stubs). How the turn's `labour` field is read:
+  - `[]` clears the plan, so the household falls back to the day-0 default.
+  - `null` or an absent field changes nothing.
+  - Entries apply in the order written. Each one takes its share of the hands still free.
+  - The engine drops unknown targets.
+- **`countFallback`, for W-C.** W-A calls `countFallback(world, row, fired)` through `countFallbackOn` in `settlement-economy.ts`. That function uses the core helper when one exists, and otherwise writes the same `FallbackTally`.
+- **Newcomers, for W-C (L2).** An arrivals household now starts with `zone: ''` and `home: null`, and the world never places it. Residents need a way to settle it, for example `move_household` naming the arrivals household in `terms.rule.households` together with a `zone`, under whatever consent the constitution requires. Today `moveHousehold` only moves the sponsor's own household.
+- **For W-B.** I changed `packages/scenarios/grain-store.ts`:
+  - It detects a rules '4' resident view by `'shortfalls' in view.household`. The resident view no longer has `codex`, so the old `'codex' in view` check had silently dropped the store's `owners` and `keeper` terms.
+  - Cato's household now sets a labour plan once his field stands.
+  - `tests/fixtures/settlement-study-agents.ts` lines 186 and 188 still test `'codex' in view` on resident views, so those branches never run now.
+- **For W-G: rows.**
+  - E11: now counted.
+  - E15: rewritten.
+  - E17: M5 failures now count toward the stall.
+  - E18: labour plan plus the day-0 default, counted per household-season.
+  - E22: treadmill, `treadmillBounds`.
+  - E23: founding by the world, the counted preset fallback, the `foundingUpkeepCover` bound.
+  - E24: rewritten.
+  - A6: `capacityFactor` removed.
+  - A11: removed (`offerBonus` deleted).
+  - W6: no zone.
+  - V2: `worldViewKinds`, `kindRank`.
+  - Laws constants: `labourDefault` (E18), `treadmillBounds` (E22), `foundingUpkeepCover` (E23), `worldViewKinds` and `kindRank` (V2). `demographyModifiers` no longer has relievers.
+- **For the integrator.**
+  - `POST /saves` in `apps/server/index.ts` is now async and non-atomic. For a live settlement on a preset it first awaits `SettlementRunner.found(setup)` (one `world_terrain` call, recorded as `setup.terrainSpec`), then creates the run inside `store.transaction`.
+  - The fake transport's `fixtureTerrain` answers a founding view with that preset's own numbers.
+  - Engine behaviour changed under rules '4': labour, ruling keys (now carrying exposure and tier, and the kind version for repairs), offer bonuses, and arrivals. Wave-1 rules '4' saves, such as `live25.sqlite`, will not replay byte-exact. Consider bumping rules to '5' before the next live run.
+
+
+### From W-C (constitution)
+- **Available now (`packages/sim/settlement-core.ts`).** All streams call these and never re-implement the procedure:
+  - `countFallback(world, row, fired = true)`: W-G's shape. Call it inside a journal draft, once per outcome of the row's kind.
+  - `voiceFor(world, person): PersonId | null`: who answers for the person's household. `voiceOf` now delegates to it, so `wake()` and every existing caller follow the constitution.
+  - `canInitiate(world, person): boolean`: who may initiate at all (K1). Pacing is separate.
+  - `mustConsent(world, terms, proposer): PersonId[]`: every party whose consent the action needs, ordered, with the proposer excluded (K2 to K7). W-B's `affectedParties` delegates to it.
+  - `decides(world, thread): 'agreed' | 'refused' | 'open'`: used by `resolveThread`.
+  - Helpers: `constitutionOf`, `householdVoice`, `scopeOf`, `affectedVoices`, `decidersOf`, `votersOf`, `isDecider`, `declineStops`, `countDecision`.
+- **Contracts (Stream C section).**
+  - New exports: `Constitution`, `ConstitutionScope`, `ConsentRule`, `ConstitutionChange` (with its zod schema), `ruleVerbs` and `roleVerbs`.
+  - Shared types gained optional fields:
+    - `SettlementState.constitution?` (absent means the day-0 Law default `dayZeroConstitution` in `settlement-laws.ts`).
+    - `Thread.scope?`.
+    - `SettlementRule.kind` may be `'constitution'`.
+    - `CompiledRule.constitution?`.
+  - `ruleCompileSchema` has a nullable `constitution` field. Older answers without it still parse (`withNulls`). The provider shape is now `civil_rule_compile_v2`.
+  - `physicalVerbs` no longer includes `other` (M4).
+- **For W-A.** Nothing to change. `other` never creates a project any more, and `needsRuling` already reads `physicalVerbs`.
+  - O1, O2 and O6 are counted when a build is planned (`execute`).
+  - If you count them again in `finishProject`, use `fired = false` for terms that named the field.
+- **For W-B.** Resident-facing text is your call. The profile v4 sentence ("A shared action happens only with the consent the settlement's way of deciding requires") is enough for the engine.
+  - If you show the procedure in `residentView`, `procedureView(world)` (settlement-compiler.ts) gives the constitution without its history. List it as data, not as advice.
+  - I added one sentence to profile v4's `compilerInstructions`, the key I own.
+- **For D / the viewer.** Rules of kind `constitution`, `settlement.constitution.history` (each adopted change, with its rule and thread) and `Thread.scope` are new and readable.
+- **For W-G.** Rows K1 to K8 are in table 2i of `docs/hardcoded-rules.md`, and G1 and G3 are updated. Counting:
+  - Each thread decision counts `consent.<scope>` (K3, K5, K6 or K7) and K4.
+  - It also counts K2 when the proposer is not their household's voice.
+  - Each succession counts G3. It fires only when the engine-default succession rule picked the successor.
+
+### From W-B (agency, prompts, views)
+- **Profile `default` v4 is current** (v3 archived as `default@3.json`). W-A edits only the world keys, and W-C only `compilerInstructions`. The schema gained two optional keys: `foundingInstructions` (for W-A) and `residentVariety` (L4, W-B).
+- **Resident turn.** `labour` is a nullable list in the provider shape `civil_resident_turn_v3` (`settlementVersions.turn` '4'). `setLabour` (in `settlement-threads.ts`) sets `household.labour` only when `voiceFor(world, me) === me`. `[]` deletes the plan, and `null` changes nothing.
+- **Resident view (H4).** The view has no `codex` key. It now has:
+  - `kinds` (from `visibleKinds`, ranked own-first, capped at `viewCaps.kinds`) and `resources`;
+  - in `household`: `labour`, `labourTargets` (`{ target, name }` from `labourOptions`), `shelter`, `voice` and `youSpeakForIt`;
+  - `verbs`, in a per-call seeded order;
+  - `procedure`, which is Stream C's `procedureView` without its `defaults` list.
+- **M2.** `tooSmall`, `tooSmallPattern`, `tooSmallExemptVerbs` and `repromptPerSeason` are deleted. `counters.tooSmall` stays in the state shape but the engine no longer increments it. The world's infeasible ruling, with its reason, is the only five-year verdict.
+- **L4.** `residentEffort(world, person)` (`settlement-people.ts`) returns a person's effort, drawn by seed from `residentVariety.efforts` and recorded at their first turn in `person.agency.style`. The server passes it to `provider.infer({ effort })`. When the effort is medium, `effortMax` adds the reasoning budget on top of the output cap.
+- **Wall clock.**
+  - `settlementConcurrency` is now 8, and provider `maxParallel` is 8.
+  - `maxRoundsPerSeason` went from 6 to 4.
+  - Offline pacing: `npm run eval:tuning -- --pacing --seeds 2 --years 25`.
+- **For W-G.**
+  - **Literals in `settlement.ts`.** The tracker flags 3 untagged literals, at lines ~107, ~144 and ~167 (`digest().slice(0, 12)`, `digest().slice(0, 16)`, `summary.slice(0, 200)`). They are id and text plumbing in `initialSettlement`, `prepareSettlement` and `recordNarration`, which are not W-B's sections. Please allow-list or tag them.
+  - **Stale allow-list entries in `settlement-threads.ts`.** The `affectedParties` body is now `return mustConsent(...)`, so the old seat-holder branches are W-C's in core.
+  - **New row: A14** (Plumbing, per-person effort).
+  - **New Law constant: `namingWindowYears`** (row P7).
+  - **New fallback tallies.** P4, P7 and P8 now call `countFallback`. P4 fires per birth to an auto-couple. P7 does not fire when a parent names the child, and fires when the window passes. P8 fires per law formation.
+
+### From W-G (tracker and gates)
+- **`countFallback`, for every stream.** Call it once per outcome of the row's kind. Pass `fired = false` when the agents decided, so the share can be read. A row that only ever reports fired outcomes shows as 100% in the study's fallback line, marked "no agent-decided outcomes reported". The soft gate flags any row above 25%.
+- **For W-C (core) and W-B (views): literals the tracker allows only under V1.** These should read `memoryCaps` or `relevanceWeights`.
+  - In `settlement-core.ts`, `feedback` and `events` slice to -6 and -10.
+  - In `residentView`, `cap(..., 10/8/6/4)`, `relevanceWeights.owned * 2` and `item.id === house.id ? 2 : 0`.
+- **For W-A or the integrator.** In `settlement.ts`, `blank` economy totals are keyed by `food, water, wood, reeds, clay`, which are stale names that aren't codex resources. Key them by the run's codex resources.
+- **The tracker for everyone.** `tests/evals/settlement-tracker.ts` lists every branch over verbs, tiers, statuses, render families, seats or roles. A `// LAW|PLUMBING <row>` tag covers one statement only. If you add such a branch, tag it in your file, or ask W-G for an entry in `tests/evals/settlement-branch-allow.ts`.

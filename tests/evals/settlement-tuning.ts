@@ -11,6 +11,9 @@ import { scenarioById } from '../../packages/scenarios/settlement-scenarios.ts';
 import { loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
 import { chattyAgents } from '../fixtures/settlement-study-agents.ts';
+import { playScripted } from '../../packages/scenarios/grain-store.ts';
+import { defaultFounders } from '../../packages/sim/settlement.ts';
+import { settlementConcurrency } from '../../apps/server/settlement.ts';
 
 // The tuning study (plan section 4b): run the same seeds under two behavior profiles and report how the societies
 // diverged: kinds of places, rules, institutions, who held power, conflict counts, initiative verbs and why-citations.
@@ -142,16 +145,38 @@ export function readableTuning(result: Awaited<ReturnType<typeof runTuningStudy>
   return lines.join('\n');
 }
 
+/**
+ * Wave 2 (wall clock): an offline pacing profile. Plays the engine with the chatty live-like fake residents and counts,
+ * per century: conversation rounds, calls, sequential call batches (scenes that make calls: each costs about one call's
+ * latency), and waves at a concurrency (a batch larger than the concurrency takes several waves). No model calls.
+ *
+ *   npm run eval:tuning -- --pacing --seeds 2 --years 25
+ */
+export function pacingProfile(seed: string, years: number, concurrency = settlementConcurrency) {
+  const scenes = playScripted(seed, { years, hazard: 'normal', founders: defaultFounders }, chattyAgents, years * 200);
+  let calls = 0, batches = 0, waves = 0, rounds = 0, largest = 0;
+  for (const scene of scenes.slice(1)) {
+    const input = scene.input.settlement!;
+    if (input.kind === 'round') rounds++;
+    const n = Object.keys(input.turns).length + Object.keys(input.rulings).length + (input.worldTurn ? 1 : 0) + Object.keys(input.compilations ?? {}).length + (input.narration ? 1 : 0);
+    if (!n) continue;
+    calls += n; batches++; waves += Math.ceil(n / concurrency); largest = Math.max(largest, n);
+  }
+  const perCentury = (value: number) => Math.round(value * 100 / years);
+  return { seed, years, concurrency, roundsPerCentury: perCentury(rounds), callsPerCentury: perCentury(calls), batchesPerCentury: perCentury(batches), wavesPerCentury: perCentury(waves), largestBatch: largest };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const { values } = parseArgs({ options: {
     a: { type: 'string', default: 'default@1' }, b: { type: 'string', default: 'default@2' }, seeds: { type: 'string', default: '2' }, 'seed-list': { type: 'string' },
     years: { type: 'string', default: '10' }, scenario: { type: 'string', default: 'riverbank' }, live: { type: 'boolean', default: false }, 'max-dollars': { type: 'string' },
-    database: { type: 'string' }, output: { type: 'string' }, json: { type: 'boolean', default: false },
+    database: { type: 'string' }, output: { type: 'string' }, json: { type: 'boolean', default: false }, pacing: { type: 'boolean', default: false },
   } });
   const seeds = values['seed-list'] ? values['seed-list'].split(',').map(item => item.trim()).filter(Boolean) : Array.from({ length: Number(values.seeds) }, (_, index) => 'tuning-' + (index + 1));
   const years = Number(values.years);
   if (!seeds.length || seeds.length > 8) throw new Error('Choose one to eight seeds.');
   if (!Number.isInteger(years) || years < 1 || years > 300) throw new Error('Choose 1 to 300 years.');
+  if (values.pacing) { for (const seed of seeds) console.log(JSON.stringify(pacingProfile(seed, years))); process.exit(0); }
   if (values.live && values['max-dollars'] === undefined) throw new Error('Pass --max-dollars with --live: the tuning study refuses to make live calls without an explicit total cap.');
   const options: TuningOptions = { a: parseRef(values.a!), b: parseRef(values.b!), seeds, years, scenario: values.scenario!, live: values.live!,
     key: values.live ? process.env.OPENAI_API_KEY : undefined, maxDollars: Number(values['max-dollars'] ?? 100), database: values.database, log: line => console.error(line) };

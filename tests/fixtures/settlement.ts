@@ -19,7 +19,10 @@ export type Recorded = { name: string; input: unknown; at: number; model: string
  */
 type Routed = SettlementShape | 'probe' | 'world_terrain';
 /** The fixture world's terrain for a described-terrain request: a preset's data under a new name (it validates like any). */
-function fixtureTerrain(view: { description: string }) {
+function fixtureTerrain(view: { description: string; name?: string; layout?: unknown }) {
+  // W-A (E23, wave 2): a founding call for a preset carries its layout; the fixture world writes that preset's own numbers.
+  const preset = view.layout ? Object.values(terrains).find(item => item.name === view.name) : undefined;
+  if (preset) { const { id: _preset, ...founded } = preset; return founded; }
   const { id: _id, ...spec } = terrains['open-plain'];
   return { ...spec, name: 'Described land', description: view.description.slice(0, 300) };
 }

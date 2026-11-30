@@ -3,7 +3,7 @@ import { forbiddenEffectWords, physicalEffectKinds, physicalVerbs } from '../con
 import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Place, ResourceDraft, Verb, WorldRuling } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import {
-  capacityFactor, damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, offerBonus, percentScale, repairConditionPenalty,
+  damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
   skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance,
 } from './settlement-laws.ts';
 
@@ -25,22 +25,30 @@ export const cachedVerbs: readonly Verb[] = ['build', 'repurpose', 'repair', 'te
 /** P9: the skill a teach action names (its object), in the form skills are stored. */
 export const skillOf = (object: string) => object.trim().toLowerCase().replace(/^(how to|the)\s+/, '').slice(0, skillNameCap);
 /**
- * Cache key (E15). Builds and repurposings: the verb and the normalized object text (the cached ruling names the codex
- * kind, so any later object the world maps to that kind reuses its numbers). Repairs: the kind of the place repaired.
- * One-off verbs: unique to the season, so they are asked fresh every time.
+ * Cache key (E15, M4 wave 2). The cache keeps a kind's ruling for builds of the same kind on the same kind of site: the
+ * key carries the site's exposure class and the tech tier, because the world's odds and seasons depend on both. A
+ * build on a differently exposed site, or after the tier changes, is re-ruled (the world may name the same kind, whose
+ * physical numbers then come from the codex). Skills and a repaired place's condition are applied locally per build.
+ * Builds and repurposings: the verb, the normalized object text, exposure and tier. Repairs: the kind of the place
+ * repaired, its exposure and the tier. Teaching: the skill. One-off verbs: unique to the season, asked fresh every time.
  */
 export function rulingKey(world: World, terms: ActionTerms) {
   const place = terms.place ? world.places?.[terms.place] : undefined;
-  if (terms.verb === 'repair') return 'repair|' + (place?.kind ?? place?.archetype ?? normalizeObject(terms.object));
+  const zone = terms.zone ? world.settlement?.zones[terms.zone] : place ? world.settlement?.zones[place.zone] : undefined;
+  const site = '|' + (zone ? exposureClass(zone.exposure) : place ? exposureClass(place.exposure) : 'any') + '|t' + techTier(world);
+  // A repair's cost is the ruling's, so its key carries the kind's version: after a world correction it is re-ruled.
+  const kind = place?.kind ? world.codexKinds?.[place.kind] : undefined;
+  if (terms.verb === 'repair') return 'repair|' + (kind ? kind.id + '@' + kind.version : place?.kind ?? place?.archetype ?? normalizeObject(terms.object)) + site;
   // P9: teaching is ruled once per skill (how long it takes, what level a learner reaches).
   if (terms.verb === 'teach') return 'teach|' + skillOf(terms.object);
-  if (cachedVerbs.includes(terms.verb)) return terms.verb + '|' + normalizeObject(terms.object);
+  if (cachedVerbs.includes(terms.verb)) return terms.verb + '|' + normalizeObject(terms.object) + site;
   return 'once|' + terms.verb + '|' + world.minute + '|' + normalizeObject(terms.object);
 }
 export const isCachedKey = (key: string) => !key.startsWith('once|');
 /** The render family a planned site shows before its ruling: its kind's family when the text is already in the cache, else null. */
 export function guessArchetype(object: string, world?: World): Archetype | null {
-  const kind = world?.rulingTemplates?.['build|' + normalizeObject(object)]?.kind;
+  const prefix = 'build|' + normalizeObject(object) + '|';
+  const kind = Object.values(world?.rulingTemplates ?? {}).filter(item => item.key.startsWith(prefix) && item.kind).sort((a, b) => a.key.localeCompare(b.key))[0]?.kind;
   return kind ? world!.codexKinds?.[kind]?.renderFamily ?? null : null;
 }
 export const exposureClass = (exposure: number) => exposure <= 0 ? 'sheltered' : exposure === 1 ? 'mild' : 'exposed';
@@ -163,9 +171,13 @@ export function skillBonus(people: Person[], skills: string[]) {
   const best = Math.max(1, ...people.flatMap(person => Object.entries(person.skills).filter(([name]) => wanted.some(skill => name.toLowerCase() === skill || name.toLowerCase().includes(skill) || skill.includes(name.toLowerCase()))).map(([, skill]) => skill.level)));
   return Math.min(skillBonusCap, (best - 1) * skillBonusPerLevel);
 }
-/** Local adjustment of a ruling or cached template for skills, offers and condition, so two builds of one kind differ. */
+/**
+ * Local adjustment of a ruling or cached template for the builders' skills and a repaired place's condition, so two
+ * builds of one kind differ. L3 (wave 2): the size of an offer no longer moves the odds (the world rules what the stock
+ * put in does, in the cost it names).
+ */
 export function adjustOdds(ruling: WorldRuling, people: Person[], terms: ActionTerms, place?: Place, kind?: KindEntry) {
-  let shift = skillBonus(people, kind?.skills ?? []) + (terms.offer ? offerBonus[terms.offer.share] : 0);
+  let shift = skillBonus(people, kind?.skills ?? []);
   if (place && terms.verb === 'repair') shift -= Math.round((1 - place.condition) * repairConditionPenalty);
   let { success, partial, failure } = ruling.odds;
   if (shift > 0) {
@@ -183,6 +195,6 @@ export function outcomeOf(odds: WorldRuling['odds'], value: number) {
   return value < odds.success ? 'success' as const : value < odds.success + odds.partial ? 'partial' as const : 'failure' as const;
 }
 /** Laws, re-exported for existing callers. */
-export { capacityFactor, damageChance, eventBudget, eventsPerTurn };
+export { damageChance, eventBudget, eventsPerTurn };
 
 export const effectAmount = (effect: Effect) => effect.amount ?? 0;

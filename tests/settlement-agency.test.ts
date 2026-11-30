@@ -82,12 +82,13 @@ test('no instruction or engine feedback string names a concrete object or an exa
   assert.doesNotMatch(text, /\{seats\}/);
   // Default founders' traits are descriptions with no objects either.
   for (const founder of defaultFounders) for (const description of Object.values(founder.traits ?? {})) assert.doesNotMatch(description, concrete);
-  // Engine feedback after a too-small initiative states the test only, and the re-ask carries no menu.
+  // M2 (wave 2): the engine judges no initiative too small (that is the world's ruling), and what it says carries no menu.
   const { play, world: now } = game('small-b');
   play({ ari: { initiative: terms({ verb: 'other', object: 'fetch water this morning', people: ['ari'] }) } });
   const ari = now().people!.ari;
   const said = [...ari.memory.feedback.map(item => item.text), ...now().settlement!.wakes.filter(item => item.person === 'ari').map(item => item.reason)].map(text => text.replace('fetch water this morning', ''));
-  assert.ok(said.length >= 2);
+  assert.ok(!said.some(text => /five years/.test(text)), 'no engine-side five-year verdict');
+  assert.equal(now().settlement!.counters.tooSmall, 0);
   for (const text of said) { assert.doesNotMatch(text, concrete); assert.doesNotMatch(text, examples); assert.doesNotMatch(text, /\b(build|set a rule|form an agreement|teach|claim land)\b/); }
 });
 
@@ -108,13 +109,13 @@ test('each initiative records the why it cites, checked against the resident’s
   const { play, world, thread } = game('why');
   play({
     ari: { initiative: terms({ verb: 'form_agreement', object: 'stand by each other through lean years', people: ['ari', 'bryn'] }),
-      why: { text: 'A household needs friends it can count on.', cites: { kind: 'value', ref: 'security for the household' } } },
+      why: { text: 'A household needs friends it can count on.', cites: { kind: 'value', ref: 'a promise once made is kept' } } },
     cato: { initiative: terms({ verb: 'teach', object: 'farming', people: ['cato', 'lio'] }),
       why: { text: 'Because I said so.', cites: { kind: 'value', ref: 'love of the sea' } } },
     dara: { initiative: terms({ verb: 'explore', object: 'what lies past the ridge', people: ['dara'] }), why: { text: 'I want to see.', cites: { kind: 'trait', ref: 'risk' } } },
   });
   const pact = thread(/stand by each other/);
-  assert.deepEqual(pact.why, { text: 'A household needs friends it can count on.', kind: 'value', ref: 'security for the household', valid: true });
+  assert.deepEqual(pact.why, { text: 'A household needs friends it can count on.', kind: 'value', ref: 'a promise once made is kept', valid: true });
   const agency = world().settlement!.agency!;
   assert.equal(agency.initiatives, 3);
   assert.equal(agency.cited, 2, 'the value Cato does not hold is recorded as not his');
@@ -217,13 +218,13 @@ test('a youth forms values, temperament and traits from parents and teachers at 
     addChild(start, 'ivo', 16, ['ari', 'tam'], 'h-ari');
     start.settlement!.wakes.push({ person: 'ivo', reason: 'You came of age (16).', subject: 'ivo', cause: null, kind: 'coming_of_age' });
   });
-  const plan = play({ ivo: { formation: { values: [{ text: 'security for the household', from: 'ari' }, { text: 'seeing far places', from: null }],
+  const plan = play({ ivo: { formation: { values: [{ text: 'a promise once made is kept', from: 'ari' }, { text: 'seeing far places', from: null }],
     temperament: { text: 'careful but curious', from: 'ari' }, traits: [{ trait: 'risk', text: 'weighs things like his father', from: 'ari' }] } } });
   assert.ok(called(plan).includes('ivo'));
   const ivo = world().people!.ivo;
-  assert.deepEqual(ivo.values, ['security for the household', 'seeing far places']);
+  assert.deepEqual(ivo.values, ['a promise once made is kept', 'seeing far places']);
   assert.equal(ivo.agency?.formedBy, 'turn');
-  assert.ok(ivo.influences!.some(item => item.from === 'ari' && item.what === 'value: security for the household'));
+  assert.ok(ivo.influences!.some(item => item.from === 'ari' && item.what === 'value: a promise once made is kept'));
   assert.ok(ivo.influences!.some(item => item.from === 'ivo' && /seeing far places/.test(item.what)), 'a value of their own cites themselves');
   assert.equal(ivo.skills.carpentry?.level, 1, 'household skills pass by apprenticeship at level 1');
   assert.equal(ivo.skills.carpentry?.teacher, 'ari');
@@ -235,9 +236,9 @@ test('a youth forms values, temperament and traits from parents and teachers at 
   formPerson(ctx, 'nell', null);
   const nell = ctx.journal.world.people!.nell;
   assert.equal(nell.agency?.formedBy, 'law');
-  assert.ok(nell.values.length > 0 && nell.values.every(value => ['feeding his children', 'a quiet life'].includes(value)));
+  assert.ok(nell.values.length > 0 && nell.values.every(value => ['his children will stand higher than he did', 'the old songs and rites of his family', 'a quiet life'].includes(value)));
   assert.ok(nell.influences!.filter(item => item.what.startsWith('value')).every(item => ['cato', 'lio'].includes(item.from)), 'values cite the parents');
-  assert.equal(nell.temperament, 'stubborn');
+  assert.equal(nell.temperament, 'stubborn and proud');
   assert.ok(Object.keys(nell.traits ?? {}).length >= 5, 'traits come from Cato');
   // The youth's view leads with who shaped them.
   const view = residentView(ctx.journal.world, { id: 'v', person: 'nell', seat: null, reasons: [] });
@@ -286,7 +287,8 @@ test('the view leads with the person and ranks places by relevance, so founder-e
   assert.ok(view.places.length <= 24);
   assert.deepEqual(Object.keys(view.you).slice(0, 10), ['id', 'name', 'age', 'household', 'seat', 'values', 'temperament', 'traits', 'shapedBy', 'memory']);
   assert.ok(Array.isArray(view.household.shortfalls));
-  assert.ok(view.codex && Array.isArray(view.codex.kinds));
+  // H4 (wave 2): the kinds the person can see, never the whole codex digest.
+  assert.ok(Array.isArray(view.kinds) && !('codex' in view));
   assert.ok(Buffer.byteLength(JSON.stringify(view)) < 40_000);
   const ari = residentView(start, { id: 'v', person: 'ari', seat: 'seat-1', reasons: [] });
   assert.ok(ari.you.traits.some(item => item.trait === 'risk' && item.about && /gamble/.test(item.you)), 'traits are descriptions with the profile’s heading');

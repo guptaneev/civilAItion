@@ -2,7 +2,7 @@ import type { World } from '../contracts/index.ts';
 import type { ActionTerms, Owner, Ownership, Place, SeatId, SettlementProject, SettlementRule } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import {
-  describeRule, describeTerms, eraOf, feedback, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
+  countFallback, describeRule, describeTerms, eraOf, feedback, successionDefaultReason, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
   tradeCounterparty, uniqueId, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
@@ -81,7 +81,7 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
     if (!outsidersHere(world, terms.zone).length) { feedback(ctx, sponsor, 'No outsiders are here to trade with any more.', links); return; }
   }
   switch (terms.verb) {
-    case 'build': case 'repair': case 'repurpose': case 'explore': case 'open_trade': case 'other': case 'teach': {
+    case 'build': case 'repair': case 'repurpose': case 'explore': case 'open_trade': case 'teach': {
       const project = 'project:' + ctx.number + ':' + (Object.keys(world.settlementProjects ?? {}).filter(id => id.startsWith('project:' + ctx.number + ':')).length + 1);
       const key = rulingKey(world, terms);
       // Teaching happens among people, not at a place (a school's effect comes through its compiled teaching speed).
@@ -101,6 +101,10 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
         };
         ctx.journal.emit({ category: 'work', title: 'Planned: ' + newPlace.name, detail: describeTerms(world, terms), person: sponsor, subject: place, links: [place, project, ...threads] }, draft => {
           draft.places![place!] = newPlace;
+          // H3: owners, keeper and shares are decided here from the terms; silent fields are the Law fallback (counted).
+          countFallback(draft, 'O1', !terms.owners?.length);
+          countFallback(draft, 'O2', !terms.keeper);
+          countFallback(draft, 'O6', !terms.shares?.length);
           line(draft, place!, { kind: 'planned', text: 'Planned by ' + people.map(id => nameOf(draft, id)).join(' and ') + (thread ? ' after a thread' : ' as a solo decision'), threads, project });
         });
         if (terms.rule) setRule(ctx, sponsor, { ...terms, place }, thread, 'set');
@@ -123,6 +127,11 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       return;
     }
     case 'set_rule': case 'change_rule': setRule(ctx, sponsor, terms, thread, terms.verb === 'set_rule' ? 'set' : 'change'); return;
+    // M4 (wave 2): `other` is a social act (a council, an exile, a feast): the parties agreed it in a thread, and it is
+    // recorded as an agreement the world compiles into what the engine may enforce (stocks, seats, access, teaching
+    // speed, or a constitutional change). It never goes to a physical ruling.
+    // PLUMBING K8: `other` is routed to the compiler as an agreement.
+    case 'other':
     case 'form_agreement': case 'amend_agreement': case 'end_agreement': case 'found_custom': {
       // PLUMBING A13: customs and agreements are deduplicated by exact text.
       const wording = wordingOf(terms);
@@ -138,7 +147,7 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
         });
         return;
       }
-      ctx.journal.emit({ category: 'agreement', title: (terms.verb === 'found_custom' ? 'Custom founded: ' : 'Agreement ' + terms.verb.split('_')[0] + 'ed: ') + text, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
+      ctx.journal.emit({ category: 'agreement', title: (terms.verb === 'found_custom' ? 'Custom founded: ' : terms.verb === 'other' ? 'Agreed: ' : 'Agreement ' + terms.verb.split('_')[0] + 'ed: ') + text, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
         const prior = draft.settlementRules![id];
         draft.settlementRules![id] = prior ? { ...prior, text: ending ? prior.text : text, end: ending ? st(draft).clock.year : prior.end, parties: [...new Set([...prior.parties, ...people])],
           revisions: [...prior.revisions, { ...when(draft), thread, text }] } : {
@@ -387,12 +396,11 @@ function seatRole(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string 
   }
   if (terms.verb === 'take_role' && seatWords) {
     const taker = own ? other : sponsor;
-    // G1 (residents): a seat that does not exist yet is created when every seat holder agreed in a contested thread (cap: seatCap, plumbing).
+    // G1, K5, K6 (residents): a seat that does not exist yet is created once the action was agreed under the constitution's
+    // `seats` scope (or `petition`, for a household with no voice). The thread's decision already applied the threshold
+    // (day 0: every seat holder; a petition: a majority of them). Cap: seatCap (plumbing).
     if (explicit && mentioned && !named) {
-      const record = thread ? world.threads?.[thread] : undefined;
-      const allAgreed = !!record && record.tier === 'contested' && seatHolders(world).every(holder => record.parties.includes(holder) && record.responses[holder] === 'accept');
-      const problem = !allAgreed ? 'A new seat needs every seat holder to agree in a contested thread.'
-        : Object.keys(st(world).seats).length >= seatCap ? 'The settlement already has ' + seatCap + ' seats.'
+      const problem = Object.keys(st(world).seats).length >= seatCap ? 'The settlement already has ' + seatCap + ' seats.'
         : !taker || world.people![taker].seat ? 'Name who takes the new seat (someone without one).' : null;
       if (problem) { feedback(ctx, sponsor, problem, thread ? [thread] : []); return true; }
       const seat = st(world).seats[mentioned] ? nextSeatId(world) : mentioned;
@@ -438,6 +446,8 @@ export function succeed(ctx: Ctx, seat: SeatId, heir: string, reason: string, th
     record.holder = heir;
     record.heir = null;
     record.handover = null;
+    // G3 (Law fallback, counted): a successor the engine-default succession rule picked, versus one the residents chose.
+    countFallback(draft, 'G3', reason === successionDefaultReason);
     if (outgoing && draft.people![outgoing]) draft.people![outgoing].seat = null;
     const next = draft.people![heir];
     const oldSeat = next.seat;

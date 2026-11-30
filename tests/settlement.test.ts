@@ -5,7 +5,7 @@ import { residentTurnSchema, settlementSetupSchema } from '../packages/contracts
 import type { ActionTerms, ResidentTurn, SettlementInput, WorldRuling, WorldTurn } from '../packages/contracts/settlement.ts';
 import { fixtureKinds, fixtureRulings, grainStoreSeed, grainStoreSetup, playScripted } from '../packages/scenarios/grain-store.ts';
 import { baseline, compareReplays, runScene } from '../packages/sim/index.ts';
-import { defaultFounders, initialSettlement, prepareSettlement, tooSmall } from '../packages/sim/settlement.ts';
+import { defaultFounders, initialSettlement, prepareSettlement } from '../packages/sim/settlement.ts';
 import { placeHistory, threadTranscript } from '../packages/sim/settlement-history.ts';
 import { residentView } from '../packages/sim/settlement-views.ts';
 import { roll, validateRuling } from '../packages/sim/settlement-world.ts';
@@ -138,26 +138,17 @@ test('the turn contract requires verb, object and people, and allows only some, 
   assert.equal(settlementSetupSchema.safeParse({ years: 25, hazard: 'normal', founders: defaultFounders.slice(0, 3) }).success, false);
 });
 
-test('a too-small action gets feedback without a call, and a solo action skips consent', () => {
+test('the engine has no too-small test: every initiative goes ahead or to the world (M2), and a solo action skips consent', () => {
   const { play, world } = game('small');
-  assert.equal(tooSmall(terms({ verb: 'other', object: 'carry 3 baskets of reeds to the bank', people: ['ari'] })), true);
   play({
-    ari: { initiative: terms({ verb: 'other', object: 'fetch water this morning', people: ['ari'] }) },
+    ari: { initiative: terms({ verb: 'build', object: 'a gathering hall with stone steps', people: ['ari'], zone: 'terrace' }) },
     cato: { initiative: terms({ verb: 'build', object: 'a barley field', people: ['cato'], zone: 'terrace' }) },
   });
-  const ari = world().people!.ari;
-  // A2: the feedback states the five-year test only (no menu of verbs or objects).
-  assert.match(ari.memory.feedback[0].text, /would not matter to anyone five years from now/);
-  assert.doesNotMatch(ari.memory.feedback[0].text, /\bbuild\b|set a rule|teach|claim/);
-  assert.equal(world().settlement!.counters.tooSmall, 1);
-  assert.deepEqual(Object.keys(world().threads!), [], 'the solo build opened no thread');
-  assert.equal(Object.values(world().settlementProjects!)[0].sponsor, 'cato');
-  // The vague-action fallback: Ari is asked again once this season, with his household's own shortfalls, never examples.
-  const next = prepareSettlement(world(), 2);
-  assert.equal(next.kind, 'round');
-  assert.deepEqual(next.turns.map(turn => turn.person), ['ari']);
-  assert.match(next.turns[0].reasons.join(' '), /too small for the five-year test/);
-  assert.match(JSON.stringify(residentView(world(), { id: 'x', person: 'ari', seat: 'seat-1', reasons: [] }).you.feedback), /five years/);
+  // M2: no errand-word pattern rejects an action; whether it is too small is the world's ruling (with a reason) or nobody's.
+  assert.equal(world().settlement!.counters.tooSmall, 0);
+  assert.ok(!world().people!.ari.memory.feedback.some(item => /five years/.test(item.text)));
+  assert.deepEqual(Object.keys(world().threads!), [], 'the solo builds opened no thread');
+  assert.deepEqual(Object.values(world().settlementProjects!).map(project => project.sponsor).sort(), ['ari', 'cato']);
 });
 
 test('routine threads close after one exchange; consequential threads cap at 3 rounds and park with reopen conditions', () => {
@@ -224,8 +215,9 @@ test('contested threads run up to 5 rounds only while terms keep changing; thrif
 test('rulings are cached as templates in run state and adjusted locally, and world turns respect event budgets', () => {
   const { play, world, season } = game('cache');
   // Rules '4' (E15): the cache key is the kind's object text; the world maps different wording to one codex kind.
+  // M4 (wave 2): the key also carries the site's exposure and the tier, so the shared build is on the same kind of site.
   play({ ari: { initiative: terms({ verb: 'build', object: 'a raised grain store', people: ['ari'], zone: 'high-ground' }) },
-    cato: { initiative: terms({ verb: 'build', object: 'A raised grain store!', people: ['cato'], zone: 'grove-edge' }) },
+    cato: { initiative: terms({ verb: 'build', object: 'A raised grain store!', people: ['cato'], zone: 'high-ground' }) },
     dara: { initiative: terms({ verb: 'build', object: 'a granary', people: ['dara'], zone: 'high-ground' }) } });
   let calls = 0;
   season({ ruling: () => { calls++; return { ...fixtureRulings.store, kind: null, newKind: fixtureKinds.store, newResources: null }; } });

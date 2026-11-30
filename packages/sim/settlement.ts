@@ -33,14 +33,20 @@ export const defaultZones: Zone[] = terrainZones(terrainOf(undefined));
 
 export const defaultFounders: FounderProfile[] = [
   // Stream B: each default founder has distinct behavior traits (descriptions, never numbers), so the four differ in how they act.
-  { name: 'Ari', age: 31, values: ['security for the household'], temperament: 'careful planner', skills: [{ name: 'carpentry', level: 2 }], relationships: [], household: { name: "Ari's household", members: [{ name: 'Tam', age: 29 }] }, stocks: {},
-    traits: { risk: 'would rather wait than gamble what the household has', trust: 'trusts slowly, after seeing people keep their word', tradition: 'keeps to what has worked before', leadership: 'leads when no one else will', generosity: 'shares once his own are safe' } },
-  { name: 'Bryn', age: 27, values: ['fair dealing'], temperament: 'blunt and loyal', skills: [{ name: 'masonry', level: 2 }], relationships: [], household: { name: "Bryn's household", members: [] }, stocks: {},
-    traits: { risk: 'takes a fair risk if the terms are plain', trust: 'trusts openly until someone cheats her, then not at all', tradition: 'cares little for custom, much for fairness', leadership: 'speaks up for others rather than leading them', generosity: 'gives exactly what is owed, and expects the same' } },
-  { name: 'Cato', age: 40, values: ['feeding his children'], temperament: 'stubborn', skills: [{ name: 'farming', level: 3 }], relationships: [], household: { name: "Cato's household", members: [{ name: 'Lio', age: 38 }, { name: 'Pell', age: 9 }] }, stocks: {},
-    traits: { risk: 'risks much when his family is short, little otherwise', trust: 'trusts his own household before anyone else', tradition: 'holds hard to how his family has always done things', leadership: 'wants a say in whatever touches his family', generosity: 'tight with what he has, warm to those who helped him' } },
-  { name: 'Dara', age: 35, values: ['independence'], temperament: 'curious and restless', skills: [{ name: 'herding', level: 2 }], relationships: [], household: { name: "Dara's household", members: [{ name: 'Ren', age: 12 }] }, stocks: {},
-    traits: { risk: 'drawn to the untried', trust: 'trusts newcomers as readily as neighbours', tradition: 'impatient with habits nobody can explain', leadership: 'would rather go her own way than lead or follow', generosity: 'gives freely and forgets she did' } },
+  // L1 (wave 2): their values span different parts of life (kinship, fairness, craft and learning, freedom, belief, beauty,
+  // standing, the land itself), none of them about food or any object, and each speaks in a voice of their own (L4).
+  { name: 'Ari', age: 31, values: ['a promise once made is kept', 'the dead are remembered by name'], temperament: 'careful and watchful', skills: [{ name: 'carpentry', level: 2 }], relationships: [], household: { name: "Ari's household", members: [{ name: 'Tam', age: 29 }] }, stocks: {},
+    traits: { risk: 'would rather wait than gamble what the household has', trust: 'trusts slowly, after seeing people keep their word', tradition: 'keeps to what has worked before', leadership: 'leads when no one else will', generosity: 'shares once his own are safe',
+      voice: 'few words, chosen slowly; says what he will do, never what he feels' } },
+  { name: 'Bryn', age: 27, values: ['everyone who works has a say', 'a craft is worth mastering for its own sake'], temperament: 'blunt and loyal', skills: [{ name: 'masonry', level: 2 }], relationships: [], household: { name: "Bryn's household", members: [] }, stocks: {},
+    traits: { risk: 'takes a fair risk if the terms are plain', trust: 'trusts openly until someone cheats her, then not at all', tradition: 'cares little for custom, much for fairness', leadership: 'speaks up for others rather than leading them', generosity: 'gives exactly what is owed, and expects the same',
+      voice: 'direct and plain, argues with reasons, names unfairness out loud' } },
+  { name: 'Cato', age: 40, values: ['his children will stand higher than he did', 'the old songs and rites of his family'], temperament: 'stubborn and proud', skills: [{ name: 'farming', level: 3 }], relationships: [], household: { name: "Cato's household", members: [{ name: 'Lio', age: 38 }, { name: 'Pell', age: 9 }] }, stocks: {},
+    traits: { risk: 'risks much for his family\'s standing, little otherwise', trust: 'trusts his own household before anyone else', tradition: 'holds hard to how his family has always done things', leadership: 'wants a say in whatever touches his family', generosity: 'tight with what he has, warm to those who helped him',
+      voice: 'formal and long-winded, quotes his elders, takes offence easily' } },
+  { name: 'Dara', age: 35, values: ['no one should be bound to a place against their will', 'there is beauty worth making in ordinary days'], temperament: 'curious and restless', skills: [{ name: 'herding', level: 2 }], relationships: [], household: { name: "Dara's household", members: [{ name: 'Ren', age: 12 }] }, stocks: {},
+    traits: { risk: 'drawn to the untried', trust: 'trusts newcomers as readily as neighbours', tradition: 'impatient with habits nobody can explain', leadership: 'would rather go her own way than lead or follow', generosity: 'gives freely and forgets she did',
+      voice: 'quick and playful, asks questions, teases people she likes' } },
 ];
 
 export function initialSettlement(seed: string, setup: SettlementSetup): World {
@@ -249,7 +255,7 @@ export type { Wake } from '../contracts/settlement.ts';
 export * from './settlement-core.ts';
 export type { Ctx } from './settlement-core.ts';
 export { businessItems, callable, closeThread, comingOfAgeWake, consenting, crisisWake, extraVoices, governBusiness, hasTerms, initialTier, openThread, pendingBusiness,
-  reviewDue, roundCap, sameTerms, staleThreads, threadDue, threadMessage, tooSmall, affectedParties } from './settlement-threads.ts';
+  reviewDue, roundCap, sameTerms, setLabour, staleThreads, threadDue, threadMessage, affectedParties } from './settlement-threads.ts';
 export type { BusinessClass, BusinessItem } from './settlement-threads.ts';
 export { execute, householdEmptied, nameHeir, succeed } from './settlement-actions.ts';
 export { foundEconomy, shelterCapacity } from './settlement-economy.ts';

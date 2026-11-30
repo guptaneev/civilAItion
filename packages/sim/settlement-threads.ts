@@ -5,18 +5,25 @@ import {
   clamp, describeTerms, eraOf, feedback, isAdult, markUseful, nameOf, order, outsidersHere, ownerless, ownersHouseholds, placeOwnerVoices, seatHolderOf, seatHolders, st, tradeCounterparty, voiceOf, voicesActive, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
+import * as core from './settlement-core.ts';
+import { canInitiate, mustConsent, voiceFor } from './settlement-core.ts';
 import { claimOrder, execute, nameHeir } from './settlement-actions.ts';
-import { askPartner, closeOutDying, formPerson, nameChildren, needsFormation } from './settlement-people.ts';
-import { householdShortfalls } from './settlement-needs.ts';
+import { askPartner, closeOutDying, formPerson, nameChildren, needsFormation, residentEffort, varietyOf } from './settlement-people.ts';
 import {
-  conflictHouseholds, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, seasonsPerYear, turnCaps, reopenLimitPerEra, repromptPerSeason, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
-  tooSmallExemptVerbs, tooSmallPattern, trustLimit, trustStep, yearlyReview, yearlyReviewSeason,
+  conflictHouseholds, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, seasonsPerYear, turnCaps, reopenLimitPerEra, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
+  trustLimit, trustStep, yearlyReview, yearlyReviewSeason,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
 // called this round. Residents decide what every turn says and does; this module only records it and decides when
 // a thread has run its course.
+
+// ---------------------------------------------------------------- Stream C's constitution (wave 2)
+
+// Stream C owns who speaks, who may initiate and who must consent (`voiceFor`, `canInitiate`, `mustConsent` in
+// settlement-core.ts). Stream B calls them and never re-implements consent.
+export { voiceFor };
 
 // ---------------------------------------------------------------- who has business this round
 
@@ -59,7 +66,7 @@ const peopleLeft = (world: World) => { const reviews = st(world).agency?.reviews
 /** G2: a seat holder may take an initiative in any turn; anyone else once a year. */
 export function mayInitiate(world: World, person: string) {
   const record = world.people?.[person];
-  if (!record?.alive) return false;
+  if (!record?.alive || !canInitiate(world, person)) return false;
   if (record.seat) return true;
   // yearlyReview.initiativesPerYear is 1: the year of the last initiative is enough to count it.
   return isAdult(world, record) && (yearlyReview.initiativesPerYear > 0 && record.agency?.initiated !== st(world).clock.year || comingOfAgeWake(world, person));
@@ -167,7 +174,9 @@ export function callable(world: World, person: string) {
   if (comingOfAgeWake(world, person)) return exemptLeft(world) || st(world).wakes.some(item => item.person === person && item.kind !== 'coming_of_age');
   if (st(world).wakes.some(item => item.person === person)) return true;
   if (reviewOwed(world, person) && peopleLeft(world)) return true;
-  return voicesActive(world) && Object.values(world.threads ?? {}).some(thread => thread.status === 'open' && thread.awaiting.includes(person));
+  // Stream C (H1): a thread awaiting someone the constitution makes a decider (a council member, an adult in an assembly)
+  // calls them; other awaited adults only behind the voices flag.
+  return Object.values(world.threads ?? {}).some(thread => thread.status === 'open' && thread.awaiting.includes(person) && (voicesActive(world) || core.isDecider(world, thread, person)));
 }
 /** Open threads waiting only on people who cannot be called (dead, voices exhausted): a round with no calls settles them. */
 export function staleThreads(world: World) {
@@ -176,11 +185,8 @@ export function staleThreads(world: World) {
 
 // ---------------------------------------------------------------- turns, replies and threads
 
-/** The five-year test: would anyone care about this choice five years later? */
-export function tooSmall(terms: ActionTerms) {
-  if (tooSmallExemptVerbs.includes(terms.verb)) return false;
-  return tooSmallPattern.test(terms.object.toLowerCase());
-}
+// M2 (wave 2): there is no engine-side five-year test. Whether an action is too small is the world's ruling (an
+// infeasible ruling with its reason reaches the sponsor as a wake), or nobody's.
 
 function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?: ActionTerms; problem?: string } {
   const people = [...new Set([person, ...terms.people])].filter(id => world.people?.[id]?.alive);
@@ -217,24 +223,7 @@ const seatClaim = (terms: ActionTerms) => terms.verb === 'take_role' && (legacyT
 const aboutSuccession = (terms: ActionTerms) => legacyTerms(terms) ? legacyRoleWords.seat.test(words_(terms)) || legacyRoleWords.heir.test(words_(terms)) : !!terms.seat || !!terms.heir;
 /** People whose consent the action needs, other than the proposer. */
 export function affectedParties(world: World, person: string, terms: ActionTerms) {
-  const parties = new Set<string>();
-  const proposer = world.people![person];
-  for (const id of terms.people) { if (id === person) continue; const voice = voiceOf(world, id); if (voice) parties.add(voice); }
-  // Someone without a seat acts with their household's stocks and name, so its seat holder is asked. Moving out is their own
-  // affair, unless the move takes part of the household's stocks (E6: an `offer` in the move terms).
-  if (!proposer.seat && (terms.verb !== 'move_household' || terms.offer)) { const own = seatHolderOf(world, proposer.household); if (own) parties.add(own); }
-  // Rules about the seats themselves, a claim on a vacant seat, or on an ownerless place concern every seat.
-  if (terms.rule?.kind === 'succession' || seatClaim(terms) || (terms.verb === 'claim' && terms.place)) for (const holder of seatHolders(world)) parties.add(holder);
-  const place = terms.place ? world.places?.[terms.place] : undefined;
-  if (place) for (const voice of placeOwnerVoices(world, place)) parties.add(voice);
-  if (terms.rule) for (const house of terms.rule.households) { const voice = seatHolderOf(world, house); if (voice) parties.add(voice); }
-  const zone = terms.zone ? st(world).zones[terms.zone] : undefined;
-  const home = world.people![person].household;
-  if (zone && ['build', 'claim'].includes(terms.verb) && zone.claimedBy.length && !zone.claimedBy.includes(home)) {
-    for (const house of zone.claimedBy) { const voice = seatHolderOf(world, house); if (voice) parties.add(voice); }
-  }
-  parties.delete(person);
-  return order(world, parties);
+  return mustConsent(world, terms, person);
 }
 // PLUMBING G4: thread tiers come from fixed rules (any party can escalate with a counter).
 export function initialTier(world: World, person: string, terms: ActionTerms | null, kind: Thread['kind']): Tier {
@@ -278,13 +267,12 @@ export function extraVoices(world: World, terms: ActionTerms | null, tier: Tier,
   if (!terms || tier === 'routine' || !voicesActive(world)) return [];
   return terms.people.filter(id => !existing.includes(id) && !world.people?.[id]?.seat && isAdult(world, world.people?.[id]));
 }
-/** Parties whose answer the thread waits on: living seat holders, anyone who has answered, and callable extra voices. */
+/**
+ * Parties whose answer the thread waits on (Stream C, H1): the thread's deciders under the constitution (day 0: living
+ * voices, i.e. seat holders), anyone who has answered, and callable extra voices. See `votersOf` in settlement-core.ts.
+ */
 export function consenting(world: World, thread: Thread) {
-  return thread.parties.filter(id => {
-    const person = world.people?.[id];
-    if (!person?.alive) return false;
-    return !!person.seat || thread.responses[id] !== undefined || (isAdult(world, person) && voicesActive(world));
-  });
+  return core.votersOf(world, thread);
 }
 export function openThread(ctx: Ctx, proposer: string, terms: ActionTerms | null, partiesIn: string[], kind: Thread['kind'], topic: string, text: string, claimants?: string[], why?: WhyRecord | null) {
   const world = w(ctx);
@@ -328,6 +316,7 @@ function applyTurn(ctx: Ctx, person: string, turn: ResidentTurn, presented: Map<
   if (turn.partner) askPartner(ctx, person, turn.partner);
   if (turn.names?.length) nameChildren(ctx, person, turn.names);
   if (needsFormation(ctx.frozen, person) && comingOfAgeWake(ctx.frozen, person)) formPerson(ctx, person, turn.formation ?? null);
+  if (turn.labour) setLabour(ctx, person, turn.labour);
   const seat = w(ctx).people![person].seat;
   if (turn.handover && seat) {
     const handover = turn.handover;
@@ -365,6 +354,24 @@ function applyTurn(ctx: Ctx, person: string, turn: ResidentTurn, presented: Map<
       memory.notes = [...memory.notes, { ...note, year: st(draft).clock.year }].slice(-memoryCaps.notes);
     });
   }
+}
+/**
+ * H2 (wave 2): a resident sets their own household's labour plan when they hold its voice under the constitution
+ * (`voiceFor`). An empty list clears the plan (the day-0 default applies again); unknown targets are kept as written and
+ * dropped by the season engine. Anyone else's plan is recorded as feedback only.
+ */
+export function setLabour(ctx: Ctx, person: string, labour: NonNullable<ResidentTurn['labour']>) {
+  const world = w(ctx);
+  const house = world.people?.[person]?.household;
+  if (!house || !world.households?.[house]) return;
+  if (voiceFor(world, person) !== person) { feedback(ctx, person, 'Your household\'s labour plan is set by the person who speaks for it; yours was not recorded.'); return; }
+  const plan = labour.slice(0, turnCaps.labour).map(entry => ({ target: entry.target, share: entry.share }));
+  const text = plan.length ? plan.map(entry => entry.share + ' on ' + entry.target).join(', ') : 'cleared';
+  ctx.journal.emit({ category: 'decision', title: 'Labour plan for ' + (world.households[house].name ?? house), detail: text, person, subject: house }, draft => {
+    const record = draft.households![house];
+    if (plan.length) record.labour = plan; else delete record.labour;
+  });
+  markUseful(ctx, person);
 }
 export function reopen(ctx: Ctx, threadId: string, reason: string, cause: string | null, raisedBy?: string) {
   const thread = w(ctx).threads![threadId];
@@ -463,17 +470,23 @@ function resolveThread(ctx: Ctx, threadId: string, presentedParties: Set<string>
     const missing = consenting(draft, thread).filter(id => !thread.responses[id]);
     // Only parties not yet asked about these terms are still awaited; a party who answered has given their position.
     thread.awaiting = missing.filter(id => !presentedParties.has(id));
+    // H1/H3: the constitution fields that decide this thread are counted (fired while they are still the day-0 default).
+    // LAW K3: count the constitution fields that decided this thread.
+    if (core.decides(draft, thread) !== 'open') core.countDecision(draft, thread);
   });
   if (counter) markUseful(ctx, counter.person, 'thread');
   const thread = w(ctx).threads![threadId];
-  const live = consenting(w(ctx), thread);
   const latest = thread.revisions.at(-1)!;
-  if (!counter && live.every(id => thread.responses[id] === 'accept')) {
+  // Stream C (H1): the constitution decides (day 0: unanimity of the voices, any decline refusing a routine thread).
+  const decision = counter ? 'open' : core.decides(w(ctx), thread);
+  // LAW K3: the constitution's decision closes the thread.
+  if (decision === 'agreed') {
     if (latest.terms) for (const id of presentedParties) if (thread.responses[id] === 'accept') markUseful(ctx, id, 'thread');
     return closeThread(ctx, threadId, 'agreed');
   }
-  if (!counter && (thread.responses[latest.by] === 'decline' || (thread.tier === 'routine' && Object.values(thread.responses).includes('decline')))) return closeThread(ctx, threadId, 'refused');
-  const keepGoing = thread.rounds < roundCap(thread, thrift) && thread.awaiting.length > 0 && (!!counter || !Object.values(thread.responses).includes('decline'));
+  // LAW K3: the constitution's decision closes the thread.
+  if (decision === 'refused') return closeThread(ctx, threadId, 'refused');
+  const keepGoing = thread.rounds < roundCap(thread, thrift) && thread.awaiting.length > 0 && (!!counter || !core.declineStops(w(ctx), thread) || !Object.values(thread.responses).includes('decline'));
   if (!keepGoing) {
     if (thread.kind === 'talk' && !latest.terms) return closeThread(ctx, threadId, Object.values(thread.responses).includes('decline') ? 'parked' : 'agreed');
     return closeThread(ctx, threadId, 'parked');
@@ -594,25 +607,6 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: Resi
   }
   openThread(ctx, person, terms, parties, 'action', terms.verb.replaceAll('_', ' ') + ' ' + terms.object, describeTerms(w(ctx), terms), undefined, why);
 }
-/**
- * A2: an initiative too small for the five-year test. The feedback states the test only; the engine re-asks once a season,
- * showing the household's own physical shortfalls, never a list of things to do.
- */
-function tooSmallFeedback(ctx: Ctx, person: string, terms: ActionTerms) {
-  const world = w(ctx);
-  const shortfalls = householdShortfalls(world, world.people![person].household);
-  const facts = shortfalls.length ? ' Your household now: ' + shortfalls.map(item => item.kind + ', ' + item.detail).join('; ') + '.' : '';
-  feedback(ctx, person, 'This initiative would not matter to anyone five years from now: ' + terms.object + '.' + facts);
-  const record = world.people![person];
-  if (repromptPerSeason > 0 && record.agency?.reprompted !== world.minute) {
-    ctx.journal.emit({ category: 'world', title: nameOf(world, person) + ' is asked again', detail: 'After an initiative too small for the five-year test.', person }, draft => {
-      const target = draft.people![person];
-      target.agency = { ...target.agency, reprompted: draft.minute };
-      wake(draft, person, 'Your last initiative was too small for the five-year test; you may choose again.' + facts, null, null, 'review', true);
-    });
-  }
-}
-
 /** Records what the governor deferred (once per thread or wake per season) and a skipped strategic review. */
 export function recordPacing(ctx: Ctx, governed: ReturnType<typeof governBusiness>) {
   const world = ctx.frozen, minute = world.minute;
@@ -658,8 +652,11 @@ export function runRound(ctx: Ctx) {
     s.wakes = s.wakes.filter(item => !called.has(item.person));
     if (s.governor && s.governor.season === draft.minute) s.governor = { ...s.governor, used: s.governor.used + plan.turns.length, consequential: s.governor.consequential + consequentialRounds };
     const agency = agencyOf(draft);
+    const variety = !!varietyOf(ctx.frozen);
     for (const turn of plan.turns) {
       const person = ctx.frozen.people![turn.person];
+      // L4: the effort this person's calls use is recorded at their first turn (runs whose profile has variety).
+      if (variety && !person.agency?.style) draft.people![turn.person].agency = { ...draft.people![turn.person].agency, style: { effort: residentEffort(ctx.frozen, turn.person) } };
       const items = governed.raw.filter(item => item.person === turn.person);
       if (person.dying || (!person.seat && comingOfAgeWake(ctx.frozen, turn.person) && exemptLeft(ctx.frozen))) s.exempt = { cap: s.exempt?.cap ?? 0, used: (s.exempt?.used ?? 0) + 1 };
       else if (!person.seat && items.some(item => item.thread) && !items.some(item => item.wake !== undefined || item.cls === 'people')) s.voices = { cap: s.voices?.cap ?? 0, used: (s.voices?.used ?? 0) + 1 };
@@ -686,14 +683,7 @@ export function runRound(ctx: Ctx) {
     applyTurn(ctx, turn.person, result.value, presented, initiatives, counters, !!record.seat || mayInitiate(ctx.frozen, turn.person));
   }
   const remaining = detectConflicts(ctx, initiatives);
-  for (const item of remaining) {
-    if (tooSmall(item.terms)) {
-      ctx.journal.emit({ category: 'failure', title: 'Too small to matter', detail: describeTerms(w(ctx), item.terms), person: item.person }, draft => { st(draft).counters.tooSmall++; });
-      tooSmallFeedback(ctx, item.person, item.terms);
-      continue;
-    }
-    applyInitiative(ctx, item.person, item.terms, item.why);
-  }
+  for (const item of remaining) applyInitiative(ctx, item.person, item.terms, item.why);
   for (const [threadId, counter] of counters) if (!presented.has(threadId)) feedback(ctx, counter.person, 'Thread ' + threadId + ' has had its round this season; your counter is kept as a message and you can raise it again next season.', [threadId]);
   for (const [threadId, parties] of presented) resolveThread(ctx, threadId, parties, counters.get(threadId), ctx.input.budget);
   // Usefulness: a wake counts as useful only if the turn changed state beyond messages (terms, an agreement, an action, a rule).

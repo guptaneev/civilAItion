@@ -1,15 +1,17 @@
 import type { World } from '../contracts/index.ts';
-import type { FounderProfile, Influence, Person, ResidentTurn, SeatId } from '../contracts/settlement.ts';
+import type { FounderProfile, Influence, Person, ResidentEffort, ResidentTurn, SeatId } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import { householdEmptied, succeed } from './settlement-actions.ts';
 import {
-  ageOf, feedback, householdName, isAdult, line, nameOf, order, ownersHouseholds, placeOwnerVoices, remember, seatHolderOf, seatHolders, seatOrder, slug, st, successionRuleId, uniqueId, w, wake,
+  ageOf, countFallback, feedback, householdName, isAdult, line, nameOf, order, ownersHouseholds, placeOwnerVoices, remember, seatHolderOf, seatHolders, seatOrder, slug, st, successionRuleId, uniqueId, w, wake,
+  constitutionOf, successionDefaultReason,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { adultAge, apprenticeLevel, autoCouple, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons } from './settlement-laws.ts';
+import { adultAge, apprenticeLevel, autoCouple, namingWindowYears, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons } from './settlement-laws.ts';
 import { demographyFor, householdShortfalls } from './settlement-needs.ts';
 import { shelterCapacity } from './settlement-economy.ts';
 import { agencyOf, callable } from './settlement-threads.ts';
+import { loadProfile } from './settlement-profiles.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -40,6 +42,24 @@ export function newPerson(id: string, name: string, born: number, household: str
   };
 }
 
+/**
+ * L4 (wave 2): the reasoning effort a person's calls use. Recorded on the person (`agency.style`) at their first turn;
+ * until then drawn by the run seed and their id from the run profile's `residentVariety.efforts`. Runs whose profile
+ * has no variety (v3 and earlier, and runs that predate profiles) use low for everyone, as before.
+ */
+// PLUMBING A14 (Stream B, L4): the effort choices are profile data; the draw is seeded, so replay is exact.
+export function residentEffort(world: World, person: string): ResidentEffort {
+  const recorded = world.people?.[person]?.agency?.style?.effort;
+  if (recorded) return recorded;
+  const efforts = varietyOf(world)?.efforts;
+  return efforts?.length ? efforts[seedNumber(world.seed + ':style:' + person) % efforts.length] : 'low';
+}
+/** The run profile's per-person variety, or null (no profile recorded, or a profile without it). */
+export function varietyOf(world: World) {
+  const ref = world.settlement?.profile;
+  return ref ? loadProfile(ref.id, ref.version).residentVariety ?? null : null;
+}
+
 /** P3 (world): room for people is the shelter the household's places give (Stream A's codex: kinds that relieve shelter, the founding camp among them). */
 export const housing = (world: World, house: string) => shelterCapacity(world, house);
 
@@ -68,6 +88,10 @@ function couple(world: World, house: string): [Person, Person] | null {
 
 /** Who holds a seat next: the living named heir, else the succession rule (by default the oldest adult of the holder's household). */
 export function successorFor(world: World, seat: SeatId, outgoing: string | null): { person: string | null; reason: string } {
+  // Stream C (H1): the constitution says how a vacant seat is filled. Only `hereditary` (day 0, row G3) names a successor
+  // here; election, appointment and vacancy leave the seat empty for the residents (the `seats` scope, or the office holder).
+  const succession = constitutionOf(world).succession;
+  if (succession.kind !== 'hereditary') return { person: null, reason: succession.kind + ' under the constitution' + (succession.text ? ': ' + succession.text : '') };
   const record = st(world).seats[seat];
   const heir = record.heir ? world.people?.[record.heir] : undefined;
   if (heir && isAdult(world, heir) && !heir.seat) return { person: heir.id, reason: 'named heir' };
@@ -76,7 +100,8 @@ export function successorFor(world: World, seat: SeatId, outgoing: string | null
   const households = who === 'owners' ? (outgoing ? [world.people![outgoing].household] : []) : who === 'named' ? rule?.terms?.households ?? [] : [];
   const candidates = households.flatMap(house => world.households?.[house]?.members ?? []).map(id => world.people![id])
     .filter(person => person && person.id !== outgoing && isAdult(world, person) && !person.seat).sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
-  const reason = rule?.engineDefault ? 'world default: oldest adult of the household' : 'by the settlement’s succession rule (' + rule?.id + ')';
+  // LAW G3: the engine-default succession rule is the labelled day-0 fallback (counted in `succeed` by this reason).
+  const reason = rule?.engineDefault ? successionDefaultReason : 'by the settlement’s succession rule (' + rule?.id + ')';
   return { person: candidates[0]?.id ?? null, reason };
 }
 
@@ -172,6 +197,11 @@ export function yearEnd(ctx: Ctx, year: number) {
       });
     } else die(ctx, person.id, causeOf(world, person));
   }
+  // P7 (fallback tally): children who passed the naming window this year unnamed keep their provisional name.
+  const unnamed = Object.values(w(ctx).people ?? {}).filter(person => person.alive && person.parents.length && !person.agency?.namedBy && ageOf(w(ctx), person) === namingWindowYears + 1).map(person => person.id).sort();
+  if (unnamed.length) ctx.journal.emit({ category: 'world', title: 'Provisional names kept', detail: unnamed.map(id => nameOf(w(ctx), id)).join(', ') + ' were never named by a parent.', audience: [] }, draft => {
+    for (const _ of unnamed) countFallback(draft, 'P7', true);
+  });
   // Births: a couple sharing a household, with food and room.
   for (const house of Object.values(w(ctx).households ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
     const world = w(ctx);
@@ -182,9 +212,12 @@ export function yearEnd(ctx: Ctx, year: number) {
     const name = childName(world, house.id + ':' + year);
     const id = uniqueId(slug(name), new Set(Object.keys(world.people ?? {})));
     const generation = 1 + Math.max(...pair.map(parent => parent.generation ?? 1));
+    const chosen = partnerOf(world, pair[0])?.id === pair[1].id;
     ctx.journal.emit({ category: 'world', title: name + ' was born', detail: 'To ' + pair.map(parent => parent.name).join(' and ') + ', ' + house.name + '.', person: id, subject: id, links: [id, ...pair.map(parent => parent.id)],
       moment: { kind: 'birth', record: id, people: [{ id, part: 'subject' }, ...pair.map(parent => ({ id: parent.id, part: 'party' as const }))] } }, draft => {
       const s = st(draft);
+      // P4 (fallback tally): a birth to a couple who chose each other, or to the Law's auto-couple.
+      countFallback(draft, 'P4', !chosen);
       draft.people![id] = { ...newPerson(id, name, year, house.id, null, undefined, generation), parents: pair.map(parent => parent.id) };
       draft.households![house.id].members = [...draft.households![house.id].members, id];
       for (const parent of pair) {
@@ -297,12 +330,13 @@ export function nameChildren(ctx: Ctx, person: string, names: NonNullable<Reside
   for (const item of names) {
     const world = w(ctx);
     const child = world.people?.[item.child];
-    if (!child?.alive || !child.parents.includes(person) || ageOf(world, child) > 1 || child.agency?.namedBy) { feedback(ctx, person, 'You cannot name ' + item.child + ' now.'); continue; }
+    if (!child?.alive || !child.parents.includes(person) || ageOf(world, child) > namingWindowYears || child.agency?.namedBy) { feedback(ctx, person, 'You cannot name ' + item.child + ' now.'); continue; }
     ctx.journal.emit({ category: 'world', title: nameOf(world, person) + ' named their child ' + item.name, detail: 'Called ' + child.name + ' until now.', person, subject: child.id, links: [child.id] }, draft => {
       const record = draft.people![child.id];
       record.name = item.name;
       record.agency = { ...record.agency, namedBy: person };
       agencyOf(draft).named++;
+      countFallback(draft, 'P7', false);
     });
   }
 }
@@ -393,6 +427,7 @@ export function formPerson(ctx: Ctx, id: string, formation: ResidentTurn['format
     record.influences = [...(record.influences ?? []), ...influences].slice(-memoryCaps.influences);
     record.agency = { ...record.agency, formed: st(draft).clock.year, formedBy: how };
     agencyOf(draft).formations[how]++;
+    countFallback(draft, 'P8', how === 'law');
   });
 }
 

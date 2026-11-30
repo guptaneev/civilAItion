@@ -54,15 +54,18 @@ test('a tight cap pauses runs at their hard stop and the study total never excee
 
 test('the study reports the section 8.3 society gates and lists the ones that fail (a non-zero exit)', async () => {
   const result = await runSettlementStudy({ ...base, years: 3 });
-  for (const gate of ['diversity', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'divergence', 'founderSwap', 'economySane',
-    'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'beats']) assert.ok(gate in result.gates, gate);
+  for (const gate of ['diversity', 'treadmill', 'placeVariety', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'politics', 'divergence', 'founderSwap', 'economySane',
+    'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'noEcho', 'fallbacks', 'beats']) assert.ok(gate in result.gates, gate);
   // Three years reach no era: the era gates are NOT MEASURED, never passed by default.
-  assert.equal(result.gates.diversity.pass, null);
+  assert.equal(result.gates.placeVariety.pass, null);
+  for (const run of result.runs) assert.ok('fallbacks' in run, 'each run reports its fallback counts (H3)');
+  assert.ok(Array.isArray(result.soft));
   assert.equal(result.gates.residentProduction.pass, null);
   assert.ok(Array.isArray(result.failed));
   for (const name of result.failed) assert.equal((result.gates as Record<string, { pass: boolean | null }>)[name].pass, false);
   const text = readable(result);
-  assert.match(text, /NOT MEASURED diversity/);
+  assert.match(text, /NOT MEASURED placeVariety/);
+  assert.match(text, /fallbacks \(fired \/ outcomes of that kind\)/);
   if (result.failed.length) assert.match(text, /FAIL: \d+ society gate/);
 });
 

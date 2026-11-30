@@ -1,5 +1,5 @@
 import type { World, WorldEvent } from '../contracts/index.ts';
-import type { Beat, BeatCategory, KindEntry, Person, Place, SettlementRule, Thread } from '../contracts/settlement.ts';
+import type { Beat, BeatCategory, Constitution, KindEntry, Person, Place, SettlementRule, Thread } from '../contracts/settlement.ts';
 import { adultAge, eraYears } from '../contracts/settlement.ts';
 
 // Stream G: story beats (docs/plan-v3.md section 4c), detected read-side from the records afterwards. Pure: no model
@@ -103,11 +103,15 @@ function powerConcentration(ctx: Ctx): Beat[] {
     if (top && top[1] > 1 && share(top[1], houses.length) >= beatSettings.concentrationShare)
       out.push(beat('politics', 'power_concentration', { year: ctx.now }, [top[0], ...records], ctx.world.households?.[top[0]]?.members ?? [], houseName(ctx, top[0]) + ' holds ' + top[1] + ' of ' + houses.length + ' ' + what + '.'));
   };
-  check('seats', holders.map(id => ctx.people[id].household), seats.map(seat => seat.id));
-  const kept = ctx.places.filter(standing).flatMap(place => place.maintainers.filter(item => item.to === null).map(item => ({ place: place.id, house: item.by.kind === 'household' ? item.by.id : householdOf(ctx, item.by.id) })))
+  // Wave 2 (M6): concentration the defaults produced is not a beat. A seat held since founding or passed on by the
+  // day-0 succession default, and a founding place (no project), concentrate nothing anyone decided.
+  const decidedSeats = seats.filter(seat => { const reason = seat.history.at(-1)?.reason ?? ''; return reason !== 'founder' && !reason.startsWith('world default'); });
+  const decidedHolders = decidedSeats.map(seat => seat.holder).filter((id): id is string => !!id && !!ctx.people[id]?.alive);
+  if (decidedHolders.length) check('seats', holders.map(id => ctx.people[id].household), seats.map(seat => seat.id));
+  const kept = ctx.places.filter(place => standing(place) && !!place.project).flatMap(place => place.maintainers.filter(item => item.to === null).map(item => ({ place: place.id, house: item.by.kind === 'household' ? item.by.id : householdOf(ctx, item.by.id) })))
     .filter((item): item is { place: string; house: string } => !!item.house);
   check('kept places', kept.map(item => item.house), kept.map(item => item.place));
-  const stores = ctx.places.filter(place => standing(place) && Object.values(place.holdings).some(amount => (amount ?? 0) > 0));
+  const stores = ctx.places.filter(place => standing(place) && !!place.project && Object.values(place.holdings).some(amount => (amount ?? 0) > 0));
   const storeOwners = stores.flatMap(place => place.owners.map(owner => owner.kind === 'household' ? owner.id : householdOf(ctx, owner.id))).filter((id): id is string => !!id);
   check('stores', storeOwners, stores.map(place => place.id));
   return out;
@@ -142,8 +146,11 @@ function reformAndRevolt(ctx: Ctx): Beat[] {
       if (!changer || generation(ctx.people[changer]) <= authorGeneration) continue;
       const heirs = new Set(authors.flatMap(id => [...descendantsOf(ctx, id)]));
       const against = Object.entries(thread!.responses).filter(([id, kind]) => (heirs.has(id) || authors.includes(id)) && sideOf(kind) < 0).map(([id]) => id);
-      out.push(beat('politics', against.length ? 'revolt' : 'reform', change, [rule.id, thread!.id], [changer, ...authors, ...against],
-        name(ctx, changer) + ' (generation ' + generation(ctx.people[changer]) + ') changed an inherited rule' + (against.length ? ' over the objection of its authors\' line.' : '.')));
+      // Wave 2 (M6): a reform is political only when another household declined it; an unopposed change is an amendment.
+      const declined = Object.entries(thread!.responses).filter(([id, kind]) => sideOf(kind) < 0 && householdOf(ctx, id) !== householdOf(ctx, changer)).map(([id]) => id);
+      if (against.length) out.push(beat('politics', 'revolt', change, [rule.id, thread!.id], [changer, ...authors, ...against], name(ctx, changer) + ' (generation ' + generation(ctx.people[changer]) + ') changed an inherited rule over the objection of its authors\' line.'));
+      else if (declined.length) out.push(beat('politics', 'reform', change, [rule.id, thread!.id], [changer, ...authors, ...declined], name(ctx, changer) + ' (generation ' + generation(ctx.people[changer]) + ') changed an inherited rule though ' + declined.map(id => name(ctx, id)).join(', ') + ' declined.'));
+      else out.push(beat('culture', 'amendment', change, [rule.id, thread!.id], [changer, ...authors], name(ctx, changer) + ' (generation ' + generation(ctx.people[changer]) + ') amended an inherited rule unopposed.'));
     }
   }
   return out;
@@ -154,19 +161,19 @@ function governanceInvented(ctx: Ctx): Beat[] {
   const founding = new Set(Object.values(ctx.world.settlement?.seats ?? {}).filter(seat => (seat.history[0]?.from ?? 0) === 0).map(seat => seat.id));
   for (const seat of Object.values(ctx.world.settlement?.seats ?? {})) if (!founding.has(seat.id) && seat.history.length)
     out.push(beat('politics', 'governance_invented', { year: seat.history[0].from }, [seat.id], [seat.history[0].holder], 'A new seat, ' + seat.id + ', was created by the residents.'));
-  const roles = new Map<string, { year: number; people: string[]; thread: string }>();
-  for (const thread of ctx.threads) {
-    const terms = firstTerms(thread);
-    if (thread.status !== 'agreed' || terms?.verb !== 'take_role') continue;
-    const role = terms.object.trim().toLowerCase();
-    if (!roles.has(role)) roles.set(role, { year: thread.closed?.year ?? thread.opened.year, people: thread.parties, thread: thread.id });
-  }
-  for (const [role, item] of roles) out.push(beat('politics', 'governance_invented', { year: item.year }, [item.thread], item.people, 'A role was taken up for the first time: ' + role + '.'));
+  // Wave 2 (M6): taking up a role is not inventing governance. Only a new seat, a compiled institution that grants,
+  // holds or removes seats, or a change to the decision procedure itself counts.
   for (const rule of ctx.rules) {
     const effects = rule.compiled?.effects ?? [];
-    if (!rule.engineDefault && effects.some(effect => effect.kind === 'seat_grant'))
-      out.push(beat('politics', 'governance_invented', { year: rule.start }, [rule.id], rule.parties, 'An institution that grants seats was agreed.'));
+    if (rule.engineDefault) continue;
+    if (rule.kind === 'constitution' || rule.compiled?.constitution)
+      out.push(beat('politics', 'governance_invented', { year: rule.start }, [rule.id], rule.parties, 'The residents changed how they decide: ' + rule.text.slice(0, 120)));
+    else if (effects.some(effect => String(effect.kind).startsWith('seat_')))
+      out.push(beat('politics', 'governance_invented', { year: rule.start }, [rule.id], rule.parties, 'An institution that grants or removes seats was agreed.'));
   }
+  const constitution = (ctx.world.settlement as { constitution?: Constitution } | undefined)?.constitution;
+  for (const change of constitution?.history ?? []) if (change.rule || change.thread)
+    out.push(beat('politics', 'governance_invented', change, [change.rule ?? change.thread!], [], 'The constitution changed (version ' + change.version + '): ' + change.text.slice(0, 120)));
   return out;
 }
 

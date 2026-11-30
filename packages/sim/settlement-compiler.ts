@@ -1,8 +1,8 @@
 import type { World } from '../contracts/index.ts';
 import { compiledEffectKinds, ruleCompileSchema, shareFraction } from '../contracts/settlement.ts';
-import type { ActionTerms, CallResult, CompiledEffect, CompiledRule, CompileState, RuleApplication, RuleCompile, SeatId, SettlementRule, Thread } from '../contracts/settlement.ts';
+import type { ActionTerms, CallResult, CompiledEffect, CompiledRule, CompileState, Constitution, ConstitutionChange, ConstitutionScope, RuleApplication, RuleCompile, SeatId, SettlementRule, Thread } from '../contracts/settlement.ts';
 import {
-  clamp, feedback, householdName, isAdult, nameOf, order, ownersHouseholds, placeOwnerVoices, round2, seatHolderOf, seatHolders, seatOrder, st, voiceOf, w, wake, when,
+  clamp, constitutionOf, decidersOf, feedback, householdName, householdVoice, isAdult, nameOf, order, ownersHouseholds, placeOwnerVoices, round2, seatHolders, seatOrder, st, voiceOf, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { appliedLogCap, compileAttempts, seatCap, stockEpsilon, teachingSpeedRange, termsLimits, tierRank, viewCaps } from './settlement-laws.ts';
@@ -32,6 +32,7 @@ export const compilerFallbackInstructions = [
   'teaching_speed: `skill` (null for every skill), amount the speed factor for teaching between 0.5 and 2.',
   'Leave unused fields null. Use only ids that appear in the view. If the text only expresses a value, a ceremony, a feeling or a hope, return no effects.',
   'You cannot change trust, relationships, feelings or anyone\'s choices; residents react to rules themselves. Put anything you could not express in note.',
+  'If the text changes how the settlement decides (who may propose, who must agree to what and by how many, who speaks for a household, groups and offices, whether households without a voice may ask for one, how a vacant seat is filled), express that change in `constitution`; the view shows the current procedure. Leave every part the text does not change null. Otherwise `constitution` is null.',
 ].join('\n');
 
 export const compilerInstructionsFor = (world: World) => profileOf(world).compilerInstructions.trim() || compilerFallbackInstructions;
@@ -76,12 +77,19 @@ export function compileView(world: World, ruleId: string) {
     people: Object.values(world.people ?? {}).filter(person => isAdult(world, person)).slice(0, viewCaps.places).map(person => ({ id: person.id, name: person.name, household: person.household, seat: person.seat })),
     resources,
     skills: [...new Set(parties.flatMap(id => Object.keys(world.people![id].skills)))],
+    /** H1: the current decision procedure, so a constitutional change can name its scopes, groups and offices. */
+    constitution: procedureView(world),
   };
+}
+/** The constitution as the compiler sees it (no history). */
+export function procedureView(world: World) {
+  const { history: _history, ...rest } = constitutionOf(world);
+  return rest;
 }
 
 // ---------------------------------------------------------------- validation
 
-type Checked = { ok: true; effects: CompiledEffect[]; parties: string[] } | { ok: false; reason: string };
+type Checked = { ok: true; effects: CompiledEffect[]; parties: string[]; scope: ConstitutionScope; constitution: ConstitutionChange | null } | { ok: false; reason: string };
 const resourceKnown = (world: World, id: string) => !!world.codexResources?.[id];
 const holderKnown = (world: World, id: string) => !!world.households?.[id] || !!world.places?.[id];
 /** Next free seat id for a new seat: `seat-` plus one more than the highest numbered seat. */
@@ -111,7 +119,7 @@ export function validateCompile(world: World, rule: SettlementRule, value: unkno
       if (effect.from === null && !partyHouses.length) return { ok: false, reason: 'no party household to take from' };
       for (const id of [effect.from, effect.to]) {
         if (!id) continue;
-        if (world.households?.[id]) { const voice = seatHolderOf(world, id); if (voice) parties.add(voice); }
+        if (world.households?.[id]) { const voice = householdVoice(world, id); if (voice) parties.add(voice); }
         else for (const voice of placeOwnerVoices(world, world.places![id])) parties.add(voice);
       }
     } else if (isSeat(effect.kind)) {
@@ -130,8 +138,8 @@ export function validateCompile(world: World, rule: SettlementRule, value: unkno
         const voice = voiceOf(world, person.id);
         if (voice) parties.add(voice);
       }
-      // Seats are everyone's business: every seat holder must accept a change to them.
-      for (const holder of seatHolders(world)) parties.add(holder);
+      // H1: seats are decided under the constitution's `seats` scope (day 0: every seat holder, row K5).
+      for (const id of decidersOf(world, constitutionOf(world).consent.seats, () => seatHolders(world))) parties.add(id);
     } else if (effect.kind === 'access') {
       const place = effect.place ? world.places?.[effect.place] : undefined;
       if (!place) return { ok: false, reason: 'unknown place ' + effect.place };
@@ -139,7 +147,7 @@ export function validateCompile(world: World, rule: SettlementRule, value: unkno
       if (effect.resource !== null && !resourceKnown(world, effect.resource)) return { ok: false, reason: 'unknown resource ' + effect.resource };
       if (effect.amount === null || effect.amount < 0 || effect.amount > 1) return { ok: false, reason: 'access is a fraction of the holding between 0 and 1' };
       for (const voice of placeOwnerVoices(world, place)) parties.add(voice);
-      if (effect.to) { const voice = seatHolderOf(world, effect.to); if (voice) parties.add(voice); }
+      if (effect.to) { const voice = householdVoice(world, effect.to); if (voice) parties.add(voice); }
     } else if (effect.kind === 'teaching_speed') {
       if (effect.amount === null || effect.amount < teachingSpeedRange.min || effect.amount > teachingSpeedRange.max)
         return { ok: false, reason: 'a teaching speed lies between ' + teachingSpeedRange.min + ' and ' + teachingSpeedRange.max };
@@ -147,7 +155,85 @@ export function validateCompile(world: World, rule: SettlementRule, value: unkno
   }
   const removed = parsed.data.effects.filter(effect => effect.kind === 'seat_remove').length;
   if (Object.keys(st(world).seats).length + newSeats - removed > seatCap) return { ok: false, reason: 'the settlement may have at most ' + seatCap + ' seats' };
-  return { ok: true, effects: parsed.data.effects, parties: order(world, [...parties].filter(id => world.people?.[id]?.alive)) };
+  const change = parsed.data.constitution && hasChange(parsed.data.constitution) ? parsed.data.constitution : null;
+  if (change) {
+    const problem = checkConstitution(world, change);
+    if (problem) return { ok: false, reason: problem };
+    // H1, K7: a constitutional change is decided under the current constitution's own `constitution` scope.
+    for (const id of decidersOf(world, constitutionOf(world).consent.constitution, () => [...parties])) parties.add(id);
+  }
+  const scope: ConstitutionScope = change ? 'constitution' : seatsTouched.size || newSeats ? 'seats' : 'rules';
+  return { ok: true, effects: parsed.data.effects, parties: order(world, [...parties].filter(id => world.people?.[id]?.alive)), scope, constitution: change };
+}
+
+// ---------------------------------------------------------------- constitutional changes (H1)
+
+const hasChange = (change: ConstitutionChange) => Object.values(change).some(value => value !== null);
+/**
+ * Checks a compiled constitutional change: groups name living people, offices are held by living adults (or vacant),
+ * every group or office a rule refers to exists (now or in the same change), shares lie in (0, 1].
+ */
+export function checkConstitution(world: World, change: ConstitutionChange): string | null {
+  const current = constitutionOf(world);
+  const groups = new Set([...Object.keys(current.groups), ...(change.groups ?? []).map(group => group.id)]);
+  const offices = new Set([...Object.keys(current.offices), ...(change.offices ?? []).map(office => office.id)]);
+  for (const group of change.groups ?? []) {
+    if (!group.id.trim()) return 'a group needs an id';
+    const unknown = group.members.find(id => !world.people?.[id]?.alive);
+    if (unknown) return 'group ' + group.id + ' names ' + unknown + ', who is not a living resident';
+    // LAW K7: a constitutional change is checked against the world before it is put to the deciders.
+    if (!group.members.length && !group.seats) return 'group ' + group.id + ' has no members';
+  }
+  for (const office of change.offices ?? []) {
+    if (!office.id.trim()) return 'an office needs an id';
+    // LAW K7: an office goes to a living adult, or stays vacant.
+    if (office.holder && !isAdult(world, world.people?.[office.holder])) return 'office ' + office.id + ' goes to a living adult';
+  }
+  for (const item of change.consent ?? []) {
+    const rule = item.rule;
+    if (rule.deciders === 'group' && !groups.has(rule.group ?? '')) return 'the ' + item.scope + ' scope names an unknown group ' + rule.group;
+    if (rule.threshold === 'office' && !offices.has(rule.office ?? '')) return 'the ' + item.scope + ' scope names an unknown office ' + rule.office;
+    if (rule.threshold === 'share' && !(rule.share !== null && rule.share > 0 && rule.share <= 1)) return 'a share threshold lies above 0 and at most 1';
+  }
+  if (change.initiate?.who === 'group' && !groups.has(change.initiate.group ?? '')) return 'initiative is given to an unknown group ' + change.initiate.group;
+  if (change.succession?.kind === 'appointed' && !offices.has(change.succession.office ?? '')) return 'appointed succession names an unknown office ' + change.succession.office;
+  return null;
+}
+/** The constitution fields a change sets (each leaves the day-0 defaults list once residents have set it). */
+export function changedFields(change: ConstitutionChange) {
+  return [...(change.initiate ? ['initiate.who', 'initiate.householdConsent'] : []), ...(change.consent ?? []).map(item => 'consent.' + item.scope),
+    ...(change.voice ? ['voice'] : []), ...(change.petitions !== null ? ['petitions'] : []), ...(change.succession ? ['succession'] : [])];
+}
+/** The constitution after a change (pure). */
+export function amendConstitution(current: Constitution, change: ConstitutionChange, meta: { rule: string | null; thread: string | null; year: number; season: number; text: string }): Constitution {
+  const fields = changedFields(change);
+  const next: Constitution = structuredClone(current);
+  if (change.initiate) next.initiate = { ...change.initiate };
+  for (const item of change.consent ?? []) next.consent[item.scope] = { ...item.rule };
+  if (change.voice) next.voice = change.voice;
+  for (const group of change.groups ?? []) next.groups[group.id] = { ...group, members: [...new Set(group.members)] };
+  for (const office of change.offices ?? []) next.offices[office.id] = { ...office };
+  if (change.petitions !== null) next.petitions = change.petitions;
+  if (change.succession) next.succession = { ...change.succession };
+  next.version = current.version + 1;
+  next.defaults = current.defaults.filter(field => !fields.includes(field));
+  next.history = [...current.history, { version: next.version, ...meta }];
+  return next;
+}
+export function describeConstitutionChange(world: World, change: ConstitutionChange) {
+  const rule = (item: NonNullable<ConstitutionChange['consent']>[number]) => item.scope + ' decisions by ' + (item.rule.threshold === 'office' ? 'the ' + item.rule.office
+    : (item.rule.threshold === 'share' ? 'a share ' + item.rule.share + ' of ' : item.rule.threshold === 'majority' ? 'a majority of ' : 'all of ') + (item.rule.deciders === 'group' ? item.rule.group : item.rule.deciders));
+  return [
+    change.initiate ? 'initiatives from ' + (change.initiate.who === 'group' ? change.initiate.group : change.initiate.who) + (change.initiate.householdConsent ? ', with the household voice’s consent' : ', with no household consent needed') : '',
+    ...(change.consent ?? []).map(rule),
+    change.voice ? 'a household speaks through ' + change.voice : '',
+    // PLUMBING K7: a plain description of the change for the deciders.
+    ...(change.groups ?? []).map(group => 'group ' + group.name + ': ' + [...group.members.map(id => nameOf(world, id)), ...(group.seats ? ['the seat holders'] : [])].join(', ')),
+    // PLUMBING K7: a plain description of the change for the deciders.
+    ...(change.offices ?? []).map(office => 'office ' + office.name + (office.holder ? ' held by ' + nameOf(world, office.holder) : ' vacant')),
+    change.petitions === null ? '' : change.petitions ? 'households without a voice may petition for one' : 'no petitions for a voice',
+    change.succession ? 'vacant seats: ' + change.succession.kind + (change.succession.text ? ' (' + change.succession.text + ')' : '') : '',
+  ].filter(Boolean).join('; ');
 }
 
 // ---------------------------------------------------------------- describing a compiled form
@@ -166,9 +252,10 @@ export function describeEffect(world: World, effect: CompiledEffect) {
     case 'teaching_speed': return 'teaching ' + (effect.skill ?? 'any skill') + ' goes at ' + effect.amount + ' times the usual pace';
   }
 }
-export function describeCompiled(world: World, form: Pick<CompiledRule, 'who' | 'what' | 'amount' | 'when' | 'breach' | 'effects'>) {
+export function describeCompiled(world: World, form: Pick<CompiledRule, 'who' | 'what' | 'amount' | 'when' | 'breach' | 'effects' | 'constitution'>) {
   return 'Who: ' + form.who + '. What: ' + form.what + '. How much: ' + form.amount + '. When: ' + form.when + '. On a breach: ' + form.breach + '. '
-    + (form.effects.length ? 'The engine will enforce: ' + form.effects.map(effect => describeEffect(world, effect)).join('; ') + '.' : 'Nothing for the engine to enforce.');
+    + (form.effects.length ? 'The engine will enforce: ' + form.effects.map(effect => describeEffect(world, effect)).join('; ') + '.' : form.constitution ? '' : 'Nothing for the engine to enforce.')
+    + (form.constitution ? ' The way the settlement decides changes: ' + describeConstitutionChange(world, form.constitution) + '.' : '');
 }
 
 // ---------------------------------------------------------------- recording compile results and the confirmation
@@ -207,8 +294,9 @@ export function applyCompilations(ctx: Ctx) {
       continue;
     }
     const value = result.value;
-    const proposal: CompiledRule = { who: value.who, what: value.what, amount: value.amount, when: value.when, breach: value.breach, effects: checked.effects, acceptedBy: [] };
-    if (!checked.effects.length) {
+    const proposal: CompiledRule = { who: value.who, what: value.what, amount: value.amount, when: value.when, breach: value.breach, effects: checked.effects, acceptedBy: [],
+      ...(checked.constitution ? { constitution: checked.constitution } : {}) };
+    if (!checked.effects.length && !checked.constitution) {
       // Nothing to enforce: a record of what the residents value. No confirmation needed.
       ctx.journal.emit({ category: 'agreement', title: 'Compiled (nothing to enforce): ' + rule.text, detail: describeCompiled(w(ctx), proposal), subject: rule.id, links: [rule.id] }, draft => {
         const target = draft.settlementRules![rule.id];
@@ -216,11 +304,11 @@ export function applyCompilations(ctx: Ctx) {
       });
       continue;
     }
-    showToParties(ctx, rule.id, proposal, checked.parties);
+    showToParties(ctx, rule.id, proposal, checked.parties, checked.scope);
   }
 }
 /** Puts the compiled form to the parties as a new revision of the rule's thread (or a new thread for a solo rule). */
-function showToParties(ctx: Ctx, ruleId: string, proposal: CompiledRule, partiesIn: string[]) {
+function showToParties(ctx: Ctx, ruleId: string, proposal: CompiledRule, partiesIn: string[], scope: ConstitutionScope) {
   const world = w(ctx);
   const rule = world.settlementRules![ruleId];
   const state = rule.compile!;
@@ -228,7 +316,7 @@ function showToParties(ctx: Ctx, ruleId: string, proposal: CompiledRule, parties
   if (!sponsor) { setCompile(ctx, ruleId, 'Compiled form has no one to accept it', rule.text, { status: 'failed', reason: 'no living party' }); return; }
   const parties = order(world, [sponsor, ...partiesIn]);
   const terms = confirmTerms(world, rule, parties);
-  const text = 'The world compiled "' + state.text + '". ' + describeCompiled(world, proposal) + ' It takes effect only when every party accepts.';
+  const text = 'The world compiled "' + state.text + '". ' + describeCompiled(world, proposal) + ' It takes effect once it is agreed the way the settlement decides ' + scope + ' matters.';
   const existing: Thread | undefined = state.thread ? world.threads?.[state.thread] : undefined;
   let threadId: string;
   if (existing && existing.status !== 'open') {
@@ -243,6 +331,8 @@ function showToParties(ctx: Ctx, ruleId: string, proposal: CompiledRule, parties
       thread.reopen = [];
       thread.responses = {};
       if (tierRank[thread.tier] < tierRank.consequential) thread.tier = 'consequential';
+      // H1: the confirmation is decided under the scope of what it enforces (constitution, seats or rules).
+      thread.scope = scope;
       thread.awaiting = consenting(draft, thread);
     });
   } else {
@@ -251,6 +341,7 @@ function showToParties(ctx: Ctx, ruleId: string, proposal: CompiledRule, parties
       const thread = draft.threads![threadId];
       thread.responses = {};
       if (tierRank[thread.tier] < tierRank.consequential) thread.tier = 'consequential';
+      thread.scope = scope;
       thread.awaiting = consenting(draft, thread);
     });
   }
@@ -284,6 +375,16 @@ export function confirmCompiled(ctx: Ctx, threadId: string): boolean {
     target.compiled = { ...state.proposal!, acceptedBy };
     target.compile = { ...target.compile!, status: 'accepted', accepted: when(draft) };
     target.parties = [...new Set([...target.parties, ...acceptedBy])];
+    // H1: a constitutional change takes effect with the rule (it passed under the constitution's own `constitution` scope).
+    const change = state.proposal!.constitution;
+    if (change) {
+      target.kind = 'constitution';
+      const s = st(draft);
+      s.constitution = amendConstitution(constitutionOf(draft), change, { rule: rule.id, thread: threadId, ...when(draft), text: rule.text });
+      for (const voice of new Set(Object.keys(draft.people ?? {}).map(id => voiceOf(draft, id)).filter((id): id is string => !!id))) {
+        wake(draft, voice, 'The way the settlement decides has changed: ' + describeConstitutionChange(draft, change) + '.', rule.id, threadId, 'ruling', true);
+      }
+    }
   });
   for (const effect of state.proposal!.effects) {
     if (effect.kind === 'stock_move_once') moveStock(ctx, rule.id, effect);

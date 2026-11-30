@@ -39,6 +39,8 @@ const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object'
   ({ zone: null, place: null, offer: null, rule: null, ...patch });
 const storeOf = (view: View) => view.places.find(place => place.archetype === 'store');
 const isAccessThread = (thread: View['threads'][number]) => thread.current.terms?.verb === 'change_rule' || thread.current.terms?.verb === 'set_rule';
+/** A rules '4' resident view (wave 2 replaced its `codex` with `kinds`; rules '3' views have neither `shortfalls` nor `kinds`). */
+const rules4 = (view: View) => 'shortfalls' in view.household;
 const afterDenial = (view: View) => view.why.some(reason => /denied/.test(reason)) || view.threads.some(thread => thread.recent.some(message => /denied|flood/i.test(message.text)));
 
 export function grainStoreResident(view: View): ResidentTurn {
@@ -52,7 +54,7 @@ export function grainStoreResident(view: View): ResidentTurn {
       turn.initiative = terms({ verb: 'build', object: 'a raised grain store', people: ['ari', 'bryn'], zone: 'high-ground', offer: { stock: 'timber', share: 'some' },
         rule: { kind: 'access', who: 'owners', households: [], share: 'most' } });
       // Rules '4' terms name the owners and the keeper explicitly (the rules '3' recording had none).
-      if ('codex' in view) Object.assign(turn.initiative, { owners: [{ kind: 'household', id: 'h-ari' }, { kind: 'household', id: 'h-bryn' }], keeper: 'bryn' });
+      if (rules4(view)) Object.assign(turn.initiative, { owners: [{ kind: 'household', id: 'h-ari' }, { kind: 'household', id: 'h-bryn' }], keeper: 'bryn' });
       turn.note = { kind: 'hope', text: 'A dry store on the high ground means no hungry winters.', about: null };
     }
     for (const thread of awaiting) {
@@ -87,6 +89,9 @@ export function grainStoreResident(view: View): ResidentTurn {
       }
       turn.replies.push({ thread: thread.id, kind: 'accept', text: 'Fine.', terms: null });
     }
+    // Rules '4' (H2, wave 2): once the barley field stands, Cato's household works it and cuts timber, trusting the barley to feed them.
+    if (rules4(view) && field && field.status !== 'abandoned' && !(view.household as { labour?: unknown[] }).labour?.length)
+      Object.assign(turn, { labour: [{ target: field.id, share: 'most' }, { target: 'food', share: 'most' }, { target: 'timber', share: 'all' }] });
     if (view.when.year === 0 && !meadow.claimedBy.length && !view.threads.length) turn.initiative = terms({ verb: 'claim', object: 'the river meadow for barley', people: ['cato'], zone: 'river-meadow' });
     else if (meadow.claimedBy.includes('h-cato') && !field && !view.projects.some(project => /field/.test(project.object))) turn.initiative = terms({ verb: 'build', object: 'a barley field', people: ['cato'], zone: 'river-meadow' });
     else if (store?.status === 'in_use' && view.when.year >= 2 && !store.owners.includes('h-cato') && !view.threads.some(isAccessThread) && !view.openMatters.length && !/Cato/.test(store.access ?? '')) {

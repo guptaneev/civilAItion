@@ -7,16 +7,17 @@ import { initialResources } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import { ageOf, clamp, eraOf, householdName, line, outsidersHere, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
+import * as core from './settlement-core.ts';
 import {
-  campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, gatherAheadSeasons, householdBufferSeasons,
-  lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance,
+  campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
+  lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
   workerShare, wornBelowCondition,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, capacityFactor, damageChance, effectAmount, isCachedKey, kindFromDraft, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling } from './settlement-world.ts';
+import { adjustOdds, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -24,6 +25,22 @@ import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 // gather from zone pools that deplete and regrow, resources spoil, upkeep and wear follow each kind, shelter comes
 // from places that relieve it. Rulings are cached by kind; stalled builds wait visibly, resume, or are abandoned. A
 // run monitor asks the world for a correction when the economy leaves sane bounds.
+
+/**
+ * H3 (wave 2): records that a Law fallback decided an outcome (`fired`) or that the agents' own choice did. Uses
+ * `countFallback` from settlement-core.ts (W-C) when present; until then writes the same `settlement.fallbacks` tally.
+ */
+export function countFallbackOn(draft: World, row: string, fired = true) {
+  const shared = (core as unknown as { countFallback?: (world: World, row: string, fired?: boolean) => void }).countFallback;
+  if (shared) return shared(draft, row, fired);
+  const s = st(draft) as ReturnType<typeof st> & { fallbacks?: Record<string, { fired: number; outcomes: number; byYear?: Record<string, [number, number]> }> };
+  const tally = (s.fallbacks ??= {})[row] ??= { fired: 0, outcomes: 0, byYear: {} };
+  const year = String(s.clock.year);
+  const was = tally.byYear?.[year] ?? [0, 0];
+  tally.fired += fired ? 1 : 0;
+  tally.outcomes += 1;
+  tally.byYear = { ...tally.byYear, [year]: [was[0] + (fired ? 1 : 0), was[1] + 1] };
+}
 
 // ---------------------------------------------------------------- codex helpers
 
@@ -103,7 +120,9 @@ export function foundEconomy(spec: TerrainSpec, households: Record<string, House
     house.home = id;
   }
   const pools: EconomyState['pools'] = Object.fromEntries(spec.zones.map(zone => [zone.id, Object.fromEntries(resources.filter(item => item.zones.includes(zone.id)).map(item => [item.id, item.pool ?? 0]))]));
-  return { codexResources, codexKinds, codexRevisions, places, economy: { pools, correction: null, rotation: 0 } satisfies EconomyState };
+  // E23: a preset (it carries its id) is fallback data; a recorded terrain spec was written by the world.
+  const founding = { source: 'id' in spec ? 'preset' as const : 'world' as const, counted: false };
+  return { codexResources, codexKinds, codexRevisions, places, economy: { pools, correction: null, rotation: 0, founding } satisfies EconomyState };
 }
 
 // ---------------------------------------------------------------- rulings and projects (E9 to E15)
@@ -234,9 +253,30 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
   });
   startProject(ctx, projectId, links);
 }
+/** E17 / M5: a ruling that was refused, failed or rejected; projects on its key stall at `rejectionsToStall` (a line on the site and a wake). */
+function rejectRuling(ctx: Ctx, project: { id: string; key: string }, title: string, detail: string) {
+  ctx.journal.emit({ category: 'failure', title, detail, subject: project.id, links: [project.id] }, draft => {
+    for (const item of Object.values(draft.settlementProjects!).filter(other => other.key === project.key && other.status === 'awaiting_ruling').sort((a, b) => a.id.localeCompare(b.id))) {
+      item.rejections++;
+      if (item.rejections < rejectionsToStall) continue;
+      item.status = 'stalled';
+      item.stall = { reason: 'the world could not rule on it', waitingOn: [], since: when(draft), touched: when(draft) };
+      if (item.place && draft.places![item.place].status === 'planned') line(draft, item.place, { kind: 'stalled', text: 'Stalled: the world could not rule on it', threads: item.thread ? [item.thread] : [], project: item.id });
+      wake(draft, item.sponsor, 'The world could not rule on "' + item.object + '".', item.id, null, 'ruling');
+    }
+    st(draft).counters.rejectedRulings++;
+  });
+}
 function resolveRulings(ctx: Ctx) {
   const pending = Object.values(w(ctx).settlementProjects ?? {}).filter(project => project.status === 'awaiting_ruling').sort((a, b) => a.id.localeCompare(b.id));
   if (!pending.length) return;
+  // E22: the treadmill monitor counts each physical initiative once, in the year it first awaited a ruling.
+  const logged = new Set((st(w(ctx)).economy?.initiatives ?? []).map(item => item.project));
+  const fresh_ = pending.filter(project => !logged.has(project.id));
+  if (fresh_.length) ctx.journal.emit({ category: 'world', title: 'Initiatives logged', detail: fresh_.map(item => item.id).join(', ') }, draft => {
+    const economy = st(draft).economy!;
+    economy.initiatives = [...(economy.initiatives ?? []), ...fresh_.map(item => ({ project: item.id, year: st(draft).clock.year }))];
+  });
   // Pass 1: validate fresh rulings (in project order), then add every new codex entry in a fixed order (by id).
   const fresh = new Map<string, { result: CallResult<WorldRuling>; ruling: WorldRuling }>();
   const resources: { draft: ResourceDraft; by: string }[] = [], kinds: { draft: KindDraft; by: string }[] = [];
@@ -244,7 +284,9 @@ function resolveRulings(ctx: Ctx) {
     if (w(ctx).rulingTemplates?.[project.key] || fresh.has(project.key)) continue;
     const result = ctx.input.rulings[project.key];
     if (!result?.value) {
-      if (result) ctx.journal.emit({ category: 'failure', title: 'No ruling for ' + project.object, detail: result.error ?? 'The world agent did not answer.', subject: project.id }, () => undefined);
+      // M5 (wave 2): a provider failure or refusal counts like a rejection, so a ruling the world cannot give stalls
+      // after `rejectionsToStall` tries with a line and a wake instead of being re-requested (and paid for) every scene.
+      if (result) rejectRuling(ctx, project, 'No ruling for ' + project.object, result.error ?? 'The world agent did not answer.');
       continue;
     }
     // E12: a trade with outsiders is checked against what the outsiders here want and offer.
@@ -252,18 +294,7 @@ function resolveRulings(ctx: Ctx) {
     const trade = visitors.length ? { wants: [...new Set(visitors.flatMap(item => item.wants))], offers: [...new Set(visitors.flatMap(item => item.offers))] } : undefined;
     const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length, ...(trade ? { trade } : {}) });
     if (problems.length) {
-      ctx.journal.emit({ category: 'failure', title: 'Ruling rejected by the validator', detail: problems.join(' '), subject: project.id, links: [project.id] }, draft => {
-        for (const item of Object.values(draft.settlementProjects!).filter(other => other.key === project.key && other.status === 'awaiting_ruling')) {
-          item.rejections++;
-          if (item.rejections >= rejectionsToStall) {
-            item.status = 'stalled';
-            item.stall = { reason: 'the world could not rule on it', waitingOn: [], since: when(draft), touched: when(draft) };
-            if (item.place && draft.places![item.place].status === 'planned') line(draft, item.place, { kind: 'stalled', text: 'Stalled: the world could not rule on it', threads: item.thread ? [item.thread] : [], project: item.id });
-            wake(draft, item.sponsor, 'The world could not rule on "' + item.object + '". Try a different version.', item.id, null, 'ruling');
-          }
-        }
-        st(draft).counters.rejectedRulings++;
-      });
+      rejectRuling(ctx, project, 'Ruling rejected by the validator', problems.join(' '));
       continue;
     }
     fresh.set(project.key, { result, ruling: result.value });
@@ -329,7 +360,8 @@ function finishProject(ctx: Ctx, projectId: string) {
         if (record.verb === 'build') place.status = 'abandoned';
         line(draft, record.place, { kind: 'failed', text: record.verb + ' failed: ' + adjusted.success + '% success, rolled failure', threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
       } else {
-        const factor = offer ? capacityFactor[offer.share] : 1;
+        // L3 (wave 2): the size of the offer no longer scales capacity; the kind's capacity is the world's.
+        const factor = 1;
         if (record.verb === 'build' || record.verb === 'repurpose') {
           place.capacity = Math.round((kind?.capacity ?? ruling.capacity) * factor * scale);
           place.condition = outcomeScale[outcome];
@@ -498,11 +530,10 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
         for (const zone of Object.keys(pools)) if ((!effect.zone || zone === effect.zone) && pools[zone][effect.resource] !== undefined) pools[zone][effect.resource] = round2(pools[zone][effect.resource] * (1 - loss));
       }
     }
-    // W6: newcomers as the world describes them; they arrive with nothing and no shelter. Residents decide where they settle and whether they get a voice.
+    // W6, L2 (wave 2): newcomers as the world describes them. The world never places them: their household has no zone
+    // (and no home) until residents decide where they settle (a move); they arrive with nothing of their own.
     if (arrivals.length) {
       const house = 'h-arrivals-' + (Object.keys(draft.households!).length + 1);
-      const zones = Object.keys(state.zones).sort();
-      const zone = event.zone ?? zones[seedNumber(draft.seed + ':arrival:' + id) % zones.length];
       const members: string[] = [];
       arrivals.forEach((arrival, index) => {
         const person = house + '-' + (index + 1);
@@ -511,9 +542,9 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
         affectedPeople.add(person);
         members.push(person);
       });
-      draft.households![house] = { id: house, name: 'Household of ' + arrivals[0].name, members, stocks: Object.fromEntries(Object.keys(draft.codexResources ?? {}).map(key => [key, 0])) as Stocks, home: null, zone, unmet: 0, shortSeasons: 0 };
+      draft.households![house] = { id: house, name: 'Household of ' + arrivals[0].name, members, stocks: Object.fromEntries(Object.keys(draft.codexResources ?? {}).map(key => [key, 0])) as Stocks, home: null, zone: '', unmet: 0, shortSeasons: 0 };
       const names = arrivals.map(item => item.name).join(', ');
-      for (const holder of seatHolders(draft)) wake(draft, holder, 'Newcomers arrived on the ' + state.zones[zone].name.toLowerCase() + ': ' + names + '. They have no shelter or stores of their own.', house, id, 'arrival');
+      for (const holder of seatHolders(draft)) wake(draft, holder, 'Newcomers arrived: ' + names + ' (' + house + '). They have not settled in any zone.', house, id, 'arrival');
     }
     // E12: outsiders who come to trade, with what they want and offer (the world's); residents decide whether and on what terms to trade.
     if (trade) {
@@ -590,6 +621,39 @@ const runnerOf = (place: Place) => place.maintainers.find(item => item.to === nu
 const storesFor = (world: World, house: string, resource: string) => Object.values(world.places ?? {}).filter(place => isStanding(place) && ownersHouseholds(place).includes(house) && kindOf(world, place)?.holds.includes(resource))
   .sort((a, b) => a.id.localeCompare(b.id));
 
+/** The inventory row of the labour day-0 default (E18), counted every household-season it decides. */
+export const labourDefaultRow = 'E18';
+/**
+ * H2: a household's hands for one season, by its own labour plan: entries in the order written, each taking its share
+ * (A6: some / most / all) of the hands still free. A target is a land resource (gathered) or a standing place the
+ * household owns or keeps (tended). Unknown targets are skipped. Hands the plan leaves free rest. Without a usable plan,
+ * the labelled day-0 default (Law E18) applies: the places it runs get the workers their kind needs, the rest gather food.
+ */
+export function allocateLabour(world: World, house: Household, hands: number) {
+  const places: Record<string, number> = {}, resources: Record<string, number> = {};
+  const mine = (place: Place | undefined) => !!place && isStanding(place) && (ownersHouseholds(place).includes(house.id) || runnerOf(place) === house.id);
+  const plan = (house.labour ?? []).filter(entry => (world.codexResources?.[entry.target]?.zones.length ?? 0) > 0 || mine(world.places?.[entry.target]));
+  let free = hands;
+  if (plan.length) {
+    for (const entry of plan) {
+      const take = round2(free * shareFraction[entry.share]);
+      if (take <= 0) continue;
+      const bucket = world.codexResources?.[entry.target] ? resources : places;
+      bucket[entry.target] = round2((bucket[entry.target] ?? 0) + take);
+      free = round2(free - take);
+    }
+    return { planned: true, places, resources, idle: free };
+  }
+  // LAW E18 (day-0 default, residents change it with a labour plan): the places it runs get the workers their kind needs,
+  // and every other hand gathers food. Nothing is capped; any other resource is gathered only when a plan names it.
+  for (const place of Object.values(world.places ?? {}).filter(item => isStanding(item) && runnerOf(item) === house.id).sort((a, b) => a.id.localeCompare(b.id))) {
+    const need = Math.min(free, kindOf(world, place)?.operators ?? 0);
+    if (need > 0) { places[place.id] = need; free = round2(free - need); }
+  }
+  if (free > 0 && (world.codexResources?.[foodResource]?.zones.length ?? 0) > 0) { resources[foodResource] = free; free = 0; }
+  return { planned: false, places, resources, idle: free };
+}
+
 /** One season of routine life: regrowth, places running, gathering, eating, spoilage, deposits and withdrawals, building, wear and upkeep. */
 function advanceSeason(ctx: Ctx) {
   const world = w(ctx);
@@ -614,7 +678,11 @@ function advanceSeason(ctx: Ctx) {
     // LAW O5: households take turns in a rotation seeded by the season, never fixed household order.
     const houses = seededRotation(Object.values(draft.households!).filter(house => living(draft, house).length).sort((a, b) => a.id.localeCompare(b.id)), economy.rotation);
     const workers = new Map(houses.map(house => [house.id, living(draft, house).reduce((sum, id) => sum + workerShare(ageOf(draft, draft.people![id])), 0)]));
-    // Places run (E3, E10, E13): every standing place applies its kind's inputs and outputs, tended by its keeper's household.
+    // H2: each household's hands go where its own labour plan says; only a household with no plan gets the day-0 default (Law E18, counted).
+    const labour = new Map(houses.map(house => [house.id, allocateLabour(draft, house, workers.get(house.id) ?? 0)]));
+    for (const house of houses) countFallbackOn(draft, labourDefaultRow, !labour.get(house.id)!.planned);
+    const tending = (placeId: string) => houses.reduce((sum, house) => sum + (labour.get(house.id)!.places[placeId] ?? 0), 0);
+    // Places run (E3, E10, E13): every standing place applies its kind's inputs and outputs, tended by the hands households put on it.
     const shortInputs: Record<string, string[]> = {};
     for (const place of Object.values(draft.places!).filter(isStanding).sort((a, b) => a.id.localeCompare(b.id))) {
       const kind = kindOf(draft, place);
@@ -623,10 +691,12 @@ function advanceSeason(ctx: Ctx) {
       const house = runner ? draft.households![runner] : undefined;
       if (!house || !living(draft, house).length) { shortInputs[place.id] = ['hands']; continue; }
       const operators = kind.operators ?? 0;
-      if ((workers.get(house.id) ?? 0) < operators) { shortInputs[place.id] = ['hands']; continue; }
-      workers.set(house.id, round2((workers.get(house.id) ?? 0) - operators));
-      const ratio = Math.min(1, ...kind.inputs.map(item => (amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource)) / item.amount));
-      if (ratio < 1) shortInputs[place.id] = kind.inputs.filter(item => amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource) < item.amount).map(item => item.resource);
+      // A place needing workers runs in proportion to the hands put on it (never more than its kind's workers).
+      const tended = operators ? Math.min(1, tending(place.id) / operators) : 1;
+      if (tended <= 0) { shortInputs[place.id] = ['hands']; continue; }
+      if (tended < 1) shortInputs[place.id] = ['hands'];
+      const ratio = tended * Math.min(1, ...kind.inputs.map(item => (amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource)) / item.amount));
+      if (ratio < tended) shortInputs[place.id] = kind.inputs.filter(item => amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource) < item.amount).map(item => item.resource);
       if (ratio <= 0) continue;
       for (const item of kind.inputs) {
         let due = item.amount * ratio;
@@ -651,8 +721,8 @@ function advanceSeason(ctx: Ctx) {
       }
     }
     economy.short = shortInputs;
-    // Gathering (E2): food first, enough for this season and the next, then the other land resources evenly; from zone pools that deplete.
-    const zonesInOrder = (home: string) => [home, ...seededRotation(Object.keys(economy.pools).filter(zone => zone !== home).sort(), economy.rotation)];
+    // Gathering (E2, H2): each household gathers what its plan (or the day-0 default) puts hands on, from zone pools that deplete.
+    const zonesInOrder = (home: string) => [...(economy.pools[home] ? [home] : []), ...seededRotation(Object.keys(economy.pools).filter(zone => zone !== home).sort(), economy.rotation)];
     const gather = (house: Household, resource: Resource, hands: number) => {
       let left = hands, got = 0;
       for (const zone of zonesInOrder(house.zone)) {
@@ -669,15 +739,9 @@ function advanceSeason(ctx: Ctx) {
       if (got > 0) add(house.stocks, resource.id, got);
       return hands - left;
     };
-    const food = draft.codexResources?.[foodResource];
-    for (const house of houses) {
-      let hands = workers.get(house.id) ?? 0;
-      const members = living(draft, house).length;
-      const want = members * foodPerPerson * (1 + gatherAheadSeasons) - amountOf(house.stocks, foodResource);
-      const rate = food?.wild?.[season] ?? 0;
-      if (food && want > 0 && rate > 0) hands -= gather(house, food, Math.min(hands, want / rate));
-      const others = landResources(draft).filter(item => item.id !== foodResource);
-      if (hands > 0 && others.length) for (const resource of others) gather(house, resource, hands / others.length);
+    for (const house of houses) for (const [id, hands] of Object.entries(labour.get(house.id)!.resources).sort(([a], [b]) => a.localeCompare(b))) {
+      const resource = draft.codexResources?.[id];
+      if (resource && hands > 0) gather(house, resource, hands);
     }
     // Eating, spoilage (E5) and deposits (E11).
     for (const house of houses) {
@@ -696,7 +760,7 @@ function advanceSeason(ctx: Ctx) {
           if (surplus <= 0) break;
           const room = Math.max(0, place.capacity - Object.values(place.holdings).reduce((sum: number, value) => sum + (value ?? 0), 0));
           const moved = round2(Math.min(surplus, room));
-          if (moved > 0) { add(draft.places![place.id].holdings, id, moved); add(house.stocks, id, -moved); }
+          if (moved > 0) { add(draft.places![place.id].holdings, id, moved); add(house.stocks, id, -moved); countFallbackOn(draft, 'E11'); }
         }
       }
     }
@@ -841,8 +905,70 @@ function monitor(ctx: Ctx) {
     // A breach held for the law's years asks the world for a correction at the next world turn.
     for (const item of breaches) {
       const held = record.breaches.filter(entry => entry.metric === item.metric && !entry.corrected && entry.year > year - bounds.monitorYears).length;
-      if (held >= bounds.monitorYears) { economy.correction = { reason: item.metric + ' has been ' + (item.value < item.low ? 'below ' + item.low : 'above ' + item.high) + ' for ' + bounds.monitorYears + ' years (now ' + item.value + ').', metric: item.metric, value: item.value, requested: when(draft), kinds: item.kinds }; break; }
+      if (held >= bounds.monitorYears) { economy.correction = { reason: item.metric + ' has been ' + (item.value < item.low ? 'below ' + item.low : 'above ' + item.high) + ' for ' + bounds.monitorYears + ' years (now ' + item.value + ').', metric: item.metric, value: item.value, requested: when(draft), kinds: item.kinds, trigger: 'bounds' }; break; }
     }
+  });
+  treadmill(ctx);
+}
+/**
+ * E22 (Law, wave 2): the treadmill monitor. Looks back `treadmillBounds.years` years: one verb on one kind (by the kind
+ * the world named, else the place's kind, else the object text) taking more than `initiativeShare` of the physical
+ * initiatives, or one resource blocking more than `stalledShare` of the builds that stalled, asks the next world turn to
+ * revise the physics behind it (regrowth, availability, upkeep, wear). It never tells residents what to do. Each
+ * metric is asked once per window; the request and the world's revision are visible and versioned.
+ */
+export function treadmillFindings(world: World) {
+  const year = st(world).clock.year, from = year - treadmillBounds.years + 1;
+  const projects = (st(world).economy?.initiatives ?? []).filter(item => item.year >= from).map(item => world.settlementProjects?.[item.project]).filter((item): item is NonNullable<typeof item> => !!item);
+  const labelOf = (project: typeof projects[number]) => {
+    const place = project.place ? world.places?.[project.place] : undefined;
+    const kind = project.kind ?? (project.verb !== 'build' ? place?.kind : undefined);
+    return { label: project.verb + ' ' + (kind ? world.codexKinds?.[kind]?.name ?? kind : normalizeObject(project.object)), kind: kind ?? null };
+  };
+  const counts = new Map<string, { count: number; kinds: Set<string> }>();
+  for (const project of projects) {
+    const { label, kind } = labelOf(project);
+    const entry = counts.get(label) ?? { count: 0, kinds: new Set<string>() };
+    entry.count++;
+    if (kind) entry.kinds.add(kind);
+    counts.set(label, entry);
+  }
+  const findings: { metric: string; value: number; reason: string; kinds: string[]; resources: string[]; share: number }[] = [];
+  const top = [...counts].sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))[0];
+  if (top && projects.length >= treadmillBounds.minInitiatives && top[1].count / projects.length > treadmillBounds.initiativeShare) {
+    const kinds = [...top[1].kinds].sort();
+    const resources = [...new Set(kinds.flatMap(id => [...(world.codexKinds?.[id]?.upkeep ?? []), ...(world.codexKinds?.[id]?.cost ?? [])].map(item => item.resource)))].sort();
+    findings.push({ metric: treadmillBounds.metric + top[0], value: round2(top[1].count / projects.length), kinds, resources, share: treadmillBounds.initiativeShare,
+      reason: '"' + top[0] + '" was ' + top[1].count + ' of ' + projects.length + ' physical initiatives in the last ' + treadmillBounds.years + ' years.' });
+  }
+  const stalled = projects.filter(project => (project.stall?.waitingOn.length ?? 0) > 0 || project.status === 'stalled' || (project.status === 'abandoned' && project.stall));
+  const blockers = new Map<string, number>();
+  for (const project of stalled) for (const resource of new Set(project.stall?.waitingOn ?? [])) blockers.set(resource, (blockers.get(resource) ?? 0) + 1);
+  const blocker = [...blockers].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  if (blocker && stalled.length >= treadmillBounds.minStalled && blocker[1] / stalled.length > treadmillBounds.stalledShare) {
+    const kinds = [...new Set(Object.values(world.codexKinds ?? {}).filter(kind => [...kind.upkeep, ...kind.cost].some(item => item.resource === blocker[0])).map(kind => kind.id))].sort();
+    findings.push({ metric: treadmillBounds.metric + 'waiting on ' + blocker[0], value: round2(blocker[1] / stalled.length), kinds, resources: [blocker[0]], share: treadmillBounds.stalledShare,
+      reason: blocker[1] + ' of ' + stalled.length + ' stalled builds in the last ' + treadmillBounds.years + ' years waited on ' + blocker[0] + '.' });
+  }
+  return findings;
+}
+function treadmill(ctx: Ctx) {
+  const world = w(ctx);
+  const { year, season } = st(world).clock;
+  const asked = new Set((st(world).monitor?.breaches ?? []).filter(item => item.metric.startsWith(treadmillBounds.metric) && item.year > year - treadmillBounds.years).map(item => item.metric));
+  const stale = (st(world).economy?.initiatives ?? []).some(item => item.year <= year - treadmillBounds.years);
+  if (stale) ctx.journal.emit({ category: 'world', title: 'Initiative log trimmed', detail: 'Kept the last ' + treadmillBounds.years + ' years.' }, draft => {
+    const economy = st(draft).economy!;
+    economy.initiatives = (economy.initiatives ?? []).filter(item => item.year > year - treadmillBounds.years);
+  });
+  if (st(w(ctx)).economy?.correction) return;
+  const finding = treadmillFindings(w(ctx)).find(item => !asked.has(item.metric));
+  if (!finding) return;
+  ctx.journal.emit({ category: 'world', title: 'Treadmill check, year ' + year, detail: finding.reason + ' The world is asked to review the physics behind it.' }, draft => {
+    const state = st(draft);
+    const record = state.monitor ??= { breaches: [], last: null };
+    record.breaches = [...record.breaches, { year, season, metric: finding.metric, value: finding.value, low: 0, high: finding.share, corrected: false }];
+    state.economy!.correction = { reason: finding.reason, metric: finding.metric, value: finding.value, requested: when(draft), kinds: finding.kinds, trigger: 'treadmill', resources: finding.resources };
   });
 }
 /** A correction world turn is due when the monitor has asked for one. */
@@ -862,6 +988,12 @@ export function runSeason(ctx: Ctx) {
   const narration = narrationDue(ctx.frozen);
   if (narration) recordNarration(ctx, narration.era, ctx.input.narration);
   if (ctx.frozen.minute >= ctx.frozen.horizon) return;
+  const founding = st(w(ctx)).economy?.founding;
+  if (founding && !founding.counted) ctx.journal.emit({ category: 'world', title: founding.source === 'world' ? 'Founding conditions written by the world' : 'Founding conditions from preset data',
+    detail: founding.source === 'world' ? 'Resources, regrowth, the founding camp and starting stocks were written by the world at founding.' : 'The world wrote no founding conditions; the preset’s numbers apply (a labelled fallback, E23).' }, draft => {
+    countFallbackOn(draft, 'E23', founding.source === 'preset');
+    st(draft).economy!.founding = { ...founding, counted: true };
+  });
   resolveRulings(ctx);
   if (worldTurnDue(ctx.frozen)) worldTurn(ctx, ctx.input.worldTurn);
   advanceSeason(ctx);

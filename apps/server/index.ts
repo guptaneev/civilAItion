@@ -96,15 +96,19 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
     label: z.string().trim().min(1).max(80), seed: z.string().trim().min(1).max(64),
     mode: z.enum(['scripted', 'live']), variant: z.enum(variants), policy: z.enum(['selective', 'rules-only']),
     cap: z.number().int().min(1).max(requestLimits.run), engine: z.enum(['emergent-v1', 'settlement-v1']).optional(), setup: emergentSetupSchema.optional(), settlement: settlementSetupSchema.optional(), rules: z.array(z.strictObject({ rule: z.unknown(), approval: z.strictObject({ reviewer: z.string().trim().min(1).max(100), ruleHash: z.string(), fixtureHash: z.string(), created: z.iso.datetime() }) })).max(1).optional(),
-  }), input => {
+  }), async input => {
     requireLive(input.mode);
-    return simulation.create({ ...input, rules: input.rules?.map(entry => {
+    const rules = input.rules?.map(entry => {
       if (!entry.rule) throw new StoreError('invalid_rule', 'The review record has no candidate rule.');
       const rule = validateRule(entry.rule);
       if (entry.approval.ruleHash !== digest(rule) || entry.approval.fixtureHash !== digest(reviewedFixtures)) throw new StoreError('invalid_rule', 'The review record does not match the candidate and fixtures.');
       return rule;
-    }) ?? [] });
-  }, true);
+    }) ?? [];
+    // Stream A (E23, wave 2): a live settlement on a preset is founded by one world call first (recorded in the setup);
+    // the run is then created in one transaction. Scripted runs keep the preset's numbers (a counted fallback).
+    const settlement = input.settlement && input.mode === 'live' && input.engine === 'settlement-v1' ? (await simulation.settlement.found(input.settlement)).setup : input.settlement;
+    return store.transaction(() => simulation.create({ ...input, settlement, rules }));
+  });
   // W8: the world writes a terrain from the player's one line; the viewer sends the result as the setup's terrainSpec.
   post('/settlement/terrain', command.extend({ prompt: z.string().trim().min(1).max(200),
     profile: z.strictObject({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), version: z.string().regex(/^[a-z0-9.-]{1,20}$/) }).optional() }), input => {

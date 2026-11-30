@@ -26,7 +26,9 @@ function settlementShapeTable() {
   // ==== Stream B: agency
   const agency = {
     // v2 (rules '4'): the turn carries a why, partner, names and formation, and the explicit owners, keeper, shares, heir, seat, wording and want terms.
-    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v2', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
+    // v3 (wave 2): the turn carries the household `labour` plan. A resident whose recorded effort is above low gets the
+    // reasoning budget again on top of `max` (L4: per-person effort, see `effortMax`).
+    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v3', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
   } as const;
   // ==== Stream A: codex
   const codex = {
@@ -39,7 +41,7 @@ function settlementShapeTable() {
   } as const;
   // ==== Stream C: rules & governance
   const governance = {
-    rule_compile: { schema: ruleCompileSchema, name: 'civil_rule_compile_v1', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+    rule_compile: { schema: ruleCompileSchema, name: 'civil_rule_compile_v2', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
   } as const;
   // Narrator (shared; Stream G may cite beats in its view, never in instructions).
   const narration = {
@@ -129,6 +131,12 @@ function retryDelay(value: string | null) {
   return Number.isFinite(delay) ? Math.max(0, delay) : undefined;
 }
 
+/** The highest per-call concurrency a caller may ask for (settlement rounds ask for `settlementConcurrency`). */
+export const maxParallel = 8;
+/** L4: output cap for a call at a reasoning effort above low: the shape's reasoning budget again on top of its max. */
+export const effortMax = (kind: Inference, effort?: 'low' | 'medium' | 'high') =>
+  shapes[kind].max + (effort === 'medium' ? shapeInfo(kind).reasoning ?? 0 : effort === 'high' ? 2 * (shapeInfo(kind).reasoning ?? 0) : 0);
+
 export function providerSchema(kind: Inference) {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(shapes[kind].schema, { target: 'draft-7', unrepresentable: 'any' });
   return kind === 'collaborative_resident' ? { ...schema, required: [...(schema.required ?? []), 'collaboration'] } : schema;
@@ -198,20 +206,20 @@ export class Provider {
   /** Highest number of attempts that were in flight at once (for tests and the run report). */
   peak = 0;
   async infer<T extends Inference>(kind: T, run: string | null, binding: string, instructions: string, view: unknown, permit: () => boolean, retry = true,
-    options: { model?: string; bucket?: string; parallel?: number } = {}): Promise<Result<Shape<T>>> {
+    options: { model?: string; bucket?: string; parallel?: number; effort?: 'low' | 'medium' | 'high' } = {}): Promise<Result<Shape<T>>> {
     const generation = this.generation;
-    const shape = shapeInfo(kind);
+    const shape = { ...shapeInfo(kind), max: effortMax(kind, options.effort) };
     const chosen = options.model ?? model;
     const rate = rateTable[chosen];
     if (!rate) return error('bad_request', [], undefined, undefined, 'No rate is pinned for the selected model, so its spend cannot be reserved.');
     const input = JSON.stringify(view);
     if (Buffer.byteLength(input) > (shape.input ?? legacyInputCap)) return error('bad_request', [], undefined, undefined, 'The bounded provider input is too large.');
-    const body = JSON.stringify({ model: chosen, store: false, instructions, input, reasoning: { effort: kind === 'probe' ? 'none' : 'low' },
+    const body = JSON.stringify({ model: chosen, store: false, instructions, input, reasoning: { effort: kind === 'probe' ? 'none' : options.effort ?? 'low' },
       max_output_tokens: shape.max, text: { format: { type: 'json_schema', name: shape.name, strict: true, schema: providerSchema(kind) } } });
     const authorized = () => generation === this.generation && permit();
     const reserve = shape.purpose ? settlementReserve(Buffer.byteLength(body), shape.max, rate)
       : Math.ceil((Buffer.byteLength(body) + 1024) * rates.input + shape.max * rates.output);
-    const meta = { model: chosen, bucket: options.bucket, parallel: options.parallel ? Math.min(4, Math.max(1, options.parallel)) : undefined };
+    const meta = { model: chosen, bucket: options.bucket, parallel: options.parallel ? Math.min(maxParallel, Math.max(1, options.parallel)) : undefined };
     const first = await this.attempt(kind, run, binding, body, authorized, reserve, meta);
     let result = first;
     if (!first.ok && retry && ['rate_limit', 'provider_unavailable'].includes(first.code)) {

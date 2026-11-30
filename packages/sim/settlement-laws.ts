@@ -1,5 +1,5 @@
 import { adultAge, eraYears, eventBudgets, reopenLimitPerEra, roundCaps, seasonsPerYear, shareFraction } from '../contracts/settlement.ts';
-import type { HazardLevel, Share, Tier } from '../contracts/settlement.ts';
+import type { Constitution, ConsentRule, HazardLevel, Share, Tier } from '../contracts/settlement.ts';
 import type { Place } from '../contracts/settlement.ts';
 
 // The settlement's fixed rules: every constant that docs/plan-v3.md section 2 classifies as **Law** (a deliberate,
@@ -33,8 +33,13 @@ export const foodShortfall = 'food' as const;
 export const foodPerPerson = 1;
 /** E18 (Law, labor): how much of a worker each person is: adults 1, youths from 10 and elders from 70 half. */
 export const workerShare = (age: number) => age < 10 ? 0 : age < 16 || age >= 70 ? .5 : 1;
-/** E18 (Law, routine gathering): workers first gather enough food for this season plus `gatherAheadSeasons` more, then split evenly across the other land resources they can reach. */
-export const gatherAheadSeasons = 1;
+/**
+ * E18 (Law, labelled day-0 default; residents replace it with a household labour plan, H2): a household with no plan puts
+ * the workers its running places need on them and gathers food with the rest; any other resource is gathered only when
+ * a plan names it. No gather-ahead cap. Counted in
+ * `settlement.fallbacks.E18` every household-season (`settlement-economy.ts` `allocateLabour`).
+ */
+export const labourDefault = 'Until a household sets its own labour plan, its hands tend the places it runs and gather food with the rest; nothing else is gathered unless a plan names it.';
 /**
  * E6 (Law fallback; the movers' terms decide first): people who leave a household take what their move terms name (`offer`:
  * some / most / all of one resource the old household holds). Only when the terms name nothing do they take their
@@ -62,10 +67,24 @@ export const namesSocialThing = (words: string, word: string) => new RegExp('\\b
 export const stallAbandonYears = 2;
 /** E20 (Law, section 3b.4): sane bounds the monitor checks each year (food per person held in all stocks and places, and any resource per person); a breach held `monitorYears` years asks the world for a correction. */
 export const monitorBounds = { foodPerPerson: { low: .25, high: 40 }, resourcePerPerson: { high: 300 }, monitorYears: 2 };
+/**
+ * E22 (Law, wave 2, the treadmill monitor): once a year the monitor looks back `years` years. If one verb on one kind (or
+ * object) is more than `initiativeShare` of the initiatives taken (at least `minInitiatives` of them), or one resource
+ * blocks more than `stalledShare` of the builds that stalled (at least `minStalled`), it asks the world for a physics
+ * correction (regrowth, availability, upkeep, wear), never telling residents what to do. One request per metric per window.
+ */
+export const treadmillBounds = { years: 2, initiativeShare: .3, minInitiatives: 6, stalledShare: .5, minStalled: 4, metric: 'treadmill: ' };
+/**
+ * E23 (Law, wave 2): founding conditions are the world's (a world call at run creation writes resources, regrowth, the
+ * founding camp and starting stocks, for presets too); a preset's numbers are a labelled fallback, counted in
+ * `settlement.fallbacks.E23` when used. Whoever writes them, the camps' yearly upkeep of a resource may take at most
+ * 1 / `foundingUpkeepCover` of its yearly regrowth.
+ */
+export const foundingUpkeepCover = 2;
 /** E20 (Law): the monitor looks once a year, at the end of the harvest season (autumn), when stores should be fullest. */
 export const monitorSeason = 2;
-/** P1 (Law modifiers fed by the codex): crowding past shelter raises mortality, each relieved water or sickness shortfall lowers it. */
-export const demographyModifiers = { crowdedMortality: 1.3, reliefMortality: .85, relievers: ['water', 'sickness'] as const };
+/** P1 (Law modifier fed by the codex): crowding past shelter raises mortality. (L3, wave 2: the fixed water and sickness relievers are gone; nothing computes those needs.) */
+export const demographyModifiers = { crowdedMortality: 1.3 };
 /** E20 (Law): how pressing a stalled build or a place short of inputs reads in a household's shortfalls (0 to 1). */
 export const shortfallSeverity = { stalled: .5, lacking: .4 };
 /** E21 (Plumbing): odds and condition shown as percentages; amounts rounded to hundredths; a tolerance for float comparisons; the longest object text the cache compares; founding camps ringed around a zone's centre. */
@@ -75,6 +94,10 @@ export const floorHundredths = (value: number) => Math.floor(value * percentScal
 export const tolerance = 1e-3;
 export const objectTextCap = 80;
 export const campRing = { radius: 1.2, step: 2.4 };
+/** V2 (Plumbing, M5 wave 2): a world view carries at most this many codex kinds with their numbers, most relevant first (the rest by id only), so it stays under the 40 KB provider cap at any codex size. */
+export const worldViewKinds = 32;
+/** V2 (Plumbing, M5): how a world view orders kinds (display only): named by the request, standing near or owned by those concerned, sharing a word (of at least `minWord` letters) with the object, then how many stand (counted up to `standingCap`). */
+export const kindRank = { named: 1000, near: 100, owned: 100, word: 50, standingCap: 49, minWord: 3 };
 /** E21 (Plumbing): the season whose end closes the year (upkeep, the monitor, year-end demography). */
 export const lastSeason = seasonsPerYear - 1;
 /** O5 (Law): shortage withdrawals and shared gathering go in a rotation seeded by the season, never fixed household order. */
@@ -88,17 +111,12 @@ export function seededRotation<T>(items: T[], offset: number) {
 
 /** A6 (Law): residents speak in some / most / all, never numbers; a share is this fraction of a stock. Defined in contracts (provider schemas use the list). */
 export { shareFraction };
-/** A6 (Law): an offer of some / most / all of a stock scales a build's capacity. */
-export const capacityFactor: Record<Share, number> = { some: .9, most: 1, all: 1.1 };
-/** A7 (Law pre-filter): errand words mark an action too small for the five-year test (the digit test is gone; the world may also rule an action too small). Never shown to a model. */
-export const tooSmallPattern = /\b(carry|fetch|gather(ing)?|walk|pick up|collect|basket|bucket|armful|one trip|today|tonight|this morning|this afternoon|step|steps|plank|nail)\b/;
-/** A7 (Law): social verbs are never too small; the test applies to physical objects only. */
-export const tooSmallExemptVerbs = ['set_rule', 'change_rule', 'form_agreement', 'amend_agreement', 'end_agreement', 'take_role', 'hand_over_role', 'refuse_role', 'teach', 'claim', 'found_custom', 'move_household', 'abandon'];
+// A6 part (removed, wave 2, L3): an offer no longer scales a build's capacity; the kind's capacity is the world's.
+// A7 (removed, wave 2): no errand-word pattern. Whether an action is too small for the five-year test is the world's ruling.
 /** A10 (Law part: the bonus size; which skills matter is world-owned): +4 success points per skill level above 1, capped at 12. */
 export const skillBonusPerLevel = 4;
 export const skillBonusCap = 12;
-/** A11 (Law): offering more of a stock moves 0 / 2 / 4 points into success. */
-export const offerBonus: Record<Share, number> = { some: 0, most: 2, all: 4 };
+// A11 (removed, wave 2, L3): offering more of a stock no longer moves the odds; the world rules what a cost buys.
 /** E9-adjacent (Law): a repair loses up to 10 success points for poor condition. */
 export const repairConditionPenalty = 10;
 
@@ -122,18 +140,56 @@ export const yearlyReviewSeason = 0;
 export const peopleReviewCap = (years: number) => Math.max(4, Math.round(600 * years / 100));
 /** G2 (Law): a physical shortfall that lasts this many seasons in a row wakes the household's voice. */
 export const shortfallWakeSeasons = 2;
-/** A2 (Plumbing): after a too-small initiative the engine re-asks once a season, with the household's own shortfalls (never examples). */
-export const repromptPerSeason = 1;
 /** G2 / P8 (Plumbing): exempt turns (a dying holder's last turn, a youth's coming of age), 50 a century. */
 export const exemptCap = (years: number) => Math.max(2, Math.round(50 * years / 100));
 /** G3 (Law fallback, residents may override with a succession rule): the world default for a seat with no living named heir. */
 export const successionDefaultText = 'When a seat holder dies with no living named heir, the seat passes to the oldest adult of their household (world default until residents decide otherwise).';
+// ---------------------------------------------------------------- the day-0 constitution (Law fallback rows K1..K7, G3; Stream C)
+// Residents change every field below by a compiled rule of kind `constitution` that passes under the `constitution`
+// scope. Until they do, each field is a labelled day-0 default, listed in `Constitution.defaults`, and every decision it
+// makes is counted with `countFallback` (settlement-core.ts) under its row.
+
+const everyParty: ConsentRule = { deciders: 'parties', group: null, threshold: 'all', share: null, office: null };
+const everySeat: ConsentRule = { deciders: 'seats', group: null, threshold: 'all', share: null, office: null };
+/**
+ * K1..K7 and G3 (Law fallbacks): the decision procedure before residents change it. K1 every adult may initiate; K2 an
+ * initiative by someone who is not their household's voice needs that voice's consent; K3 own-household, shared and
+ * rule decisions need every party's voice (any decline refuses a routine thread); K4 a household's seat holder speaks
+ * for it; K5 seats need every seat holder; K6 a household with no voice may petition for a seat, granted by a majority
+ * of seat holders (so arrivals are never locked out by one holder); K7 the constitution changes only with every seat
+ * holder; G3 seats are hereditary (named heir, else the succession rule's default). Reason: this is the rules-3
+ * procedure, kept only as the starting point the residents can rewrite.
+ */
+export const dayZeroConstitution: Constitution = {
+  version: 0,
+  initiate: { who: 'adults', group: null, householdConsent: true },
+  consent: { household: everyParty, shared: everyParty, rules: everyParty, seats: everySeat, constitution: everySeat,
+    petition: { deciders: 'seats', group: null, threshold: 'majority', share: null, office: null } },
+  voice: 'seat',
+  groups: {}, offices: {},
+  petitions: true,
+  succession: { kind: 'hereditary', office: null, text: successionDefaultText },
+  defaults: ['initiate.who', 'initiate.householdConsent', 'consent.household', 'consent.shared', 'consent.rules', 'consent.seats', 'consent.petition', 'consent.constitution', 'voice', 'petitions', 'succession'],
+  history: [],
+};
+/** K1..K7, G3 (Law): the inventory row that counts each day-0 field when it decides something. */
+export const constitutionRows: Record<string, string> = {
+  'initiate.who': 'K1', 'initiate.householdConsent': 'K2', 'consent.household': 'K3', 'consent.shared': 'K3', 'consent.rules': 'K3', voice: 'K4',
+  'consent.seats': 'K5', 'consent.petition': 'K6', petitions: 'K6', 'consent.constitution': 'K7', succession: 'G3',
+};
+/** K3 (Law): a majority is more than this share of the deciders who count. */
+export const majorityShare = 0.5;
 /** G4 (Plumbing): thread tiers, ordered so a thread only escalates. */
 export const tierRank: Record<Tier, number> = { routine: 0, consequential: 1, contested: 2 };
 /** G5 (Plumbing): round caps per tier (1 / 3 / 5) and reopenings per era (4). Defined in contracts (the views and viewer show them). */
 export { reopenLimitPerEra, roundCaps };
-/** G5 (Plumbing): conversation rounds per season scene before the season advances. */
-export const maxRoundsPerSeason = 6;
+/**
+ * G5 (Plumbing): conversation rounds per season scene before the season advances. Wave 2 (wall clock): 4, down from 6:
+ * one round for the season's business plus up to three thread rounds (a contested thread still settles within the
+ * season); what is left rides along with the next season's first round. Offline (chatty fake residents, 2 seeds x 25
+ * years) this cut sequential call batches per century by about 22% and calls by 13%.
+ */
+export const maxRoundsPerSeason = 4;
 /** G5 (Plumbing): thrift caps a consequential thread at 2 rounds. */
 export const thriftConsequentialRounds = 2;
 /** G5 (Plumbing): rounds a thread may run inside one season. Consequential and contested disputes settle "the same afternoon"; routine threads get one. */
@@ -195,6 +251,8 @@ export const birthChance = (shortSeasons: number, crowded: boolean) => .25 * (sh
 export const departure = { maxAge: 40, hungerSeasons: 3, hungerChance: .2, crowdChance: .1, crowdMargin: 2, engagedFactor: .5 };
 /** P4 (Law fallback): when nobody has chosen, an unrelated pair aged 18 to 45 sharing a household counts as a couple for births. Residents' own choice (both asking) comes first. */
 export const autoCouple = { minAge: 18, maxAge: 45 };
+/** P7 (Law fallback): parents may name a newborn within this many years; a child still unnamed after it keeps the provisional name (counted as a fallback firing). */
+export const namingWindowYears = 1;
 /**
  * P8 (Law fallback, when the youth's coming-of-age call does not happen or forms nothing): values, temperament and traits
  * come from the parents (and a teacher), picked by seeded draw, with provenance. At most this many values.
@@ -239,7 +297,8 @@ export const historyCap = 60;
 
 /** V1 (Plumbing; Stream B re-ranks by relevance): how many of each list a resident's view shows, so a view stays far under 40 KB. */
 export const viewCaps = { places: 24, rules: 16, households: 16, members: 12, threads: 8, openMatters: 6, projects: 6, worldTurnPlaces: 30, recentEvents: 6,
-  shortfalls: 6, influences: 8, shapedBy: 6 };
+  shortfalls: 6, influences: 8, shapedBy: 6, kinds: 24, labourTargets: 16,
+  relationships: 8, knownAdults: 6, handoverPromises: 6, handoverValues: 4, handoverMatters: 6, memberSkills: 4, memberRoles: 3, householdAdults: 6 };
 /**
  * V1 (Plumbing): relevance order for the lists a resident sees, highest first. A place the person's household owns, one
  * they inherited (built before them or by the person they took over from), one they keep, one their household may use,
@@ -250,7 +309,7 @@ export const relevanceWeights = { owned: 16, inherited: 8, kept: 4, used: 2, nea
 /** V1 (Plumbing): how much of each memory a person keeps in state (the journal keeps everything), so state stays small. */
 export const memoryCaps = { inbox: 6, notes: 12, promises: 8, threadRecent: 12, parkedRecent: 6, influences: 16 };
 /** A4 (Plumbing): how much of one resident turn the engine reads (the turn schema caps the same). */
-export const turnCaps = { replies: 8, messages: 3, handoverPromises: 4, formationValues: 4, formationTraits: 6 };
+export const turnCaps = { replies: 8, messages: 3, handoverPromises: 4, formationValues: 4, formationTraits: 6, labour: 8 };
 /** P1, P2, P5 (Plumbing): seeded chances resolve in steps of 1/10000. */
 export const chanceResolution = 10000;
 /** G7 (Plumbing): a zone has a conflict only when claimants from this many households want it. */

@@ -13,7 +13,7 @@ import { budgetConfig, eraStatus } from '../../packages/sim/settlement-budget.ts
 import type { Spend } from '../../packages/sim/settlement-budget.ts';
 import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
 import { chattyAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
-import { failedGates, societyGates } from './settlement-gates.ts';
+import { failedGates, fallbackShares, societyGates, softFailures } from './settlement-gates.ts';
 import type { GateRun } from './settlement-gates.ts';
 
 // The settlement-v1 study runner: N seeds for Y years (plus repeats and change-one-founder variants), under an
@@ -186,7 +186,9 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
       decisionsByGeneration: generations, decisionsByEra: eras, generation4VsGeneration1: generations['1'] ? round((generations['4'] ?? 0) / generations['1'], 3) : null,
       lastEraVsFirstEraDecisions: eras['0'] && lastEra > 0 ? round((eras[String(lastEra)] ?? 0) / eras['0'], 3) : null, topGeneration,
       lateVsEarlyCallCost: lastEra > 0 && mean(byEra(0)) ? round(mean(byEra(lastEra)) / mean(byEra(0)), 3) : null,
-      trace: traceShare(result.world), demography: s.demography ?? null, narratedEras: Object.values(s.narrations ?? {}).filter(item => item.summary).length, verified: result.verified, verifySeconds: round(result.verifyMs / 1000, 2),
+      trace: traceShare(result.world), demography: s.demography ?? null,
+      // H3 (wave 2): how often each Law fallback decided the outcome of its kind (fired / all outcomes of that kind).
+      fallbacks: fallbackShares(result.world), narratedEras: Object.values(s.narrations ?? {}).filter(item => item.summary).length, verified: result.verified, verifySeconds: round(result.verifyMs / 1000, 2),
     };
   });
   const baselines = results.filter(result => result.plan.arm === 'baseline');
@@ -240,7 +242,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
   for (const item of Object.values(triggers)) item.useful = item.wakes ? round(item.changed / item.wakes, 3) : 0;
   return { live: options.live, scenario: options.scenario, years: options.years, maxDollars: options.maxDollars, perRunCap: $(perRunCap), totalSpend: round(totalSpend), calls,
     duplicateBindings: results.reduce((sum, result) => sum + result.duplicateBindings, 0),
-    runs, triggerUsefulness: triggers, repeats, gates, failed: failedGates(society) };
+    runs, triggerUsefulness: triggers, repeats, gates, failed: failedGates(society), soft: softFailures(society) };
 }
 
 export async function runSettlementStudy(options: StudyOptions) {
@@ -284,6 +286,7 @@ export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>)
       ' (≈ $' + run.projectedCenturyAtLiveRate + ' at $' + run.projectedAt + '/call), ' + run.projectedCenturyMinutes + ' min/century, talk ' + Math.round(run.conversationShare * 100) + '%, short ' + Math.round(run.shortageShare * 100) + '% of years, traced ' + Math.round(run.trace.share * 100) + '%, verify ' + run.verifySeconds + ' s');
     if (run.governor) lines.push('  governor: allowance ' + run.governor.meanAllowance + ' calls/season (min ' + run.governor.minAllowance + ', max ' + run.governor.maxAllowance + ') over ' + run.governor.seasons + ' paced seasons, ' +
       run.governor.deferrals + ' deferrals, ' + run.governor.thriftSeasons + ' thrift seasons, ' + run.governor.rationedSeasons + ' rationed seasons, ' + run.governor.exhaustedSeasons + ' very thrifty seasons, ' + run.governor.reviewsSkipped + ' reviews moved to the 4-year cadence');
+    lines.push('  fallbacks (fired / outcomes of that kind): ' + (run.fallbacks ? Object.entries(run.fallbacks).map(([row, item]) => row + ' ' + item.fired + '/' + item.outcomes + ' (' + Math.round(item.share * 100) + '%' + (item.agentsReported ? '' : ', no agent-decided outcomes reported') + ')').join(', ') || 'none fired' : 'not recorded'));
     if (Object.keys(run.resumed).length) lines.push('  resumed: ' + Object.entries(run.resumed).map(([code, count]) => count + ' × ' + code).join(', '));
   }
   lines.push('', 'Gates:');
@@ -292,6 +295,7 @@ export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>)
     lines.push('  ' + (gate.pass === null ? ('note' in gate ? 'NOT MEASURED' : '–') : gate.pass ? 'PASS' : severity === 'soft' ? 'FAIL (soft)' : 'FAIL') + ' ' + name + ' (' + gate.target + ')'
       + ('note' in gate && gate.note ? ' — ' + gate.note : '') + ': ' + JSON.stringify(gate.value).slice(0, severity ? 400 : 4000));
   }
+  if (result.soft.length) lines.push('', 'Soft failures (reported, not failing the run): ' + result.soft.join(', ') + '.');
   if (result.failed.length) lines.push('', 'FAIL: ' + result.failed.length + ' society gate' + (result.failed.length > 1 ? 's' : '') + ' failed (' + result.failed.join(', ') + ').');
   lines.push('', 'Trigger usefulness: ' + Object.entries(result.triggerUsefulness).map(([kind, item]) => kind + ' ' + item.changed + '/' + item.wakes).join(', '));
   return lines.join('\n');

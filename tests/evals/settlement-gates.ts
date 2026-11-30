@@ -1,12 +1,12 @@
 import type { Scene, World } from '../../packages/contracts/index.ts';
-import type { ActionTerms, KindEntry, Person, Place, SettlementRule } from '../../packages/contracts/settlement.ts';
+import type { ActionTerms, Beat, Constitution, FallbackTally, KindEntry, Person, Place, SettlementRule } from '../../packages/contracts/settlement.ts';
 import { adultAge, eraYears } from '../../packages/contracts/settlement.ts';
 import { detectBeats } from '../../packages/sim/settlement-beats.ts';
 import { householdShortfalls } from '../../packages/sim/settlement-needs.ts';
 import { loadProfile } from '../../packages/sim/settlement-profiles.ts';
 
-// Stream G: the society gates of docs/plan-v3.md section 8.3. They measure what the residents built, decided and
-// diverged on, not plumbing. Every hard gate FAILS a hollow run (one kind of place, one verb, echoed prompt text, ghost
+// Stream G: the society gates of docs/plan-v3.md section 8.3, revised in wave 2 (M6, H3, H4). They measure what the
+// residents chose, decided and diverged on, not what the world wrote or the engine defaulted. Every hard gate FAILS a hollow run (one kind of place, one verb, echoed prompt text, ghost
 // plans); a gate is NOT MEASURED only when the run genuinely did not reach the era it needs.
 //
 // Fields other streams are adding are read defensively (they may not exist yet) but typed against the contracts:
@@ -20,15 +20,27 @@ export type GateRun = { label: string; seed: string; arm: 'baseline' | 'variant'
   /** Extra text the models saw that is not in the world (scenario strings, old prompts). */
   corpus?: string[] };
 
-/** The plan's thresholds (section 8.3). Test-side measurement settings, never read by the engine. */
+/** The plan's thresholds (section 8.3, revised in wave 2). Test-side measurement settings, never read by the engine. */
 export const gateThresholds = {
-  diversityYear: 50, renderFamilies: 4, kinds: 6, maxKindShare: .35, maxVerbShare: .35,
+  // World-written kinds and render families are soft measures now (M6): the world can pass them by writing variants.
+  diversityYear: 50, renderFamilies: 4, kinds: 6, maxKindShare: .35,
+  // Diversity of what residents chose: the effective number (exp of Shannon entropy) of verb × target clusters.
+  choiceClusters: 6, choiceMinInitiatives: 40,
+  // Treadmill (hard): no verb × target cluster above this share of initiatives in any window of this many years.
+  treadmillShare: .3, treadmillYears: 2, treadmillMinInitiatives: 10,
+  // Production is soft and scenario-dependent (a pastoral or governance society makes no crafts and is not hollow).
   productionEra: 1, nonFoodOutputs: 3,
+  // Politics (hard across seeds): opposition between households in at least this share of seeds.
+  politicsSplitThreads: 2, politicsSeedShare: .5, politicsMinSeeds: 2,
+  // Institutions: at least this many distinct compiled institutions with effects, or one constitutional change.
+  institutions: 2,
+  // A single Law fallback deciding more than this share of the outcomes of its kind (soft).
+  fallbackShare: .25,
   stallYears: 2,
   changedShare: .5, generationRatio: .7, minAdultYears: 10,
   divergence: .4,
   actionMixDistance: .3, minInitiativesPerResident: 3, citedShare: .8, temperamentDiffers: .5,
-  echoShare: .05, echoWords: 3,
+  echoShare: .05, echoWords: 3, combinedEchoShare: .1, codexNameWords: 2,
   beatKinds: 6, beatSeeds: 3,
 } as const;
 
@@ -126,9 +138,62 @@ function choiceOf(world: World, item: Initiative) {
   return item.terms.verb + '|' + (place ? placeKind(world, place) : item.terms.rule?.kind ?? '');
 }
 
+// ---------------------------------------------------------------- choice clusters (what residents chose, in their words)
+
+/** Words that join a noun phrase to what follows it: the target's head is the last content word before the first one. */
+const linkWords = new Set('of for to at in on with by from near so about between into over under against before after when while until across along around because that which who'.split(' '));
+/** Words that colour a target without changing what it is. */
+const colourWords = new Set('our my their his her its your own new proper sturdy steady better bigger second another good small big larger first more shared common household s'.split(' '));
+const singular = (word: string) => word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
+/**
+ * The target cluster of an initiative: the head noun of its object, after dropping articles, possessives, people's and
+ * households' names, seat ids and colour words ("repair our household camp" and "repair founding camp of Ari's
+ * household" are both `repair|camp`). Falls back to the targeted place's kind name, then to the verb alone.
+ */
+export function targetCluster(world: World, terms: ActionTerms) {
+  const names = new Set<string>();
+  for (const person of Object.values(world.people ?? {})) for (const word of words(person.name)) names.add(word);
+  for (const house of Object.values(world.households ?? {})) for (const word of words(house.name)) if (!colourWords.has(word)) names.add(word);
+  const head = (text: string) => {
+    const tokens = words(text);
+    const cut = tokens.findIndex((word, index) => index > 0 && linkWords.has(word));
+    const kept = (cut > 0 ? tokens.slice(0, cut) : tokens).filter(word => !stopwords.has(word) && !colourWords.has(word) && !names.has(word) && !/^\d+$/.test(word) && word !== 'seat-');
+    return kept.length ? singular(kept.at(-1)!) : '';
+  };
+  const place = terms.place ? world.places?.[terms.place] : undefined;
+  const kind = place ? world.codexKinds?.[(place as PlaceV4).kind ?? ''] : undefined;
+  return terms.verb + '|' + (head(terms.object) || head(kind?.name ?? place?.name ?? '') || '-');
+}
+const entropyCount = (items: string[]) => {
+  const counts = [...tally(items).values()], total = items.length;
+  return total ? Math.exp(-counts.reduce((sum, count) => sum + count / total * Math.log(count / total), 0)) : 0;
+};
+/** Residents' choices: the effective number of verb × target clusters and the largest cluster. */
+function choices(run: GateRun) {
+  const items = initiativesOf(run);
+  if (items.length < gateThresholds.choiceMinInitiatives) return null;
+  const clusters = items.map(item => targetCluster(item.before, item.terms));
+  const top = [...tally(clusters)].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([cluster, count]) => cluster + ' ×' + count);
+  return { initiatives: items.length, distinct: new Set(clusters).size, effective: round(entropyCount(clusters), 2), top };
+}
+/** The worst window: the largest share one cluster takes of the initiatives in any `treadmillYears`-year window. */
+export function treadmill(run: GateRun) {
+  const t = gateThresholds, items = initiativesOf(run).map(item => ({ year: item.year + item.season / 4, cluster: targetCluster(item.before, item.terms) }));
+  let worst: { from: number; cluster: string; count: number; of: number; share: number } | null = null;
+  const starts = [...new Set(items.map(item => Math.floor(item.year)))].sort((a, b) => a - b);
+  for (const from of starts) {
+    const window = items.filter(item => item.year >= from && item.year < from + t.treadmillYears);
+    if (window.length < t.treadmillMinInitiatives) continue;
+    const [cluster, count] = [...tally(window.map(item => item.cluster))].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    const share = round(count / window.length);
+    if (!worst || share > worst.share) worst = { from, cluster, count, of: window.length, share };
+  }
+  return items.length ? { initiatives: items.length, worst } : null;
+}
+
 // ---------------------------------------------------------------- prompt echo
 
-const stopwords = new Set(('a an the of to in on at for and or but with by from as is are be it its this that these those your you yours our we i my me their them they he she his her '
+const stopwords = new Set(('a an the of to in on at for and or but with by from as is are be it its this that these those your you yours our we i my me their them they he she his her s '
   + 'not no do does did so if then than into over under up down out about each every any some most all one two can may will would should must').split(' '));
 const words = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/).filter(Boolean);
 /** Content n-grams: runs of `n` words with at least two that are not stopwords. */
@@ -156,27 +221,64 @@ export function promptCorpus(world: World, scenes: Scene[] = [], extra: string[]
   for (const person of Object.values(world.people ?? {})) out.push(...person.memory.feedback.map(item => unquote(item.text)));
   for (const scene of scenes) for (const event of scene.events ?? []) if (event.title?.startsWith('Feedback to')) out.push(unquote(event.detail ?? ''));
   for (const thread of Object.values(world.threads ?? {})) out.push(...thread.recent.filter(message => message.kind === 'engine').map(message => unquote(message.text)));
-  for (const register of [world.codexKinds, world.codexResources, world.codexTechniques] as Record<string, { name: string; description?: string; createdBy: string }>[]) for (const entry of Object.values(register ?? {})) {
-    if (entry.description) out.push(entry.description);
-    if (entry.createdBy === 'founding') out.push(entry.name);
-  }
   return out;
 }
 export function echoes(text: string, corpus: Set<string>) { return [...phrases(text)].filter(gram => corpus.has(gram)); }
 
+type CodexEntry = { name: string; description?: string; createdBy: string };
+/** Content bigrams of a coined name ("household camp" from "Proper household camp"): a name is echoed when one recurs. */
+const nameGrams = (name: string) => {
+  const tokens = words(name).filter(word => !stopwords.has(word)), out = new Set<string>();
+  for (let index = 0; index + gateThresholds.codexNameWords <= tokens.length; index++) out.add(tokens.slice(index, index + gateThresholds.codexNameWords).join(' '));
+  return out;
+};
+/** Verbs that act on a place that already stands: naming that place is a reference, not an echo. */
+const placeVerbs = new Set<ActionTerms['verb']>(['repair', 'abandon', 'repurpose', 'claim']);
+/** Verbs that rewrite an existing rule or agreement: quoting the text being changed is not echo. */
+const revisingVerbs = new Set<ActionTerms['verb']>(['change_rule', 'amend_agreement', 'end_agreement']);
+/**
+ * H4 codex echo: an initiative reuses a codex name coined by anyone (world or residents) that existed when it was put
+ * forward, a codex description, or the text of a rule, custom or agreement other people wrote. Kept apart from prompt
+ * echo: copying the menu or a neighbour's custom is anchoring too, but on what the society made, not on the prompt.
+ */
+export function codexEchoes(before: World, person: string, terms: ActionTerms) {
+  const text = terms.object + ' ' + (terms.wording ?? '');
+  const own = new Set([...phrases(text)]), ownGrams = new Set<string>();
+  const tokens = words(text).filter(word => !stopwords.has(word));
+  for (let index = 0; index + gateThresholds.codexNameWords <= tokens.length; index++) ownGrams.add(tokens.slice(index, index + gateThresholds.codexNameWords).join(' '));
+  const hits: string[] = [];
+  const referenced = terms.place && placeVerbs.has(terms.verb) ? before.places?.[terms.place] : undefined;
+  for (const [id, entry] of Object.entries((before.codexKinds ?? {}) as Record<string, CodexEntry>).concat(Object.entries((before.codexResources ?? {}) as Record<string, CodexEntry>), Object.entries((before.codexTechniques ?? {}) as Record<string, CodexEntry>))) {
+    if (!referenced) for (const gram of nameGrams(entry.name)) if (ownGrams.has(gram)) hits.push('name:' + gram);
+    if (entry.description) for (const gram of phrases(entry.description)) if (own.has(gram)) hits.push('codex:' + gram);
+  }
+  for (const rule of Object.values(before.settlementRules ?? {})) {
+    if (rule.engineDefault || rule.parties.includes(person) || revisingVerbs.has(terms.verb)) continue;
+    for (const gram of phrases(rule.text)) if (own.has(gram)) hits.push('rule:' + gram);
+  }
+  // A phrase that names a person or household ("Cato's household") is a reference to someone, not borrowed wording.
+  const named = (hit: string) => hit.slice(hit.indexOf(':') + 1).split(' ').some(word => nameWords(before).has(word));
+  return [...new Set(hits)].filter(hit => !named(hit));
+}
+/** Words of people's and households' names (lowercased), excluding the generic word "household". */
+function nameWords(world: World) {
+  const out = new Set<string>();
+  for (const person of Object.values(world.people ?? {})) for (const word of words(person.name)) out.add(word);
+  for (const house of Object.values(world.households ?? {})) for (const word of words(house.name)) if (word !== 'household' && word !== 's') out.add(word);
+  return out;
+}
+
 // ---------------------------------------------------------------- the per-run gates
 
-function diversity(run: GateRun) {
+/** What the world wrote and residents built by year 50 (soft: the world can pass it by writing variants). */
+function placeVariety(run: GateRun) {
   const world = stateAt(run, gateThresholds.diversityYear);
   if (!world) return null;
   const places = Object.values(world.places ?? {}).filter(place => standing(place) && residentBuilt(place));
   const kinds = places.map(place => placeKind(world, place));
-  const verbs = initiativesOf(run).filter(item => item.year < gateThresholds.diversityYear).map(item => item.terms.verb);
-  return { places: places.length, families: new Set(places.map(place => familyOf(world, place))).size, kinds: new Set(kinds).size,
-    topKindShare: round(topShare(kinds)), topVerbShare: round(topShare(verbs)), initiatives: verbs.length };
+  return { places: places.length, families: new Set(places.map(place => familyOf(world, place))).size, kinds: new Set(kinds).size, topKindShare: round(topShare(kinds)) };
 }
-const diversityPass = (value: NonNullable<ReturnType<typeof diversity>>) => value.families >= gateThresholds.renderFamilies && value.kinds >= gateThresholds.kinds
-  && value.topKindShare <= gateThresholds.maxKindShare && value.topVerbShare <= gateThresholds.maxVerbShare && value.initiatives > 0;
+const placeVarietyPass = (value: NonNullable<ReturnType<typeof placeVariety>>) => value.families >= gateThresholds.renderFamilies && value.kinds >= gateThresholds.kinds && value.topKindShare <= gateThresholds.maxKindShare;
 
 function production(run: GateRun) {
   const era = gateThresholds.productionEra;
@@ -222,13 +324,22 @@ function agency(run: GateRun) {
   return { changedShare: wakes ? round(changed / wakes) : null, wakes, generation1Rate: round(rate(1), 4), ratios, measured: later.length > 0 };
 }
 
+/** Constitutional changes the residents made (H1): adopted changes to the decision procedure. */
+export function constitutionalChanges(world: World) {
+  const constitution = (world.settlement as (World['settlement'] & { constitution?: Constitution }) | undefined)?.constitution;
+  return (constitution?.history ?? []).filter(item => item.rule || item.thread).map(item => item.rule ?? item.thread!);
+}
 function institutions(run: GateRun) {
   if (yearOf(run.world) < eraYears) return null;
   const world = run.world, rules = Object.values(world.settlementRules ?? {}) as RuleV4[];
   const counting = rules.filter(rule => !rule.engineDefault && (rule.compile?.status ? rule.compile.status === 'accepted' : !!rule.compiled && rule.parties.every(id => rule.compiled!.acceptedBy.includes(id))))
-    .filter(rule => (rule.applied ?? []).some(item => item.effect.startsWith('stock_move') || item.effect.startsWith('seat_') || (item.effect === 'access' && !isStore(world, item.place ? world.places?.[item.place] : undefined))));
-  return { logged: rules.some(rule => rule.applied !== undefined), rules: counting.map(rule => rule.id) };
+    .filter(rule => (rule.applied ?? []).some(item => item.effect.startsWith('stock_move') || item.effect.startsWith('seat_') || item.effect.startsWith('constitution') || (item.effect === 'access' && !isStore(world, item.place ? world.places?.[item.place] : undefined))));
+  // Distinct: two rules with the same kind, the same effects on the same holders are one institution written twice.
+  const shape = (rule: RuleV4) => rule.kind + '|' + (rule.compiled?.effects ?? []).map(effect => [effect.kind, (effect as { from?: string | null }).from ?? '', (effect as { to?: string | null }).to ?? '', (effect as { resource?: string | null }).resource ?? ''].join(':')).sort().join('+');
+  const distinct = [...new Map(counting.map(rule => [shape(rule), rule.id])).values()];
+  return { logged: rules.some(rule => rule.applied !== undefined), rules: counting.map(rule => rule.id), distinct, constitutional: constitutionalChanges(world) };
 }
+const institutionsPass = (value: NonNullable<ReturnType<typeof institutions>>) => value.distinct.length >= gateThresholds.institutions || value.constitutional.length > 0;
 
 function economySane(run: GateRun) {
   const world = run.world, monitor = monitorOf(world);
@@ -288,13 +399,54 @@ export function citesOwn(person: Person | undefined, why: Why) {
   }
 }
 
-function promptEcho(run: GateRun) {
+/** Prompt echo and codex echo (H4), counted separately and combined (an initiative counts once in the combined share). */
+export function echo(run: GateRun) {
   const corpus = new Set(promptCorpus(run.world, run.scenes ?? [], run.corpus ?? []).flatMap(text => [...phrases(text)]));
   const items = initiativesOf(run);
-  const echoed = items.map(item => ({ item, hits: echoes(item.terms.object + ' ' + (item.terms.wording ?? ''), corpus) })).filter(entry => entry.hits.length);
-  const phrasesSeen = tally(echoed.flatMap(entry => entry.hits));
-  return { initiatives: items.length, echoed: echoed.length, share: items.length ? round(echoed.length / items.length) : null,
-    top: [...phrasesSeen].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([phrase, count]) => phrase + ' ×' + count) };
+  const scored = items.map(item => ({ item, prompt: echoes(item.terms.object + ' ' + (item.terms.wording ?? ''), corpus), codex: codexEchoes(item.before, item.person, item.terms) }));
+  const top = (hits: string[]) => [...tally(hits)].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([phrase, count]) => phrase + ' ×' + count);
+  const prompt = scored.filter(entry => entry.prompt.length), codex = scored.filter(entry => entry.codex.length), either = scored.filter(entry => entry.prompt.length || entry.codex.length);
+  const share = (list: unknown[]) => items.length ? round(list.length / items.length) : null;
+  return { initiatives: items.length, promptEchoed: prompt.length, codexEchoed: codex.length, echoed: either.length,
+    promptShare: share(prompt), codexShare: share(codex), share: share(either),
+    promptTop: top(prompt.flatMap(entry => entry.prompt)), codexTop: top(codex.flatMap(entry => entry.codex)) };
+}
+
+// ---------------------------------------------------------------- politics (opposition between households)
+
+/** Beats that are opposition between households, not just activity: blocs formed in split threads, and revolts or reforms someone declined. */
+export const oppositionBeats = new Set(['faction', 'coalition', 'revolt', 'reform']);
+/** Threads where households took opposite sides: a proposer's or acceptor's household against a decliner's or counterer's. */
+export function splitThreads(world: World) {
+  const people = world.people ?? {};
+  return Object.values(world.threads ?? {}).filter(thread => {
+    const sides = new Map<string, Set<number>>();
+    const side = (id: string, value: number) => { const house = people[id]?.household; if (house) sides.set(house, new Set([...(sides.get(house) ?? []), value])); };
+    side(thread.proposer, 1);
+    for (const [id, reply] of Object.entries(thread.responses)) if (id !== thread.proposer) side(id, reply === 'accept' ? 1 : reply === 'decline' || reply === 'counter' ? -1 : 0);
+    const forHouses = [...sides].filter(([, values]) => values.has(1)).map(([house]) => house);
+    const againstHouses = [...sides].filter(([, values]) => values.has(-1)).map(([house]) => house);
+    return forHouses.some(house => againstHouses.some(other => other !== house));
+  }).map(thread => thread.id);
+}
+function politics(run: GateRun, beats: Beat[]) {
+  const split = splitThreads(run.world);
+  const opposed = beats.filter(item => item.category === 'politics' && oppositionBeats.has(item.kind));
+  return { label: run.label, seed: run.seed, splitThreads: split.length, opposition: [...new Set(opposed.map(item => item.kind))].sort(),
+    pass: split.length >= gateThresholds.politicsSplitThreads || opposed.length > 0 };
+}
+
+// ---------------------------------------------------------------- fallbacks (H3)
+
+/**
+ * How often each Law fallback decided the outcome of its kind (`settlement.fallbacks`, written by `countFallback`). A
+ * row whose default decides more than `fallbackShare` of its outcomes means "agents decide" is really "the default decides".
+ */
+export function fallbackShares(world: World) {
+  const tallies = (world.settlement as (World['settlement'] & { fallbacks?: Record<string, FallbackTally> }) | undefined)?.fallbacks;
+  if (!tallies) return null;
+  return Object.fromEntries(Object.entries(tallies).sort().map(([row, item]) => [row, { fired: item.fired, outcomes: item.outcomes, share: item.outcomes ? round(item.fired / item.outcomes) : 0,
+    agentsReported: item.outcomes > item.fired }]));
 }
 
 // ---------------------------------------------------------------- cross-run gates
@@ -320,18 +472,18 @@ export function societyDistance(a: World, b: World) {
 
 const gate = (target: string, value: unknown, pass: boolean | null, note?: string, severity: GateSeverity = 'hard'): Gate => ({ target, value, pass, severity, ...(note ? { note } : {}) });
 /** Combines per-run results: FAIL if any run fails; NOT MEASURED only if no run reached the era (and none failed). */
-function perRun<T>(runs: GateRun[], target: string, measure: (run: GateRun) => T | null, ok: (value: T) => boolean, explain?: (value: T) => string | undefined): Gate {
+function perRun<T>(runs: GateRun[], target: string, measure: (run: GateRun) => T | null, ok: (value: T) => boolean, explain?: (value: T) => string | undefined, severity: GateSeverity = 'hard'): Gate {
   const values = runs.map(run => ({ label: run.label, value: measure(run) }));
   const measured = values.filter((entry): entry is { label: string; value: T } => entry.value !== null);
-  if (!measured.length) return gate(target, values, null, 'not measured: no run reached the era this gate needs');
+  if (!measured.length) return gate(target, values, null, 'not measured: no run reached the era this gate needs', severity);
   const failing = measured.filter(entry => !ok(entry.value));
   const notes = failing.map(entry => explain?.(entry.value)).filter(Boolean);
-  return gate(target, values, failing.length === 0, failing.length ? failing.map(entry => entry.label).join(', ') + ' failed' + (notes.length ? ': ' + [...new Set(notes)].join('; ') : '') : measured.length < values.length ? 'some runs did not reach the era' : undefined);
+  return gate(target, values, failing.length === 0, failing.length ? failing.map(entry => entry.label).join(', ') + ' failed' + (notes.length ? ': ' + [...new Set(notes)].join('; ') : '') : measured.length < values.length ? 'some runs did not reach the era' : undefined, severity);
 }
 
 /** `shortfalls` defaults to Stream A's householdShortfalls (tests inject a fixed one). */
-export const societyGateNames = ['diversity', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'divergence', 'founderSwap', 'economySane',
-  'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'beats'] as const;
+export const societyGateNames = ['diversity', 'treadmill', 'placeVariety', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'politics', 'divergence', 'founderSwap', 'economySane',
+  'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'noEcho', 'fallbacks', 'beats'] as const;
 export type SocietyGates = Record<typeof societyGateNames[number], Gate>;
 export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls } = {}): SocietyGates {
   const t = gateThresholds;
@@ -346,17 +498,29 @@ export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls
   const beatKinds = new Set(beatRuns.flatMap(run => run.beats.map(item => item.kind)));
   const political = beatRuns.some(run => run.beats.some(item => item.category === 'politics'));
   const seeds = new Set(beatRuns.map(run => run.seed)).size;
+  const politicsBySeed = baselines.map(run => politics(run, beatRuns.find(item => item.label === run.label)?.beats ?? []));
+  const opposedSeeds = new Set(politicsBySeed.filter(item => item.pass).map(item => item.seed)).size;
+  const fallbackRuns = runs.map(run => ({ label: run.label, shares: fallbackShares(run.world) }));
+  const overShare = fallbackRuns.flatMap(run => Object.entries(run.shares ?? {}).filter(([, item]) => item.share > t.fallbackShare).map(([row, item]) => run.label + ' ' + row + ' ' + Math.round(item.share * 100) + '%' + (item.agentsReported ? '' : ' (no agent-decided outcomes reported)')));
   return {
-    diversity: perRun(runs, '≥' + t.renderFamilies + ' render families and ≥' + t.kinds + ' physically distinct kinds by year ' + t.diversityYear + '; no kind >' + t.maxKindShare * 100 + '% of standing places; no verb >' + t.maxVerbShare * 100 + '% of initiatives',
-      diversity, diversityPass, value => value.families + ' families, ' + value.kinds + ' kinds, top kind ' + Math.round(value.topKindShare * 100) + '%, top verb ' + Math.round(value.topVerbShare * 100) + '%'),
-    residentProduction: perRun(runs, '≥' + t.nonFoodOutputs + ' non-food outputs from resident-built places in era ' + (t.productionEra + 1) + ' (regrowth excluded)',
-      production, value => value.outputs.length >= t.nonFoodOutputs, value => value.recorded ? value.outputs.length + ' outputs' : 'no production record (Place.produced)'),
+    diversity: perRun(runs, "residents' choices: ≥" + t.choiceClusters + ' effective verb × target clusters (over ≥' + t.choiceMinInitiatives + ' initiatives)', choices, value => value.effective >= t.choiceClusters,
+      value => value.effective + ' effective clusters of ' + value.distinct + '; top ' + value.top.slice(0, 3).join(', ')),
+    treadmill: perRun(runs, 'no verb × target cluster >' + t.treadmillShare * 100 + '% of initiatives in any ' + t.treadmillYears + '-year window (≥' + t.treadmillMinInitiatives + ' initiatives)', treadmill,
+      value => !value.worst || value.worst.share <= t.treadmillShare, value => value.worst ? value.worst.cluster + ' ' + value.worst.count + ' of ' + value.worst.of + ' from year ' + value.worst.from : undefined),
+    placeVariety: perRun(runs, '≥' + t.renderFamilies + ' render families and ≥' + t.kinds + ' physically distinct kinds by year ' + t.diversityYear + '; no kind >' + t.maxKindShare * 100 + '% of standing places (world-written: soft)',
+      placeVariety, placeVarietyPass, value => value.families + ' families, ' + value.kinds + ' kinds, top kind ' + Math.round(value.topKindShare * 100) + '%', 'soft'),
+    residentProduction: perRun(runs, '≥' + t.nonFoodOutputs + ' non-food outputs from resident-built places in era ' + (t.productionEra + 1) + ' (regrowth excluded; scenario-dependent: soft)',
+      production, value => value.outputs.length >= t.nonFoodOutputs, value => value.recorded ? value.outputs.length + ' outputs' : 'no production record (Place.produced)', 'soft'),
     noSilentStalls: perRun(runs, 'no place planned >' + t.stallYears + ' years without a stall line', run => silentStalls(run.world), value => value.length === 0, value => value.length + ' silent stalls'),
     agencyChanges: perRun(runs, '≥' + t.changedShare * 100 + '% of resident calls change state', run => agency(run).changedShare, value => value >= t.changedShare),
     agencyGenerations: perRun(runs, 'initiatives per living adult per generation ≥' + t.generationRatio * 100 + '% of generation 1',
       run => { const value = agency(run); return value.measured ? value : null; }, value => Object.values(value.ratios).every(ratio => ratio >= t.generationRatio), value => JSON.stringify(value.ratios)),
-    institutionsMatter: perRun(runs, '≥1 accepted compiled rule or institution (other than store access) changed stocks, seats or access', institutions, value => value.rules.length > 0,
-      value => value.logged ? 'no rule applied an effect' : 'no rule application log (SettlementRule.applied)'),
+    institutionsMatter: perRun(runs, '≥' + t.institutions + ' distinct accepted compiled institutions (other than store access) changed stocks, seats or access, or ≥1 constitutional change', institutions, institutionsPass,
+      value => !value.logged && !value.constitutional.length ? 'no rule application log (SettlementRule.applied)' : value.distinct.length + ' distinct institutions with effects, ' + value.constitutional.length + ' constitutional changes'),
+    politics: seeds >= t.politicsMinSeeds
+      ? gate('opposition between households (≥' + t.politicsSplitThreads + ' split threads, or a faction, revolt or reform someone declined) in ≥' + t.politicsSeedShare * 100 + '% of seeds', politicsBySeed,
+        opposedSeeds >= Math.max(1, Math.ceil(seeds * t.politicsSeedShare)), opposedSeeds + ' of ' + seeds + ' seeds show opposition')
+      : gate('opposition between households in ≥' + t.politicsSeedShare * 100 + '% of seeds', politicsBySeed, null, 'not measured: fewer than ' + t.politicsMinSeeds + ' seeds'),
     divergence: pairs.length ? gate('pairwise cross-seed distance on kinds, rules and institutions ≥' + t.divergence, pairs, pairs.every(pair => pair.distance >= t.divergence))
       : gate('pairwise cross-seed distance ≥' + t.divergence, pairs, null, 'not measured: fewer than two seeds'),
     founderSwap: variants.length && pairs.length ? gate('a founder swap moves the society more than two baselines differ', { variant: round(mean(across)), baselines: round(mean(pairs.map(pair => pair.distance))) }, mean(across) > mean(pairs.map(pair => pair.distance)))
@@ -370,11 +534,18 @@ export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls
     temperamentMatters: perRun(runs, 'different temperaments facing the same shortfall choose differently in ≥' + t.temperamentDiffers * 100 + '% of comparable cases',
       run => yearOf(run.world) >= eraYears || distinctAgents_(run).comparable ? distinctAgents_(run) : null, value => (value.differShare ?? 0) >= t.temperamentDiffers,
       value => value.comparable ? value.differ + ' of ' + value.comparable + ' differ' : 'no comparable cases'),
-    noPromptEcho: perRun(runs, '≤' + t.echoShare * 100 + '% of initiatives reuse a ≥' + t.echoWords + '-word phrase the model was shown', run => { const value = promptEcho(run); return value.initiatives ? value : null; },
-      value => (value.share ?? 0) <= t.echoShare, value => value.echoed + ' of ' + value.initiatives + ' echo: ' + value.top.join(', ')),
+    noPromptEcho: perRun(runs, '≤' + t.echoShare * 100 + '% of initiatives reuse a ≥' + t.echoWords + '-word phrase of the prompt, feedback or scenario', run => { const value = echo(run); return value.initiatives ? value : null; },
+      value => (value.promptShare ?? 0) <= t.echoShare, value => value.promptEchoed + ' of ' + value.initiatives + ' echo the prompt: ' + value.promptTop.join(', ')),
+    noEcho: perRun(runs, '≤' + t.combinedEchoShare * 100 + '% of initiatives echo the prompt or the codex (a coined kind name, codex text, or a rule or custom someone else wrote)', run => { const value = echo(run); return value.initiatives ? value : null; },
+      value => (value.share ?? 0) <= t.combinedEchoShare, value => value.echoed + ' of ' + value.initiatives + ' echo (prompt ' + value.promptEchoed + ', codex ' + value.codexEchoed + '): ' + [...value.codexTop, ...value.promptTop].slice(0, 6).join(', ')),
+    fallbacks: fallbackRuns.some(run => run.shares)
+      ? gate('no single Law fallback decides >' + t.fallbackShare * 100 + '% of the outcomes of its kind', fallbackRuns, overShare.length === 0, overShare.length ? overShare.join('; ') : undefined, 'soft')
+      : gate('no single Law fallback decides >' + t.fallbackShare * 100 + '% of the outcomes of its kind', fallbackRuns, null, 'not measured: no fallback counts (settlement.fallbacks)', 'soft'),
     beats: seeds >= t.beatSeeds ? gate('across ' + seeds + ' seeds, ≥' + t.beatKinds + ' distinct beat types and ≥1 political beat', { kinds: [...beatKinds].sort(), political }, beatKinds.size >= t.beatKinds && political, undefined, 'soft')
       : gate('across 3 to 5 seeds, ≥' + t.beatKinds + ' distinct beat types and ≥1 political beat', { kinds: [...beatKinds].sort(), political }, null, 'not measured: fewer than ' + t.beatSeeds + ' seeds', 'soft'),
   };
 }
-/** Society gates (those with a severity) that failed: any one means a non-zero exit. */
-export const failedGates = (gates: Record<string, { pass: boolean | null; severity?: GateSeverity }>) => Object.entries(gates).filter(([, item]) => item.severity && item.pass === false).map(([name]) => name);
+/** Hard society gates that failed: any one means a non-zero exit. Soft gates are reported, never fail the run. */
+export const failedGates = (gates: Record<string, { pass: boolean | null; severity?: GateSeverity }>) => Object.entries(gates).filter(([, item]) => item.severity === 'hard' && item.pass === false).map(([name]) => name);
+/** Soft gates that failed (reported beside the hard ones). */
+export const softFailures = (gates: Record<string, { pass: boolean | null; severity?: GateSeverity }>) => Object.entries(gates).filter(([, item]) => item.severity === 'soft' && item.pass === false).map(([name]) => name);

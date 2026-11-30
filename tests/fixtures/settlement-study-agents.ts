@@ -183,9 +183,9 @@ export function chattyResident(view: View): ResidentTurn {
       if (pick === 0 && place) turn.initiative = terms({ verb: 'set_rule', object: 'shares at the ' + place.name.toLowerCase(), people: [me.id, partner.id], place: place.id,
         rule: { kind: 'access', who: 'named', households: [view.household.id, partner.household], share: 'some' } });
       else if (pick === 1) turn.initiative = { ...terms({ verb: 'form_agreement', object: 'help each other at harvest', people: [me.id, (others.find(item => item.household !== view.household.id) ?? partner).id] }),
-        ...('codex' in view ? { wording: 'Each of our households pools some food in the common store every season.' } : {}) };
+        ...('shortfalls' in view.household ? { wording: 'Each of our households pools some food in the common store every season.' } : {}) };
       else if (pick === 2 && zone) turn.initiative = terms({ verb: 'build', object: 'a shared workshop', people: [me.id, partner.id], zone: zone.id });
-      else if (pick === 3 && 'codex' in view && resources.length && partner.household !== view.household.id) turn.initiative = { ...terms({ verb: 'open_trade', object: 'an exchange between our households', people: [me.id, partner.id] }),
+      else if (pick === 3 && 'shortfalls' in view.household && resources.length && partner.household !== view.household.id) turn.initiative = { ...terms({ verb: 'open_trade', object: 'an exchange between our households', people: [me.id, partner.id] }),
         offer: { stock: resources[hash(salt + 'o') % resources.length], share: 'some' }, want: { stock: 'food', share: 'some' } };
       else turn.initiative = terms({ verb: 'teach', object: me.skills[0]?.name ?? 'farming', people: [me.id, partner.id] });
       turn.why = whyFor(view, 'This is how I want us to live');

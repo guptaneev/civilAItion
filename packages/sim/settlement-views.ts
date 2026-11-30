@@ -3,14 +3,14 @@ import { eraYears } from '../contracts/settlement.ts';
 import type { SettlementPlan, TurnRequest, RulingRequest } from './settlement.ts';
 import { describeTerms, eraOf, outsidersHere, round2, ownersHouseholds, reviewEvery, roundCap, seasonName, seatHolderOf, seatHolders, threadDue } from './settlement.ts';
 import type { Place, SettlementRule } from '../contracts/settlement.ts';
-import { mayInitiate } from './settlement-threads.ts';
+import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { needsFormation, shapersOf } from './settlement-people.ts';
-import { codexDigest, codexForWorld, householdShortfalls } from './settlement-needs.ts';
-import { describeCompiled } from './settlement-compiler.ts';
+import { codexDigest, codexForWorld, householdShortfalls, labourOptions, visibleKinds } from './settlement-needs.ts';
+import { describeCompiled, procedureView } from './settlement-compiler.ts';
 import { baselineYield, exposureClass, techTier } from './settlement-world.ts';
 import { economyTotals, shelterCapacity } from './settlement-economy.ts';
-import { adultAge, eventBudget, eventsPerTurn, kindBounds, relevanceWeights, severityCaps, viewCaps } from './settlement-laws.ts';
-import { defaultProfileRef, loadProfile, profileOf } from './settlement-profiles.ts';
+import { adultAge, eventBudget, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, severityCaps, viewCaps } from './settlement-laws.ts';
+import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
 
 // Fixed-size views. Every list is capped so a view stays well under the 40 KB provider cap.
@@ -31,8 +31,13 @@ const ranked = <T>(items: T[], score: (item: T) => number, size: number) =>
 
 /**
  * What one resident sees. It leads with who they are (values, temperament, traits as descriptions, memories, grudges,
- * promises, who shaped them), then their household's physical shortfalls and the codex digest, what they inherited, and
- * their open matters. Places and rules are ranked by relevance to them, not recency (V1).
+ * promises, who shaped them), then their household's own state (stocks, shelter, shortfalls, labour plan and the targets
+ * a plan may name), the kinds of place they know of, what they inherited, and their open matters. Places and rules are
+ * ranked by relevance to them, not recency (V1).
+ *
+ * Wave 2 (H4, M3): no list here is a menu. The kinds are only those the person can see (`visibleKinds`: near them or
+ * used by their household), never the whole codex; labour targets are plain ids in a fixed order with no advice; the
+ * verbs come in a per-call seeded order (`verbOrder`).
  */
 export function residentView(world: World, request: TurnRequest) {
   const s = world.settlement!;
@@ -43,7 +48,7 @@ export function residentView(world: World, request: TurnRequest) {
   const threads = Object.values(world.threads ?? {}).filter(thread => thread.parties.includes(me.id) && thread.status === 'open');
   const matters = me.memory.openMatters.map(id => world.threads?.[id]).filter(thread => thread && thread.status === 'parked');
   const name = (id: string | null) => id ? people[id]?.name ?? id : null;
-  const relationships = Object.entries(me.memory.relationships).filter(([id]) => people[id]?.alive).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0].localeCompare(b[0])).slice(0, 8);
+  const relationships = Object.entries(me.memory.relationships).filter(([id]) => people[id]?.alive).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0].localeCompare(b[0])).slice(0, viewCaps.relationships);
   const comingOfAge = s.wakes.some(item => item.person === me.id && item.kind === 'coming_of_age');
   // Relevance (V1): owned, inherited, kept, used, nearby.
   const predecessors = new Set([...me.parents, ...(me.memory.handover ? [me.memory.handover.from] : [])]);
@@ -66,8 +71,11 @@ export function residentView(world: World, request: TurnRequest) {
       traits: Object.entries(person.traits ?? {}).map(([trait, text]) => ({ trait, text })) };
   }) : [];
   const partner = me.agency?.partner ?? null;
+  // H4: the kinds this person knows of, most relevant first (their household's own places, then nearby), capped (V1).
+  const ownKinds = new Set(places.filter(place => mine(place) || kept(place) || usable(place)).map(place => place.kind));
+  const kinds = ranked(visibleKinds(world, me.id), kind => ownKinds.has(kind.id) ? 1 : 0, viewCaps.kinds);
   const knownAdults = Object.values(people).filter(person => person.alive && person.id !== me.id && !person.seat && s.clock.year - person.born >= adultAge
-    && (me.memory.relationships[person.id] !== undefined || person.id === partner || person.agency?.asked === me.id || person.household === house.id)).slice(0, 6);
+    && (me.memory.relationships[person.id] !== undefined || person.id === partner || person.agency?.asked === me.id || person.household === house.id)).slice(0, viewCaps.knownAdults);
   return {
     you: { id: me.id, name: me.name, age: s.clock.year - me.born, household: house.id, seat: me.seat,
       // Who you are, first.
@@ -77,8 +85,8 @@ export function residentView(world: World, request: TurnRequest) {
       memory: cap(me.memory.events, 10), notes: cap(me.memory.notes, 8),
       grudges: me.memory.notes.filter(note => note.kind === 'grudge').slice(-4).map(note => ({ text: note.text, about: name(note.about), year: note.year })),
       promises: cap(me.memory.promises ?? [], 6).map(item => ({ text: item.text, to: item.to.map(name), thread: item.thread, year: item.year, kept: item.kept })),
-      handoverReceived: me.memory.handover ? { from: name(me.memory.handover.from), year: me.memory.handover.year, message: me.memory.handover.message, promises: me.memory.handover.promises.slice(0, 6),
-        values: me.memory.handover.values.slice(0, 4), openMatters: me.memory.handover.openMatters.slice(0, 6) } : null,
+      handoverReceived: me.memory.handover ? { from: name(me.memory.handover.from), year: me.memory.handover.year, message: me.memory.handover.message, promises: me.memory.handover.promises.slice(0, viewCaps.handoverPromises),
+        values: me.memory.handover.values.slice(0, viewCaps.handoverValues), openMatters: me.memory.handover.openMatters.slice(0, viewCaps.handoverMatters) } : null,
       relationships: relationships.map(([id, score]) => ({ id, name: name(id), trust: score })),
       partner: partner ? { id: partner, name: name(partner) } : null, askedYou: Object.values(people).filter(person => person.alive && person.agency?.asked === me.id).map(person => ({ id: person.id, name: person.name })),
       skills: Object.entries(me.skills).map(([skill, item]) => ({ name: skill, level: item.level, teacher: name(item.teacher) })), roles: me.roles,
@@ -91,17 +99,26 @@ export function residentView(world: World, request: TurnRequest) {
       toForm: shapers.length ? { shapers: shapers } : null,
       feedback: cap(me.memory.feedback, 6), inbox: cap(me.memory.inbox, 6) },
     household: { id: house.id, name: house.name, zone: house.zone, members: house.members.filter(id => people[id]?.alive).slice(0, viewCaps.members).map(id => ({ id, name: people[id].name, age: s.clock.year - people[id].born,
-      skills: Object.entries(people[id].skills).slice(0, 4).map(([skill, item]) => skill + ' ' + item.level), roles: people[id].roles.slice(0, 3) })),
-      stocks: house.stocks, shortLastSeason: house.unmet,
+      skills: Object.entries(people[id].skills).slice(0, viewCaps.memberSkills).map(([skill, item]) => skill + ' ' + item.level), roles: people[id].roles.slice(0, viewCaps.memberRoles) })),
+      stocks: house.stocks, shortLastSeason: house.unmet, shelter: shelterCapacity(world, house.id),
       /** Physical facts about your household (no suggestions). */
-      shortfalls },
-    codex: codexDigest(world),
+      shortfalls,
+      /** H2: who speaks for the household (sets its labour plan), the plan in force (null: none set), and the targets a plan may name. */
+      voice: name(voiceFor(world, me.id)), youSpeakForIt: voiceFor(world, me.id) === me.id,
+      labour: house.labour ?? null, withoutAPlan: house.labour?.length ? null : labourDefault, labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name })) },
+    /** H4: the kinds of place you know of (near you or used by your household), with their numbers. */
+    kinds,
+    resources: codexDigest(world).resources,
+    /** M3: the verbs, in an order drawn for this call from the run seed (no order of importance). */
+    verbs: verbOrder(world, request.id),
     /** E12: outsiders the world brought who are here to trade now: what they want and offer, and for how many more seasons. */
     outsiders: outsidersHere(world, null).map(item => ({ zone: item.zone, wants: item.wants, offers: item.offers, seasonsLeft: item.until - s.counters.seasons })),
     inherited: { places: places.filter(inherited).slice(0, viewCaps.places / 2).map(place => ({ id: place.id, name: place.name, builders: place.builders.map(name), built: place.built })),
       rules: Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null && !rule.engineDefault && rule.parties.some(id => predecessors.has(id))).slice(0, viewCaps.rules / 2).map(rule => ({ id: rule.id, text: rule.text })) },
     seats: Object.values(s.seats).map(seat => ({ id: seat.id, holder: name(seat.holder), heir: name(seat.heir ?? null), yours: seat.holder === me.id })),
     seatCount: Object.keys(s.seats).length,
+    /** K (Stream C): how the settlement decides right now, as data (who speaks, who may initiate, whose consent counts). */
+    procedure: (({ defaults: _defaults, ...rest }) => rest)(procedureView(world)),
     succession: world.settlementRules?.['rule:succession'] ? { text: world.settlementRules['rule:succession'].text, worldDefault: !!world.settlementRules['rule:succession'].engineDefault } : null,
     when: { year: s.clock.year, season: seasonName(s.clock.season), era: eraOf(s.clock.year), nextReviewInYears: reviewEvery(s.thrift) },
     why: request.reasons,
@@ -110,7 +127,7 @@ export function residentView(world: World, request: TurnRequest) {
       ...knownAdults.map(person => ({ id: person.id, name: person.name, household: person.household, seat: null, trust: me.memory.relationships[person.id] ?? 0, roles: person.roles }))],
     households: ranked(Object.values(world.households ?? {}).filter(item => item.members.some(id => people[id]?.alive)),
       item => (item.id === house.id ? 2 : 0) + (seatHolderOf(world, item.id) ? 1 : 0), viewCaps.households).map(item => ({ id: item.id, name: item.name, people: item.members.filter(id => people[id]?.alive).length, zone: item.zone,
-      adults: item.members.filter(id => people[id]?.alive && s.clock.year - people[id].born >= adultAge).slice(0, 6).map(id => ({ id, name: people[id].name })) })),
+      adults: item.members.filter(id => people[id]?.alive && s.clock.year - people[id].born >= adultAge).slice(0, viewCaps.householdAdults).map(id => ({ id, name: people[id].name })) })),
     zones: Object.values(s.zones).map(zone => ({ id: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), claimedBy: zone.claimedBy,
       freeSlots: zone.slots - Object.values(world.places ?? {}).filter(place => place.zone === zone.id && place.status !== 'abandoned').length })),
     places: ranked(places, placeScore, viewCaps.places).map(place => ({ id: place.id, name: place.name, archetype: place.archetype,
@@ -151,7 +168,7 @@ export function rulingView(world: World, request: RulingRequest) {
     target: place ? { id: place.id, archetype: place.archetype, kind: place.kind ?? null, condition: Math.round(place.condition * 100), status: place.status, capacity: place.capacity } : null,
     stocks: [...new Set(project.people.map(id => world.people![id].household))].map(id => ({ household: id, stocks: world.households![id].stocks })),
     hazard: s.settings.hazard, techTier: tier, year: s.clock.year,
-    codex: codexForWorld(world),
+    codex: codexForWorld(world, { kinds: place?.kind ? [place.kind] : [], zones: zone ? [zone.id] : [], households: [...new Set(project.people.map(id => world.people![id].household))], object: project.object }),
     bounds: { outputPerWorker: round2(kindBounds.outputMultiple[tier] * baselineYield(world)), capacity: kindBounds.capacityCap[tier], maxWorkers: kindBounds.maxOperators,
       oneOffGainPerPerson: round2(kindBounds.stockEffectMultiple[tier] * baselineYield(world)), cached: !project.key.startsWith('once|') },
   };
@@ -168,7 +185,7 @@ export function worldTurnView(world: World) {
     households: Object.values(world.households ?? {}).filter(house => house.members.some(id => world.people?.[id]?.alive)).map(house => ({ id: house.id, zone: house.zone,
       people: house.members.filter(id => world.people?.[id]?.alive).length, food: house.stocks.food ?? 0, shelter: shelterCapacity(world, house.id) })),
     recentEvents: cap(Object.values(world.settlementEvents ?? {}), viewCaps.recentEvents).map(event => ({ kind: event.kind, year: event.year, zone: event.zone })),
-    codex: codexForWorld(world),
+    codex: codexForWorld(world, { kinds: correction?.kinds ?? [] }),
     economy: { ...economyTotals(world), monitor: s.monitor?.last ?? null },
     // Section 3b.4: when the run monitor asks, the world may revise the numbers of a kind or resource (null: no correction asked).
     correction,

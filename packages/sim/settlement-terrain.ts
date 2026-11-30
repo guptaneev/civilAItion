@@ -1,6 +1,6 @@
 import { terrainSpecSchema } from '../contracts/settlement.ts';
 import type { KindDraft, ResourceDraft, SettlementSetup, TerrainSpec, Zone } from '../contracts/settlement.ts';
-import { foodResource } from './settlement-laws.ts';
+import { foodResource, foundingUpkeepCover, seasonsPerYear } from './settlement-laws.ts';
 
 // Stream A (W8, E1, E2, E4, E5, E6, P3): terrains are data. A terrain names its zones (position, exposure, building
 // slots), where each founding household starts, its land resources (which zones hold them, how much, how fast they
@@ -128,9 +128,49 @@ export function validateTerrain(value: unknown): string[] {
   }
   if (!terrain.resources.some(item => item.id === foodResource && item.zones.length)) problems.push('A terrain needs a gatherable food resource.');
   for (const item of [...terrain.camp.upkeep, ...terrain.camp.cost, ...terrain.startingStocks]) if (!ids.has(item.resource)) problems.push('Unknown resource ' + item.resource + '.');
+  // LAW E23: the founding camp is the founders' shelter, so it must relieve shelter.
   if (!terrain.camp.relieves.includes('shelter')) problems.push('The founding camp must relieve shelter.');
   if (terrain.camp.outputs.length) problems.push('The founding camp produces nothing.');
+  problems.push(...upkeepProblems(terrain));
   return problems;
+}
+/**
+ * E23 (Law, wave 2): no founding condition may make routine upkeep a treadmill. Every resource the founding camp needs
+ * for its yearly upkeep must be a land resource that regrows, and the camps' yearly upkeep together may take at most
+ * 1 / `foundingUpkeepCover` of what it regrows in a year across its zones. A world that wants a scarce upkeep must say
+ * so by choosing a different camp; the treadmill monitor (E22) catches what this check cannot see.
+ */
+export function upkeepProblems(terrain: Pick<TerrainSpec, 'camp' | 'resources' | 'homes'>) {
+  const problems: string[] = [];
+  for (const item of terrain.camp.upkeep) {
+    const resource = terrain.resources.find(entry => entry.id === item.resource);
+    if (!resource) continue;
+    const regrown = resource.regrowth * resource.zones.length * seasonsPerYear;
+    const needed = item.amount * terrain.homes.length;
+    if (needed > 0 && needed * foundingUpkeepCover > regrown) problems.push('The founding camps need ' + needed + ' ' + item.resource + ' a year for upkeep, but it regrows only ' + regrown + ' a year (upkeep may take at most 1/' + foundingUpkeepCover + ').');
+  }
+  return problems;
+}
+
+/**
+ * Founding conditions written by the world for a preset (wave 2): the world gets the preset's description and its
+ * layout (zones and homes) but none of its numbers, and writes the land resources, regrowth, the founding camp kind and
+ * the starting stocks. The preset's own numbers are fallback data only (used, and counted as E23, when the world could
+ * not found the run).
+ */
+export function foundingView(preset: TerrainPreset) {
+  return { description: preset.description, name: preset.name, households: preset.homes.length,
+    layout: { zones: preset.zones.map(item => ({ id: item.id, name: item.name, center: item.center, exposure: item.exposure, slots: item.slots, description: item.description })), homes: preset.homes },
+    limits: { zones: 'exactly the zones of the layout (same ids, names, positions, exposure, slots)', homes: 'exactly the homes of the layout', resources: '1 to 10, one of them gatherable food with id "' + foodResource + '"',
+      upkeep: 'the founding camps together may use at most 1/' + foundingUpkeepCover + ' of what an upkeep resource regrows in a year' } };
+}
+/** The world's founding answer for a preset, on the preset's layout. Returns the spec, or the problems that make it unusable. */
+export function foundingFromWorld(preset: TerrainPreset, value: unknown): { spec: TerrainSpec | null; problems: string[] } {
+  const { id: _id, ...layout } = preset;
+  const answer = (value && typeof value === 'object' ? value : {}) as Partial<TerrainSpec>;
+  const spec = { ...answer, name: layout.name, description: layout.description, zones: layout.zones, homes: layout.homes } as TerrainSpec;
+  const problems = validateTerrain(spec);
+  return problems.length ? { spec: null, problems } : { spec, problems };
 }
 
 /** The view a world-terrain call gets: the player's one-line description and the shape's limits (no examples). */

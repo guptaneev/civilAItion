@@ -8,6 +8,7 @@ import { placeHistory } from '../packages/sim/settlement-history.ts';
 import { sentinel } from './fixtures/responses.ts';
 import { settlementTransport } from './fixtures/settlement.ts';
 import { shapeName } from '../packages/agency/provider.ts';
+import { settlementConcurrency } from '../apps/server/settlement.ts';
 import type { Recorded } from './fixtures/settlement.ts';
 
 const host = '127.0.0.1:4310';
@@ -94,7 +95,8 @@ test('a live settlement run through the fake provider matches the offline story,
     assert.deepEqual(lines(live), lines(offline), 'the provider path tells the same story as the scripted path');
     const names = new Set(log.map(entry => entry.name));
     assert.ok((['resident_turn', 'world_ruling', 'world_turn'] as const).every(shape => names.has(shapeName(shape))), 'the run sent the current shapes: ' + [...names].join(', '));
-    assert.ok(provider.peak >= 3 && provider.peak <= 4, 'a four-resident round ran in parallel (peak ' + provider.peak + ')');
+    // Wave 2 (wall clock): settlement rounds run up to `settlementConcurrency` calls at once.
+    assert.ok(provider.peak >= 3 && provider.peak <= settlementConcurrency, 'a round ran in parallel (peak ' + provider.peak + ')');
     const buckets = store.bucketSpend(store.run(run.id)!.lineage);
     assert.ok(buckets['era-0'].calls > 20);
     const attempts = store.attemptsForRun(run.id);
@@ -121,5 +123,28 @@ test('a described terrain is written by one world call before the run, recorded 
     const world = store.scene(run.id, run.head)!.state;
     assert.deepEqual(Object.keys(world.settlement!.zones).sort(), terrainSpec.zones.map((zone: { id: string }) => zone.id).sort());
     assert.equal(store.run(run.id)!.settlement!.terrainSpec!.name, terrainSpec.name, 'the written terrain is in the recorded setup, so replay never calls');
+  } finally { await app.close(); }
+});
+
+test('W-A (E23): a live run on a preset is founded by one world call, recorded in the setup; scripted runs keep the counted preset fallback', async () => {
+  const log: Recorded[] = [];
+  const { app, post, provider, store } = await harness(log);
+  try {
+    await provider.connect(sentinel, false, 'connect');
+    const created = await post('/saves', { ...settings('live'), settlement: { ...grainStoreSetup, terrain: 'terraced-bank' } });
+    assert.equal(created.statusCode, 200, created.body);
+    const founding = log.filter(entry => entry.name === shapeName('world_terrain'));
+    assert.equal(founding.length, 1, 'one founding call');
+    assert.equal(JSON.stringify(founding[0].input).includes('"regrowth"'), false, 'the world gets the description and layout, never the preset numbers');
+    const run = created.json().result;
+    const setup = store.run(run.id)!.settlement!;
+    assert.equal(setup.terrain, 'terraced-bank');
+    assert.ok(setup.terrainSpec, 'the founding is recorded in the setup, so replay never calls');
+    assert.equal(store.scene(run.id, run.head)!.state.settlement!.economy!.founding?.source, 'world');
+    const scripted = await post('/saves', { ...settings('scripted'), settlement: { ...grainStoreSetup, terrain: 'terraced-bank' } });
+    assert.equal(scripted.statusCode, 200, scripted.body);
+    assert.equal(log.filter(entry => entry.name === shapeName('world_terrain')).length, 1, 'a scripted run makes no call');
+    const fallback = store.scene(scripted.json().result.id, 0)!.state.settlement!.economy!.founding;
+    assert.equal(fallback?.source, 'preset');
   } finally { await app.close(); }
 });
