@@ -1,4 +1,4 @@
-import type { Scenario } from './stand-ins.ts';
+import type { Scenario } from '../../packages/contracts/settlement.ts';
 
 /**
  * Starter scenarios as starting conditions: picking one loads its founders, hazard and horizon into the editor, where

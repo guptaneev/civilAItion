@@ -1,5 +1,5 @@
-import { eraYears } from '../../packages/contracts/settlement.ts';
-import type { EraHighlight, EraSummary, ForkChange, ForkOptions, HazardLevel, HouseholdSummary, Moment, MomentKind, PersonId, PersonSummary, SeatSummary } from '../../packages/contracts/settlement.ts';
+import { adultAge, eraYears } from '../../packages/contracts/settlement.ts';
+import type { ForkChange, ForkOptions, HazardLevel, MomentMarker, HouseholdSummary, Moment, MomentKind, PersonId, PersonSummary, SeatSummary } from '../../packages/contracts/settlement.ts';
 import type { ForkRequest, PlaceSummary } from './api.ts';
 
 // Pure helpers for the phase 5 play surface. Everything here works from recorded data; nothing writes story text.
@@ -7,7 +7,7 @@ import type { ForkRequest, PlaceSummary } from './api.ts';
 // ---------------------------------------------------------------- year slider
 
 export type SliderTick = { year: number; kind: 'era' | 'generation' | 'handover'; label: string };
-export type SliderMarker = { year: number; id: string; template: MomentTemplate | null; text: string };
+export type SliderMarker = { year: number; id: string; record: string; template: MomentTemplate | null; text: string };
 
 /**
  * Era ticks every `eraYears` up to the horizon; a generation tick at the first recorded birth of each later generation;
@@ -24,15 +24,9 @@ export function sliderTicks(horizon: number, people: Pick<PersonSummary, 'born' 
   const order = { era: 0, generation: 1, handover: 2 };
   return ticks.sort((a, b) => a.year - b.year || order[a.kind] - order[b.kind]);
 }
-const highlightTemplates: Record<EraHighlight['kind'], MomentTemplate> = {
-  place: 'build', project: 'build', thread: 'gathering', rule: 'gathering', event: 'damage', succession: 'succession',
-  birth: 'arrival', arrival: 'arrival', death: 'departure', departure: 'departure',
-};
-/** Event markers for the slider: the era highlights (the top-significance records of each era), one per record and year. */
-export function sliderMarkers(eras: Pick<EraSummary, 'highlights'>[]): SliderMarker[] {
-  const seen = new Set<string>();
-  return eras.flatMap(era => era.highlights).filter(item => { const key = item.record + '@' + item.year; if (seen.has(key)) return false; seen.add(key); return true; })
-    .map(item => ({ year: item.year, id: item.record, template: highlightTemplates[item.kind] ?? null, text: item.text }));
+/** Event markers for the slider: every recorded moment up to the scene (GET /saves/:id/moments/index), one per moment. */
+export function sliderMarkers(markers: MomentMarker[]): SliderMarker[] {
+  return markers.map(marker => ({ year: marker.year, id: marker.id, record: marker.record, template: momentTemplate({ kind: marker.kind, lines: [] }), text: marker.title }));
 }
 /**
  * What the views load for a slider position: following the head uses the head scene (`?at=`), a jumped-back year uses
@@ -95,23 +89,19 @@ export function householdColor(households: { id: string }[], id: string) {
   const index = households.findIndex(household => household.id === id);
   return palette[(index < 0 ? 0 : index) % palette.length];
 }
-/**
- * Each living person clustered around their household's home place (from the snapshot's households, when known),
- * or the household's zone centre.
- */
+/** Each living person clustered around their household's home place at that year, or the household's zone centre. */
 export function villagerLayout(people: PersonSummary[], households: HouseholdSummary[], places: Pick<PlaceSummary, 'id' | 'position'>[],
-  zones: Record<string, { center: [number, number] }>, homes: Record<string, string | null> = {}): Villager[] {
+  zones: Record<string, { center: [number, number] }>): Villager[] {
   const placeAt = new Map(places.map(place => [place.id, place.position]));
   const villagers: Villager[] = [];
   households.forEach((household, index) => {
-    const homeId = homes[household.id];
-    const home = (homeId && placeAt.get(homeId)) || zones[household.zone]?.center;
+    const home = (household.home && placeAt.get(household.home)) || zones[household.zone]?.center;
     if (!home) return;
     const members = people.filter(person => person.household === household.id && person.alive);
     members.forEach((person, n) => {
       const angle = n * 2.39996 + index * .7, radius = 1.6 + .32 * Math.sqrt(n);
       villagers.push({ id: person.id, name: person.name, household: household.id, x: home[0] + Math.cos(angle) * radius, z: home[1] + Math.sin(angle) * radius,
-        color: householdColor(households, household.id), child: person.age < 16 });
+        color: householdColor(households, household.id), child: person.age < adultAge });
     });
   });
   return villagers;
@@ -195,12 +185,12 @@ export function seatTenure(seat: SeatSummary) {
 // ---------------------------------------------------------------- fork from here
 
 export type ForkDraft = { label: string; mode: 'scripted' | 'live'; change: ForkChange['kind'];
-  person: PersonId; temperament: string; values: string; hazard: HazardLevel; project: string; outcome: 'success' | 'partial' | 'failure';
+  person: PersonId; temperament: string; values: string; skills: { name: string; level: number }[]; hazard: HazardLevel; project: string; outcome: 'success' | 'partial' | 'failure';
   thread: string; status: 'agreed' | 'refused' };
 export function forkDraft(label: string, mode: ForkDraft['mode'], options?: ForkOptions | null): ForkDraft {
   const first = options?.people[0];
   return { label, mode, change: options?.projects.length ? 'outcome' : options?.threads.length ? 'thread' : 'hazard',
-    person: first?.id ?? '', temperament: first?.temperament ?? '', values: first?.values.join('\n') ?? '',
+    person: first?.id ?? '', temperament: first?.temperament ?? '', values: first?.values.join('\n') ?? '', skills: first?.skills.map(skill => ({ ...skill })) ?? [],
     hazard: options?.hazard ?? 'normal', project: options?.projects[0]?.id ?? '', outcome: 'success', thread: options?.threads[0]?.id ?? '', status: 'agreed' };
 }
 /** The POST /saves/:id/forks/settlement body. Only the fields of the chosen change are sent; unchanged traits are left out. */
@@ -216,7 +206,12 @@ export function forkRequest(at: number, draft: ForkDraft, options?: ForkOptions 
   const values = draft.values.split('\n').map(value => value.trim()).filter(Boolean).slice(0, 4);
   if (temperament !== (current?.temperament ?? '')) change.temperament = temperament;
   if (values.join('\n') !== (current?.values.join('\n') ?? '')) change.values = values;
-  return change.temperament === undefined && change.values === undefined ? null : { ...base, change };
+  // Skills: only rows whose level changed or that are new; level 0 removes a skill.
+  const had = new Map((current?.skills ?? []).map(skill => [skill.name, skill.level]));
+  const skills = draft.skills.map(skill => ({ name: skill.name.trim(), level: Math.max(0, Math.min(5, Math.round(skill.level))) }))
+    .filter(skill => skill.name && (had.has(skill.name) ? had.get(skill.name) !== skill.level : skill.level > 0)).slice(0, 6);
+  if (skills.length) change.skills = skills;
+  return change.temperament === undefined && change.values === undefined && change.skills === undefined ? null : { ...base, change };
 }
 
 // ---------------------------------------------------------------- spend cap

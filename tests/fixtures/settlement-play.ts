@@ -1,6 +1,5 @@
 // Phase 5 and 6 payloads shaped like docs/settlement-v1-api.md (people, eras, moments, fork options), for viewer tests.
-import type { ErasResponse, ForkOptions, Moment, MomentKind, MomentsResponse, PeopleResponse, PlacesResponse } from '../../packages/contracts/settlement.ts';
-import type { Scenario } from '../../apps/viewer/stand-ins.ts';
+import type { ErasResponse, ForkOptions, Moment, MomentIndexResponse, MomentKind, MomentsResponse, PeopleResponse, PlacesResponse, Scenario } from '../../packages/contracts/settlement.ts';
 import { founders } from './settlement-api.ts';
 
 export const people: PeopleResponse = {
@@ -25,8 +24,8 @@ export const people: PeopleResponse = {
     { id: 'seat-2', holder: 'bryn', holderName: 'Bryn', heir: null, heirName: null, history: [{ holder: 'bryn', from: 0, to: null, reason: 'founder' }] },
   ],
   households: [
-    { id: 'h-ari', name: "Ari's household", zone: 'high-ground', members: ['ari', 'lin', 'sef', 'ona'], living: 2, seat: 'seat-1', food: 6.5, short: false },
-    { id: 'h-bryn', name: "Bryn's household", zone: 'riverbank', members: ['bryn'], living: 1, seat: 'seat-2', food: 2, short: true },
+    { id: 'h-ari', name: "Ari's household", zone: 'high-ground', home: 'place:1:1', members: ['ari', 'lin', 'sef', 'ona'], living: 2, seat: 'seat-1', food: 6.5, short: false },
+    { id: 'h-bryn', name: "Bryn's household", zone: 'riverbank', home: null, members: ['bryn'], living: 1, seat: 'seat-2', food: 2, short: true },
   ],
   defaults: [{ id: 'rule:default:seat', kind: 'role', text: 'When a holder dies with no named heir, the eldest adult of the household takes the seat',
     terms: null, parties: [], places: [], zone: null, start: 0, end: null, thread: null, revisions: [] }],
@@ -77,6 +76,8 @@ export const momentsByKind: Record<MomentKind, Moment> = {
   death: { ...base, id: 'ari@300', kind: 'death', record: 'ari', year: 47, title: 'Ari died' },
   teaching: { ...base, id: 'sef:carpentry@220', kind: 'teaching', record: 'sef', year: 28, title: 'Ari taught Sef carpentry' },
 };
+export const momentIndex: MomentIndexResponse = { revision: 610, markers: [momentsByKind.gathering, momentsByKind.build, momentsByKind.flood, momentsByKind.succession]
+  .map(({ id, kind, record, scene, year, season, title }) => ({ id, kind, record, scene, year, season, title })) };
 export const moments: MomentsResponse = { revision: 610, year: null, record: 'place:3:1', moments: [momentsByKind.build, momentsByKind.repair] };
 
 export const forkOptions: ForkOptions = {
@@ -89,21 +90,21 @@ export const forkOptions: ForkOptions = {
 
 /** Places at year 0 and year 25 for the generation diff. */
 export const placesYear0: PlacesResponse = { revision: 4, year: 0, season: 3, places: [
-  { id: 'place:3:1', name: 'Raised grain store', archetype: 'store', zone: 'high-ground', position: [6.1, -10.4], status: 'building', condition: 1, capacity: 40, owners: [], access: null, threads: 1 },
-  { id: 'place:1:1', name: "Ari's house", archetype: 'dwelling', zone: 'high-ground', position: [-4, -8], status: 'in_use', condition: .95, capacity: 6, owners: [], access: null, threads: 0 },
-  { id: 'place:2:1', name: 'Low cache', archetype: 'store', zone: 'riverbank', position: [2, 8], status: 'in_use', condition: .6, capacity: 10, owners: [], access: null, threads: 0 },
-  { id: 'place:5:2', name: 'Reed landing', archetype: 'dock', zone: 'riverbank', position: [3, 9.5], status: 'in_use', condition: .8, capacity: 4, owners: [], access: null, threads: 1 },
-  { id: 'place:6:1', name: 'Well', archetype: 'water', zone: 'clearing', position: [0, 0], status: 'in_use', condition: .9, capacity: 8, owners: [], access: null, threads: 0 },
+  { id: 'place:3:1', name: 'Raised grain store', archetype: 'store', zone: 'high-ground', position: [6.1, -10.4], status: 'building', condition: 1, capacity: 40, owners: [], access: null, built: null, threads: 1 },
+  { id: 'place:1:1', name: "Ari's house", archetype: 'dwelling', zone: 'high-ground', position: [-4, -8], status: 'in_use', condition: .95, capacity: 6, owners: [], access: null, built: null, threads: 0 },
+  { id: 'place:2:1', name: 'Low cache', archetype: 'store', zone: 'riverbank', position: [2, 8], status: 'in_use', condition: .6, capacity: 10, owners: [], access: null, built: null, threads: 0 },
+  { id: 'place:5:2', name: 'Reed landing', archetype: 'dock', zone: 'riverbank', position: [3, 9.5], status: 'in_use', condition: .8, capacity: 4, owners: [], access: null, built: null, threads: 1 },
+  { id: 'place:6:1', name: 'Well', archetype: 'water', zone: 'clearing', position: [0, 0], status: 'in_use', condition: .9, capacity: 8, owners: [], access: null, built: null, threads: 0 },
 ] };
 export const placesYear25: PlacesResponse = { revision: 200, year: 25, season: 0, places: [
   { ...placesYear0.places[0], status: 'in_use', condition: .9, access: 'rule:3:2' },
   { ...placesYear0.places[1], condition: .6 },
   { ...placesYear0.places[3], status: 'damaged', condition: .3 },
   { ...placesYear0.places[4], condition: .5 },
-  { id: 'place:8:1', name: 'Hall', archetype: 'hall', zone: 'clearing', position: [1, 1], status: 'in_use', condition: 1, capacity: 20, owners: [], access: null, threads: 2 },
-  { id: 'place:8:2', name: 'Planned shrine', archetype: 'shrine', zone: 'clearing', position: [2, 2], status: 'planned', condition: 1, capacity: 2, owners: [], access: null, threads: 1 },
+  { id: 'place:8:1', name: 'Hall', archetype: 'hall', zone: 'clearing', position: [1, 1], status: 'in_use', condition: 1, capacity: 20, owners: [], access: null, built: null, threads: 2 },
+  { id: 'place:8:2', name: 'Planned shrine', archetype: 'shrine', zone: 'clearing', position: [2, 2], status: 'planned', condition: 1, capacity: 2, owners: [], access: null, built: null, threads: 1 },
 ] };
 
 /** A function, so the import cycle with settlement-api.ts resolves before `founders` is read. */
-export const scenarios = (): Scenario[] => [{ id: 'starter-1', title: 'Test starter', description: 'Fixture starting conditions', variant: 'terraced',
+export const scenarios = (): Scenario[] => [{ id: 'starter-1', title: 'Test starter', description: 'Fixture starting conditions', variant: 'riverbank',
   setup: { years: 100, hazard: 'harsh', founders: founders.map(founder => ({ ...founder, name: founder.name + ' T' })) } }];

@@ -31,13 +31,13 @@ export const places: PlacesResponse = {
   places: [
     { id: 'place:3:1', name: 'Raised grain store', archetype: 'store', zone: 'high-ground',
       position: [6.1, -10.4], status: 'in_use', condition: 0.93, capacity: 40,
-      owners: [{ kind: 'household', id: 'h-ari' }], access: 'rule:3:2', threads: 2 },
+      owners: [{ kind: 'household', id: 'h-ari' }], access: 'rule:3:2', built: 1, threads: 2 },
     { id: 'place:1:1', name: "Ari's house", archetype: 'dwelling', zone: 'high-ground',
       position: [-4, -8], status: 'in_use', condition: 0.71, capacity: 6,
-      owners: [{ kind: 'household', id: 'h-ari' }], access: null, threads: 0 },
+      owners: [{ kind: 'household', id: 'h-ari' }], access: null, built: 0, threads: 0 },
     { id: 'place:5:2', name: 'Reed landing', archetype: 'dock', zone: 'riverbank',
       position: [3, 9.5], status: 'damaged', condition: 0.3, capacity: 4,
-      owners: [], access: null, threads: 1 },
+      owners: [], access: null, built: 2, threads: 1 },
   ],
 };
 
@@ -108,6 +108,7 @@ export function fakeSettlementApi() {
     if (method === 'GET' && path === '/api/v1/saves/run-1/people') return json(200, play.people);
     if (method === 'GET' && path === '/api/v1/saves/run-1/eras') return json(200, play.eras);
     if (method === 'GET' && path === '/api/v1/saves/run-1/moments') return json(200, play.moments);
+    if (method === 'GET' && path === '/api/v1/saves/run-1/moments/index') return json(200, play.momentIndex);
     if (method === 'GET' && path === '/api/v1/saves/run-1/fork-options') return json(200, play.forkOptions);
     if (method === 'GET' && path === '/api/v1/settlement/scenarios') return json(200, { scenarios: play.scenarios() });
     if (method === 'POST' && path === '/api/v1/saves/run-1/forks/settlement') {

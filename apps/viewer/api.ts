@@ -1,7 +1,6 @@
 import type { ChronicleSetup, Mode, Run, Usage, Variant, WorldPolicy } from '../../packages/contracts/index.ts';
 import { settlementEngine } from '../../packages/contracts/settlement.ts';
-import type { ErasResponse, ForkChange, ForkOptions, FoundersResponse, MomentsResponse, PeopleResponse, PlaceDetail, PlacesResponse, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
-import type { ScenariosResponse } from './stand-ins.ts';
+import type { ErasResponse, ForkChange, ForkOptions, FoundersResponse, MomentIndexResponse, MomentsResponse, PeopleResponse, PlaceDetail, PlacesResponse, ScenariosResponse, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 
 const base = '/api/v1';
 let token: string;
@@ -31,7 +30,7 @@ export function stream(path: string) { return new EventSource(base + path); }
 // ---------------------------------------------------------------- settlement-v1 (docs/settlement-v1-api.md)
 
 // The route payload types are shared with the server (packages/contracts/settlement.ts).
-export type { ErasResponse, ForkChange, ForkOptions, FoundersResponse, Maintenance, MomentsResponse, PeopleResponse, PlaceDetail, PlacesResponse, PlaceSummary, PlaceThread, ThreadDetail, ThreadEntry, ThreadRevision } from '../../packages/contracts/settlement.ts';
+export type { ErasResponse, ForkChange, ForkOptions, FoundersResponse, Maintenance, MomentIndexResponse, MomentMarker, MomentsResponse, PeopleResponse, Scenario, ScenariosResponse, PlaceDetail, PlacesResponse, PlaceSummary, PlaceThread, ThreadDetail, ThreadEntry, ThreadRevision } from '../../packages/contracts/settlement.ts';
 export type SettlementRunInput = { label: string; seed: string; mode: Exclude<Mode, 'recorded'>; variant: Variant; policy: WorldPolicy; cap: number; settlement: SettlementSetup };
 export type When = { at?: number; year?: number };
 
@@ -43,7 +42,7 @@ export function settlementPlace(save: string, place: string, at?: number) { retu
 export function settlementThread(save: string, thread: string, at?: number) { return read<ThreadDetail>('/saves/' + id(save) + '/threads/' + id(thread) + when({ at })); }
 export function createSettlementRun(input: SettlementRunInput) { return send<Run>('/saves', { ...input, engine: settlementEngine }); }
 
-// Phase 5 and 6 routes (docs/settlement-v1-api.md). Only the scenario list is still a local stand-in (stand-ins.ts).
+// Phase 5 and 6 routes (docs/settlement-v1-api.md).
 export type ForkRequest = { at: number; label: string; mode: 'scripted' | 'live'; change: ForkChange };
 export function settlementPeople(save: string, at?: When) { return read<PeopleResponse>('/saves/' + id(save) + '/people' + when(at)); }
 export function settlementEras(save: string, at?: number) { return read<ErasResponse>('/saves/' + id(save) + '/eras' + when({ at })); }
@@ -51,6 +50,8 @@ export function settlementMoments(save: string, filter: { year?: number; record?
   const query = filter.record !== undefined ? '?record=' + id(filter.record) : filter.year !== undefined ? '?year=' + filter.year : '';
   return read<MomentsResponse>('/saves/' + id(save) + '/moments' + query);
 }
+/** Every moment up to the scene, as lightweight slider markers. */
+export function settlementMomentIndex(save: string, at?: number) { return read<MomentIndexResponse>('/saves/' + id(save) + '/moments/index' + when({ at })); }
 export function settlementForkOptions(save: string, at: number) { return read<ForkOptions>('/saves/' + id(save) + '/fork-options?at=' + at); }
 /** POST /saves/:id/forks/settlement: a fork from a scene with one change. */
 export function forkSettlement(save: string, request: ForkRequest) { return send<Run>('/saves/' + id(save) + '/forks/settlement', request); }

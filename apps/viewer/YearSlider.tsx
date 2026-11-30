@@ -6,7 +6,7 @@ import type { SliderMarker, SliderTick } from './play.ts';
 /** The jump-back slider: one stop per year up to the head year, with era and generation ticks and event markers. */
 export function YearSlider({ year, max, ticks, markers, following, change, latest, openMoment }: {
   year: number; max: number; ticks: SliderTick[]; markers: SliderMarker[]; following: boolean;
-  change: (year: number) => void; latest: () => void; openMoment?: (record: string, year: number) => void;
+  change: (year: number) => void; latest: () => void; openMoment?: (marker: SliderMarker) => void;
 }) {
   const shownTicks = ticks.filter(tick => tick.year <= max);
   const shownMarkers = markers.filter(marker => marker.year <= max);
@@ -21,10 +21,10 @@ export function YearSlider({ year, max, ticks, markers, following, change, lates
       <div className="year-ticks" aria-hidden="true">{shownTicks.map(tick =>
         <span key={tick.kind + tick.year} className={'year-tick tick-' + tick.kind} data-year={tick.year} style={{ left: trackPercent(tick.year, max) + '%' }} title={tick.label + ' · year ' + tick.year}/>)}</div>
       <div className="year-markers">{shownMarkers.map(marker =>
-        <button type="button" key={marker.id + '@' + marker.year} className={'year-marker marker-' + (marker.template ?? 'other')} data-moment={marker.id}
+        <button type="button" key={marker.id + '@' + marker.year} className={'year-marker marker-' + (marker.template ?? 'other')} data-moment={marker.id} data-record={marker.record}
           style={{ left: trackPercent(marker.year, max) + '%' }} title={'Year ' + marker.year + ' · ' + marker.text}
           aria-label={'Year ' + marker.year + ': ' + (marker.template ? label(marker.template) : 'moment')}
-          onClick={() => { change(marker.year); openMoment?.(marker.id, marker.year); }}/>)}</div>
+          onClick={() => { change(marker.year); openMoment?.(marker); }}/>)}</div>
     </div>
     <div className="year-legend">{shownTicks.filter(tick => tick.kind === 'era').map(tick =>
       <button type="button" className="text-button" key={tick.year} onClick={() => change(tick.year)}>{tick.label}</button>)}

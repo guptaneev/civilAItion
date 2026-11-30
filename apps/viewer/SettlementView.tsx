@@ -1,8 +1,9 @@
 import { BookOpen, Clapperboard, GitCompare, GitFork, Landmark, LoaderCircle, Users } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Run, Usage, World } from '../../packages/contracts/index.ts';
+import type { PauseReason } from '../../packages/contracts/settlement.ts';
 import type { ErasResponse, HistoryLine, Moment, PeopleResponse } from '../../packages/contracts/settlement.ts';
-import { forkSettlement, raiseSpendCap, settlementEras, settlementForkOptions, settlementMoments, settlementPeople, settlementPlaces } from './api.ts';
+import { forkSettlement, raiseSpendCap, settlementEras, settlementForkOptions, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlaces } from './api.ts';
 import type { PlacesResponse } from './api.ts';
 import { EraPanel } from './EraSummaries.tsx';
 import { ForkPanel } from './ForkPanel.tsx';
@@ -43,8 +44,10 @@ export function DiffList({ entries, baseline, open }: { entries: DiffEntry[]; ba
 }
 
 /** The settlement-v1 play surface: year slider, map, places, people, eras, moments, generation diff and fork from here. */
-export function SettlementView({ save, revision, world, run, usage, paused, resume, forked }: {
-  save: string; revision: number; world: World; run?: Run; usage?: Usage | null; paused?: string;
+/** Pauses that raising the run's dollar cap clears. */
+export const capPauses: PauseReason[] = ['spend_cap', 'envelope'];
+export function SettlementView({ save, revision, world, run, usage, pause, pauseText, resume, forked }: {
+  save: string; revision: number; world: World; run?: Run; usage?: Usage | null; pause?: PauseReason | null; pauseText?: string;
   resume?: () => Promise<void> | void; forked?: (run: Run) => Promise<void> | void;
 }) {
   const settlement = world.settlement;
@@ -71,18 +74,18 @@ export function SettlementView({ save, revision, world, run, usage, paused, resu
   const shown = places.value;
   const diff = useMemo(() => diffOn && previous.value && shown ? generationDiff(previous.value.places, shown.places) : null, [diffOn, previous.value, shown]);
   const diffMap = useMemo(() => diff ? new Map(diff.map(entry => [entry.id, entry.kind])) : undefined, [diff]);
-  const homes = useMemo(() => Object.fromEntries(Object.values(world.households ?? {}).map(household => [household.id, household.home])), [world.households]);
-  const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, settlement?.zones ?? {}, homes) : [],
-    [people.value, shown, settlement?.zones, homes]);
+  const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, settlement?.zones ?? {}) : [],
+    [people.value, shown, settlement?.zones]);
   const ticks = useMemo(() => sliderTicks(settlement?.settings.years ?? headYear, headPeople.value?.people, headPeople.value?.seats), [headPeople.value, settlement?.settings.years, headYear]);
-  const markers = useMemo(() => sliderMarkers(eras.value?.eras ?? []), [eras.value]);
+  const index = useLoad('index:' + revision, () => settlementMomentIndex(save, revision));
+  const markers = useMemo(() => sliderMarkers(index.value?.markers ?? []), [index.value]);
 
-  async function openRecord(id: string, inYear?: number) {
-    if (id.startsWith('place:')) { setSide({ kind: 'place', id }); return; }
-    if (id.startsWith('thread:')) { setSide({ kind: 'thread', id }); return; }
+  async function openRecord(id: string, inYear?: number, momentId?: string) {
+    if (!momentId && id.startsWith('place:')) { setSide({ kind: 'place', id }); return; }
+    if (!momentId && id.startsWith('thread:')) { setSide({ kind: 'thread', id }); return; }
     try {
       const found = await settlementMoments(save, { record: id });
-      const moment = found.moments.find(item => inYear === undefined || item.year === inYear) ?? found.moments[0];
+      const moment = found.moments.find(item => item.id === momentId) ?? found.moments.find(item => inYear === undefined || item.year === inYear) ?? found.moments[0];
       if (moment) setSide({ kind: 'moment', moment }); else setActionError('No moment is recorded for ' + id + '.');
     } catch (failure) { setActionError(message(failure, 'The moment could not load.')); }
   }
@@ -100,14 +103,14 @@ export function SettlementView({ save, revision, world, run, usage, paused, resu
   }
 
   const live = run?.mode === 'live';
-  const capReached = live && !!paused && (/dollar|spend/i.test(paused) || (usage?.run?.spendCap !== undefined && (usage.run.spend ?? 0) >= usage.run.spendCap * .95));
+  const capReached = live && !!pause && capPauses.includes(pause);
   const subtitle = shown ? whenLabel(shown.year, shown.season) + ' · scene ' + shown.revision : 'Loading places';
   const forkAt = shown?.revision ?? revision;
   const tabs: [Side['kind'], string, typeof Landmark][] = [['places', 'Places', Landmark], ['people', 'People', Users], ['eras', 'Eras', BookOpen], ['moments', 'Moments', Clapperboard], ['fork', 'Fork', GitFork]];
   return <>
-    {capReached && <SpendCapControl spend={usage?.run?.spend} spendCap={usage?.run?.spendCap ?? run?.spendCap} reason={paused} busy={busy} submit={dollars => void raise(dollars)}/>}
+    {capReached && <SpendCapControl spend={usage?.run?.spend} spendCap={usage?.run?.spendCap ?? run?.spendCap} reason={pauseText} busy={busy} submit={dollars => void raise(dollars)}/>}
     <YearSlider year={year} max={headYear} ticks={ticks} markers={markers} following={following}
-      change={next => setPinned(pinYear(next, headYear))} latest={() => setPinned(null)} openMoment={(record, at) => void openRecord(record, at)}/>
+      change={next => setPinned(pinYear(next, headYear))} latest={() => setPinned(null)} openMoment={marker => void openRecord(marker.record, marker.year, marker.id)}/>
     {actionError && <div className="notice danger" role="alert">{actionError}<button aria-label="Dismiss error" onClick={() => setActionError('')}>×</button></div>}
     <div className="chronicle-grid">
       <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement map</span></div>}>

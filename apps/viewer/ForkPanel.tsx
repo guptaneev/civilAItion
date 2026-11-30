@@ -28,10 +28,17 @@ export function ForkForm({ draft, change, options, live, busy, submit }: {
     {draft.change === 'founder' && <>
       <label className="field">Person<select aria-label="Person" value={draft.person} onChange={event => {
         const person = options.people.find(item => item.id === event.target.value);
-        set({ person: event.target.value, temperament: person?.temperament ?? '', values: person?.values.join('\n') ?? '' });
+        set({ person: event.target.value, temperament: person?.temperament ?? '', values: person?.values.join('\n') ?? '', skills: person?.skills.map(skill => ({ ...skill })) ?? [] });
       }}>{options.people.map(person => <option key={person.id} value={person.id}>{person.name}{person.seat ? ' · ' + person.seat : ''}</option>)}</select></label>
       <label className="field">Temperament<input maxLength={120} value={draft.temperament} onChange={event => set({ temperament: event.target.value })}/></label>
       <label className="field">Values (one per line, up to 4)<textarea rows={2} value={draft.values} onChange={event => set({ values: event.target.value })}/></label>
+      <div className="founder-rows"><span>Skills (level 0 removes)</span>
+        {draft.skills.map((skill, index) => <div className="field-pair" key={index}>
+          <input aria-label={'Skill ' + (index + 1)} maxLength={40} value={skill.name} onChange={event => set({ skills: draft.skills.map((item, n) => n === index ? { ...item, name: event.target.value } : item) })}/>
+          <input aria-label={'Skill ' + (index + 1) + ' level'} type="number" min={0} max={5} value={skill.level} onChange={event => set({ skills: draft.skills.map((item, n) => n === index ? { ...item, level: event.target.valueAsNumber || 0 } : item) })}/>
+        </div>)}
+        {draft.skills.length < 6 && <button type="button" className="text-button" onClick={() => set({ skills: [...draft.skills, { name: '', level: 1 }] })}>Add skill</button>}
+      </div>
     </>}
     {draft.change === 'hazard' && <label className="field">Hazard<select aria-label="Fork hazard" value={draft.hazard} onChange={event => set({ hazard: event.target.value as HazardLevel })}>
       {hazardLevels.map(level => <option key={level} value={level}>{label(level)}{level === options.hazard ? ' (current)' : ''}</option>)}</select></label>}
@@ -47,7 +54,7 @@ export function ForkForm({ draft, change, options, live, busy, submit }: {
       <label className="field">Decision<select aria-label="Thread decision" value={draft.status} onChange={event => set({ status: event.target.value as ForkDraft['status'] })}>
         <option value="agreed">Agreed</option><option value="refused">Refused</option></select></label>
     </div>}
-    {draft.change === 'founder' && !request && <p className="place-summary">Change the temperament or values to fork.</p>}
+    {draft.change === 'founder' && !request && <p className="place-summary">Change the temperament, values or a skill to fork.</p>}
     <div className="dialog-actions"><button className="button primary" disabled={busy || !request || !draft.label.trim()}><GitFork size={14}/> Fork from here</button></div>
   </form>;
 }

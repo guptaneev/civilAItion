@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import type { createElement as CreateElement } from 'react';
 import type { renderToStaticMarkup as RenderToStaticMarkup } from 'react-dom/server';
-import { forkChangeSchema, momentKinds, settlementSetupSchema } from '../packages/contracts/settlement.ts';
-import { forkSettlement, raiseSpendCap, settlementEras, settlementForkOptions, settlementMoments, settlementPeople, settlementPlaces, settlementScenarios } from '../apps/viewer/api.ts';
+import { forkChangeSchema, momentKinds, pauseReasons, settlementSetupSchema } from '../packages/contracts/settlement.ts';
+import type { PauseReason } from '../packages/contracts/settlement.ts';
+import { forkSettlement, raiseSpendCap, settlementEras, settlementForkOptions, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlaces, settlementScenarios } from '../apps/viewer/api.ts';
 import type { EraSummaries as EraSummariesType } from '../apps/viewer/EraSummaries.tsx';
 import type { FounderEditor as FounderEditorType } from '../apps/viewer/FounderEditor.tsx';
 import type { ForkForm as ForkFormType } from '../apps/viewer/ForkPanel.tsx';
@@ -26,7 +27,7 @@ import {
 } from '../apps/viewer/play.ts';
 import { buildSettlementSetup, defaultSpendCap, draftFrom } from '../apps/viewer/settlement.ts';
 import { fakeSettlementApi, founders, places, storeDetail } from './fixtures/settlement-api.ts';
-import { eras, forkOptions, moments, momentsByKind, people, placesYear0, placesYear25, scenarios } from './fixtures/settlement-play.ts';
+import { eras, forkOptions, momentIndex, moments, momentsByKind, people, placesYear0, placesYear25, scenarios } from './fixtures/settlement-play.ts';
 
 // The phase 5 and 6 routes are not served yet, so a fake fetch serves the documented payloads. No live API calls.
 const realFetch = globalThis.fetch;
@@ -36,7 +37,7 @@ after(() => { globalThis.fetch = realFetch; });
 
 type Views = {
   YearSlider: typeof YearSliderType; PeopleView: typeof PeopleViewType; MomentView: typeof MomentViewType; EraSummaries: typeof EraSummariesType;
-  ForkForm: typeof ForkFormType; SpendCapControl: typeof SpendCapControlType; PlaceHistoryView: typeof PlaceHistoryViewType; DiffList: typeof DiffListType;
+  ForkForm: typeof ForkFormType; capPauses: PauseReason[]; SpendCapControl: typeof SpendCapControlType; PlaceHistoryView: typeof PlaceHistoryViewType; DiffList: typeof DiffListType;
   FounderEditor: typeof FounderEditorType; ScenarioPicker: typeof ScenarioPickerType;
   createElement: typeof CreateElement; renderToStaticMarkup: typeof RenderToStaticMarkup;
 };
@@ -49,7 +50,7 @@ before(async () => {
       "export { YearSlider } from './apps/viewer/YearSlider.tsx';", "export { PeopleView } from './apps/viewer/PeoplePanel.tsx';",
       "export { MomentView } from './apps/viewer/MomentPlayer.tsx';", "export { EraSummaries } from './apps/viewer/EraSummaries.tsx';",
       "export { ForkForm } from './apps/viewer/ForkPanel.tsx';", "export { SpendCapControl } from './apps/viewer/SpendCap.tsx';",
-      "export { PlaceHistoryView } from './apps/viewer/PlaceHistory.tsx';", "export { DiffList } from './apps/viewer/SettlementView.tsx';",
+      "export { PlaceHistoryView } from './apps/viewer/PlaceHistory.tsx';", "export { DiffList, capPauses } from './apps/viewer/SettlementView.tsx';",
       "export { FounderEditor } from './apps/viewer/FounderEditor.tsx';", "export { ScenarioPicker } from './apps/viewer/ScenarioPicker.tsx';",
       "export { createElement } from 'react';", "export { renderToStaticMarkup } from 'react-dom/server';"].join('\n') },
     bundle: true, platform: 'node', format: 'cjs', outfile, jsx: 'automatic', logLevel: 'silent',
@@ -69,11 +70,12 @@ test('phase 5 and 6 api helpers hit the documented routes', async () => {
   assert.deepEqual(await settlementEras('run-1', 610), eras);
   await settlementMoments('run-1', { year: 4 });
   assert.deepEqual(await settlementMoments('run-1', { record: 'place:3:1' }), moments);
+  assert.deepEqual(await settlementMomentIndex('run-1', 610), momentIndex);
   assert.deepEqual(await settlementForkOptions('run-1', 40), forkOptions);
   assert.equal((await settlementScenarios())[0].id, 'starter-1');
   assert.deepEqual(api.calls.map(call => call.url), [
     '/api/v1/saves/run-1/people?year=50', '/api/v1/saves/run-1/people?at=310', '/api/v1/saves/run-1/eras?at=610',
-    '/api/v1/saves/run-1/moments?year=4', '/api/v1/saves/run-1/moments?record=place%3A3%3A1', '/api/v1/saves/run-1/fork-options?at=40',
+    '/api/v1/saves/run-1/moments?year=4', '/api/v1/saves/run-1/moments?record=place%3A3%3A1', '/api/v1/saves/run-1/moments/index?at=610', '/api/v1/saves/run-1/fork-options?at=40',
     '/api/v1/settlement/scenarios',
   ]);
 });
@@ -83,15 +85,16 @@ test('the year slider has era, generation and handover ticks and event markers, 
   assert.deepEqual(ticks.filter(tick => tick.kind === 'era').map(tick => tick.year), [0, 25, 50, 75, 100]);
   assert.deepEqual(ticks.filter(tick => tick.kind === 'generation').map(tick => [tick.year, tick.label]), [[12, 'Generation 2'], [39, 'Generation 3']]);
   assert.deepEqual(ticks.filter(tick => tick.kind === 'handover').map(tick => tick.year), [47]);
-  const markers = sliderMarkers(eras.eras);
-  assert.deepEqual(markers.map(marker => [marker.year, marker.id, marker.template]), [[1, 'place:3:1', 'build'], [7, 'event:6:1', 'damage'], [47, 'seat-1', 'succession']]);
+  const markers = sliderMarkers(momentIndex.markers);
+  assert.deepEqual(markers.map(marker => [marker.year, marker.id, marker.record, marker.template]), [[0, 'thread:1:1@1', 'thread:1:1', 'gathering'],
+    [1, 'place:3:1@8', 'place:3:1', 'build'], [4, 'event:4:0:1@41', 'event:4:0:1', 'damage'], [47, 'seat-1@300', 'seat-1', 'succession']]);
 
   const html = render(views.YearSlider, { year: 25, max: 50, ticks, markers, following: false, change: () => {}, latest: () => {} });
   assert.match(html, /data-year="25"/);
   assert.match(html, /aria-label="Year"[^>]*max="50"[^>]*value="25"|value="25"[^>]*aria-label="Year"/);
   assert.match(html, /class="year-tick tick-era" data-year="50" style="left:100%"/);
   assert.match(html, /class="year-tick tick-generation" data-year="12" style="left:24%"/);
-  assert.match(html, /data-moment="seat-1" style="left:94%"/);
+  assert.match(html, /data-moment="seat-1@300" data-record="seat-1" style="left:94%"/);
   assert.match(html, /jumped back/);
   assert.match(html, />Latest</);
   assert.doesNotMatch(render(views.YearSlider, { year: 50, max: 50, ticks, markers, following: true, change: () => {}, latest: () => {} }), />Latest</);
@@ -229,7 +232,10 @@ test('fork from here sends the documented change body for each kind', async () =
   const founder = forkRequest(40, { ...draft, change: 'founder', temperament: ' patient ' }, forkOptions)!;
   assert.deepEqual(founder.change, { kind: 'founder', person: 'cato', temperament: 'patient' });
   assert.deepEqual(forkRequest(40, { ...draft, change: 'founder', values: 'trade\n\nkin' }, forkOptions)!.change, { kind: 'founder', person: 'cato', values: ['trade', 'kin'] });
-  for (const request of [outcome, founder]) assert.deepEqual(forkChangeSchema.parse(request.change), request.change);
+  const skills = forkRequest(40, { ...draft, change: 'founder', skills: [{ name: 'fishing', level: 0 }, { name: 'boats', level: 2 }, { name: ' ', level: 3 }] }, forkOptions)!;
+  assert.deepEqual(skills.change, { kind: 'founder', person: 'cato', skills: [{ name: 'fishing', level: 0 }, { name: 'boats', level: 2 }] });
+  assert.equal(forkRequest(40, { ...draft, change: 'founder', skills: [{ name: 'fishing', level: 3 }] }, forkOptions), null, 'an unchanged skill is no change');
+  for (const request of [outcome, founder, skills]) assert.deepEqual(forkChangeSchema.parse(request.change), request.change);
 
   useFake();
   const branch = await forkSettlement('run-1', outcome);
@@ -264,6 +270,8 @@ test('raise spend cap and resume posts the new cap, then resumes; a failed raise
   await assert.rejects(raiseAndResume(cap => raiseSpendCap('run-9', cap), () => { resumed++; }, 40, 25_000_000), /Not found/);
   await assert.rejects(raiseAndResume(async () => {}, () => { resumed++; }, 10, 25_000_000), /above the current \$25\.00/);
   assert.equal(resumed, 1);
+  // The control shows for the pauses a higher cap clears, not for request caps, provider trouble or a stopped viewer.
+  assert.deepEqual(pauseReasons.filter(reason => views.capPauses.includes(reason)), ['spend_cap', 'envelope']);
   const html = render(views.SpendCapControl, { spend: 25_000_000, spendCap: 25_000_000, reason: 'The run’s dollar cap is reached.', submit: () => {} });
   assert.match(html, /Raise spend cap and resume/);
   assert.match(html, /Spent \$25\.00 of \$25\.00/);
@@ -275,7 +283,7 @@ test('map helpers: wear by condition and age, villagers by household', () => {
   assert.ok(weathering(1, 80) > weathering(1, 10));
   assert.ok(weathering(.3, 0) > weathering(.9, 0));
   assert.equal(weathering(.9, 0, 'abandoned'), 1);
-  const villagers = villagerLayout(people.people, people.households, places.places, { riverbank: { center: [3, 9] } }, { 'h-ari': 'place:1:1', 'h-bryn': null });
+  const villagers = villagerLayout(people.people, people.households, places.places, { riverbank: { center: [3, 9] } });
   assert.deepEqual(villagers.map(villager => [villager.id, villager.household, villager.child]), [['sef', 'h-ari', false], ['ona', 'h-ari', true], ['bryn', 'h-bryn', false]]);
   const [sef, , bryn] = villagers;
   assert.ok(Math.hypot(sef.x + 4, sef.z + 8) < 3, 'near the home place');
@@ -287,6 +295,9 @@ test('phase 6 settings: model per purpose, horizon up to 300, the $25 default ca
   assert.equal(defaultSpendCap, 25_000_000);
   const draft = draftFrom(founders);
   assert.equal(draft.spendDollars, 25);
+  assert.equal(draftFrom(founders, { years: 300, hazard: 'normal', founders }).spendDollars, 75, 'the default cap scales with the horizon');
+  assert.equal(buildSettlementSetup({ ...draft, narrator: true }, 'live').narrator, true);
+  assert.equal(buildSettlementSetup({ ...draft, narrator: true }, 'scripted').narrator, undefined);
   const live = buildSettlementSetup({ ...draft, years: 300, models: { resident: ' gpt-5.4-mini ', world: 'gpt-5.4', narrator: '' } }, 'live');
   assert.deepEqual(live.models, { resident: 'gpt-5.4-mini', world: 'gpt-5.4' });
   assert.equal(live.spendCap, 25_000_000);

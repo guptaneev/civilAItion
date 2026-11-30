@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { settlementFounders, settlementScenarios } from './api.ts';
 import { ScenarioPicker } from './ScenarioPicker.tsx';
-import type { Scenario } from './stand-ins.ts';
+import type { Scenario } from '../../packages/contracts/settlement.ts';
 import { FounderEditor } from './FounderEditor.tsx';
 import { buildSettlementSetup, checkSettlementSetup, draftFrom } from './settlement.ts';
 import type { SettlementDraft } from './settlement.ts';

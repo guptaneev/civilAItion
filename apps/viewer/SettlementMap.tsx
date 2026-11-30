@@ -10,7 +10,7 @@ import { CanvasTerrain } from './CanvasTerrain.ts';
 import { label } from './display.ts';
 import { clearGroup, ground, placeObjects, terrain, villagerObjects } from './terrain.ts';
 
-export type MapPlace = PlaceSummary & { built?: number | null };
+export type MapPlace = PlaceSummary;
 /**
  * The settlement-v1 map: the legacy terrain with one low-poly mesh per Place by archetype, scaled by capacity and weathered
  * by condition and age; villagers by household; a flag on rule-governed places; and rings for the generation diff.

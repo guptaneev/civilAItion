@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { hazardLevels, seatIds, stocks } from '../../packages/contracts/settlement.ts';
 import type { FounderProfile } from '../../packages/contracts/settlement.ts';
 import { label } from './display.ts';
-import { modelPurposes, setRelationship } from './settlement.ts';
+import { defaultSpendDollars, modelPurposes, setRelationship } from './settlement.ts';
 import type { SettlementDraft } from './settlement.ts';
 
 const int = (value: number, fallback = 0) => Number.isFinite(value) ? Math.round(value) : fallback;
@@ -17,7 +17,11 @@ export function FounderEditor({ draft, mode, change }: { draft: SettlementDraft;
   return <>
     <fieldset className="starting-profile"><legend>Settlement settings</legend>
       <div className="field-pair">
-        <label className="field">Horizon (years)<input type="number" min={1} max={300} required aria-label="Horizon (years)" value={draft.years} onChange={event => change({ ...draft, years: int(event.target.valueAsNumber, 25) })}/></label>
+        <label className="field">Horizon (years)<input type="number" min={1} max={300} required aria-label="Horizon (years)" value={draft.years} onChange={event => {
+          const years = int(event.target.valueAsNumber, 25);
+          // Keep the cap on the horizon's default unless the player has set their own.
+          change({ ...draft, years, spendDollars: draft.spendDollars === defaultSpendDollars(draft.years) ? defaultSpendDollars(years) : draft.spendDollars });
+        }}/></label>
         <label className="field">Hazard<select value={draft.hazard} onChange={event => change({ ...draft, hazard: event.target.value as SettlementDraft['hazard'] })}>
           {hazardLevels.map(level => <option key={level} value={level}>{label(level)}</option>)}</select></label>
         {mode === 'scripted' ? <label className="field">Script<select value={draft.script} onChange={event => change({ ...draft, script: event.target.value as SettlementDraft['script'] })}>
@@ -26,7 +30,8 @@ export function FounderEditor({ draft, mode, change }: { draft: SettlementDraft;
       </div>
       {mode === 'live' && <div className="field-pair">{modelPurposes.map(purpose => <label className="field" key={purpose}>{label(purpose)} model
         <input maxLength={80} placeholder="server default" value={draft.models?.[purpose] ?? ''} onChange={event => change({ ...draft, models: { ...draft.models, [purpose]: event.target.value } })}/></label>)}</div>}
-      {draft.years > 100 && <p className="modal-intro">Extended horizon: era envelopes scale with the years.</p>}
+      {mode === 'live' && <label className="check"><input type="checkbox" checked={!!draft.narrator} onChange={event => change({ ...draft, narrator: event.target.checked })}/> Era narrator (one call per completed era)</label>}
+      {draft.years > 100 && <p className="modal-intro">Extended horizon: era envelopes and the default cap scale with the years.</p>}
     </fieldset>
     <fieldset className="starting-profile founder-editor"><legend>Founder profiles</legend>
       <label className="field">Founder<select aria-label="Founder" value={seat} onChange={event => setSeat(Number(event.target.value))}>
