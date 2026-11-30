@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { World } from '../../packages/contracts/index.ts';
@@ -9,8 +9,10 @@ import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { buildServer } from '../../apps/server/index.ts';
 import { changeOneFounder, scenarioById } from '../../packages/scenarios/settlement-scenarios.ts';
 import { objectClass } from '../../packages/sim/settlement-world.ts';
-import { settlementTransport } from '../fixtures/settlement.ts';
-import { studyAgents } from '../fixtures/settlement-study-agents.ts';
+import { budgetConfig, eraStatus } from '../../packages/sim/settlement-budget.ts';
+import type { Spend } from '../../packages/sim/settlement-budget.ts';
+import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
+import { chattyAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
 
 // The settlement-v1 study runner: N seeds for Y years (plus repeats and change-one-founder variants), under an
 // explicit total dollar cap it refuses to exceed. Offline by default with a fake transport; it makes live calls
@@ -19,7 +21,23 @@ import { studyAgents } from '../fixtures/settlement-study-agents.ts';
 export type StudyOptions = {
   seeds: string[]; years: number; maxDollars: number; repeats: number; variantSeat: number | null; scenario: string; hazard?: SettlementSetup['hazard'];
   live: boolean; key?: string; transport?: typeof fetch; database?: string; parallel: boolean; narrator: boolean; log?: (line: string) => void;
+  /** Offline only: which fake residents answer (the quiet study agents, or the chatty live-like ones at about $0.0044 a call). */
+  agents?: 'study' | 'chatty';
+  /** Dollars per call used to project a century from the measured call rate (the live phase 3 average by default). */
+  projectAt?: number;
+  /** Server clock (tests). */
+  clock?: () => number;
+  /** Waits between retries of a run paused by a provider fault (tests shorten it). */
+  retryMs?: number;
+  /** Replay-verify each run at the end (default true). */
+  verify?: boolean;
 };
+/** The live phase 3 average cost per call on gpt-5.4-mini, used to project a century from a measured call rate. */
+export const liveCallCost = .0044;
+/** Default study database, so runs can be opened in the viewer afterwards. */
+export const defaultStudyDatabase = '.data/settlements.sqlite';
+/** A run paused by a provider fault is retried this many times (with backoff) before the study gives up on it. */
+const providerRetries = 12;
 type RunResult = Awaited<ReturnType<typeof studyRun>>;
 const $ = (micro: number) => micro / 1_000_000;
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
@@ -53,20 +71,36 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const run = simulation.create({ label: 'Study: ' + plan.label, seed: plan.seed, mode: 'live', variant: 'riverbank', policy: 'selective', rules: [], cap: requestLimits.run,
     engine: 'settlement-v1', settlement: { ...plan.setup, spendCap } });
   const started = Date.now();
-  let generation = 1, expected = run.head, paused: string | null = null;
+  let generation = 1, expected = run.head, paused: string | null = null, pauseCode: string | null = null, retries = 0;
+  const resumed: Record<string, number> = {};
+  // The study ends only at the horizon or the run's hard dollar stop. A run paused for any other reason (its step lost
+  // the lease, or a provider fault) is resumed; the frontier keeps every received result, so no paid call is resent.
   while (!simulation.status(run.id).complete) {
     const result = await simulation.step(run.id, randomUUID(), generation++, expected, false);
-    if (result.blocked) { paused = result.reason ?? 'paused'; break; }
+    if (result.blocked) {
+      const code = store.frontier(run.id)?.pause ?? 'provider';
+      const transient = code === 'viewer' || ((code === 'provider' || code === 'request_cap') && retries < providerRetries);
+      if (transient) {
+        resumed[code] = (resumed[code] ?? 0) + 1;
+        if (code !== 'viewer') { retries++; await new Promise(done => setTimeout(done, Math.min(60_000, (options.retryMs ?? 1_000) * 2 ** (retries - 1)))); }
+        options.log?.('  ' + plan.label + ': resuming after a ' + code + ' pause (' + (result.reason ?? '') + ')');
+        continue;
+      }
+      paused = result.reason ?? 'paused'; pauseCode = code; break;
+    }
+    retries = 0;
     expected = result.revision;
     if (expected % 25 === 0) options.log?.('  ' + plan.label + ': scene ' + expected + ', year ' + store.scene(run.id, expected)!.state.settlement!.clock.year + ', $' + round($(store.runSpend(run.lineage)), 3));
   }
   const elapsed = Date.now() - started;
   const verifyStarted = Date.now();
-  const verified = simulation.replay(run.id).valid;
+  const verified = options.verify === false ? null : simulation.replay(run.id).valid;
   const verifyMs = Date.now() - verifyStarted;
   const head = store.scene(run.id, store.run(run.id)!.head)!;
+  const bindings = store.attemptsForRun(run.id).map(row => String(row.binding));
+  const duplicateBindings = bindings.length - new Set(bindings).size;
   const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status) }));
-  return { plan, run: store.run(run.id)!, world: head.state, elapsed, verified, verifyMs, paused, attempts };
+  return { plan, run: store.run(run.id)!, world: head.state, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
 }
 
 // ---------------------------------------------------------------- metrics
@@ -95,6 +129,16 @@ export function signature(world: World) {
 }
 export const distance = (a: World, b: World) => { const x = signature(a), y = signature(b); return round((jaccard(x.places, y.places) + jaccard(x.rules, y.rules) + jaccard(x.roles, y.roles)) / 3, 3); };
 
+/** Each era's spend against what it could spend (its envelope, carry-forward, and up to 25% borrowed from the next). */
+function envelopes(result: RunResult) {
+  const config = budgetConfig(result.run.settlement!.years, result.run.spendCap);
+  const spend: Spend = {};
+  for (const item of result.attempts) spend[item.bucket] = { spend: (spend[item.bucket]?.spend ?? 0) + item.cost, calls: (spend[item.bucket]?.calls ?? 0) + 1 };
+  return Array.from({ length: config.eras }, (_, era) => {
+    const status = eraStatus(config, spend, era);
+    return { era, available: round($(status.available)), spent: round($(status.spent)), borrowable: round($(status.borrowable)), within: status.spent <= status.available + status.borrowable };
+  });
+}
 export function report(results: RunResult[], options: StudyOptions, perRunCap: number) {
   const runs = results.map(result => {
     const s = result.world.settlement!;
@@ -103,14 +147,28 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
     const spend = calls.reduce((sum, item) => sum + item.cost, 0);
     const resident = calls.filter(item => item.purpose === 'resident').reduce((sum, item) => sum + item.cost, 0);
     const byEra = (era: number) => calls.filter(item => item.bucket === 'era-' + era || item.bucket === 'borrowed-' + era);
+    const eraSpend: Record<string, number> = {};
+    const pools = { era: 0, borrowed: 0, reserve: 0, exempt: 0, headroom: 0 };
+    for (const item of calls) {
+      const era = /^(?:era|borrowed)-(\d+)$/.exec(item.bucket)?.[1];
+      if (era !== undefined) eraSpend[era] = round((eraSpend[era] ?? 0) + $(item.cost));
+      const pool = item.bucket.split(/[-:]/)[0] as keyof typeof pools;
+      if (pool in pools) pools[pool] = round(pools[pool] + $(item.cost));
+    }
     const lastEra = Math.max(0, ...calls.map(item => Number(/^(?:era|borrowed)-(\d+)$/.exec(item.bucket)?.[1] ?? 0)));
     const mean = (items: typeof calls) => items.length ? items.reduce((sum, item) => sum + item.cost, 0) / items.length : 0;
     const generations = s.decisions?.byGeneration ?? {};
     const eras = s.decisions?.byEra ?? {};
     const topGeneration = Math.max(1, ...Object.keys(generations).map(Number));
+    const residentCalls = calls.filter(item => item.purpose === 'resident').length;
+    const g = s.governor;
+    const projectAt = options.projectAt ?? liveCallCost;
     return {
-      label: result.plan.label, seed: result.plan.seed, arm: result.plan.arm, run: result.run.id, years: round(years, 2), complete: !result.paused, paused: result.paused,
-      calls: calls.length, spend: round($(spend)), capDollars: $(perRunCap), blendedPerCall: calls.length ? round($(spend) / calls.length, 5) : 0,
+      label: result.plan.label, seed: result.plan.seed, arm: result.plan.arm, run: result.run.id, years: round(years, 2), complete: !result.paused, paused: result.paused, pauseCode: result.pauseCode, resumed: result.resumed,
+      calls: calls.length, residentCalls, eraSpend, pools, envelopes: envelopes(result), callsPerYear: round(calls.length / years, 2), residentCallsPerYear: round(residentCalls / years, 2),
+      projectedCenturyAtLiveRate: round(calls.length / years * 100 * projectAt, 2), projectedAt: projectAt,
+      governor: g ? { seasons: g.seasons, meanAllowance: g.seasons ? round(g.allowanceTotal / g.seasons, 2) : 0, minAllowance: g.allowanceMin, maxAllowance: g.allowanceMax, deferrals: g.deferrals,
+        thriftSeasons: g.thriftSeasons, rationedSeasons: g.rationedSeasons, exhaustedSeasons: g.exhaustedSeasons, reviewsSkipped: g.reviewsSkipped } : null, spend: round($(spend)), capDollars: $(perRunCap), blendedPerCall: calls.length ? round($(spend) / calls.length, 5) : 0,
       projectedCentury: round($(spend) * 100 / years, 2), wallClockMinutes: round(result.elapsed / 60_000, 2), projectedCenturyMinutes: round(result.elapsed / 60_000 * 100 / years, 1),
       conversationShare: spend ? round(resident / spend, 3) : 0, shortageShare: round((s.counters.shortYears ?? 0) / years, 3),
       firstDecade: firstDecade(result.world), triggers: s.triggers ?? {},
@@ -141,6 +199,8 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
   const totalSpend = runs.reduce((sum, run) => sum + run.spend, 0);
   const calls = runs.reduce((sum, run) => sum + run.calls, 0);
   const all = <T>(test: (run: typeof runs[number]) => T) => runs.map(test);
+  const measured = (target: string, values: (number | null)[], ok: (value: number) => boolean) =>
+    ({ target, value: values, pass: values.length && values.every(value => value !== null) ? values.every(value => ok(value!)) : null, ...(values.some(value => value === null) ? { note: 'not measured: the runs did not reach the eras this gate compares' } : {}) });
   const gates = {
     blendedPerCall: { target: '≤ $0.011', value: calls ? round(totalSpend / calls, 5) : 0, pass: calls ? totalSpend / calls <= .011 : null },
     projectedCentury: { target: '≤ $16 (hard ≤ $25)', value: all(run => run.projectedCentury), pass: all(run => run.projectedCentury <= 16).every(Boolean), hard: all(run => run.projectedCentury <= 25).every(Boolean) },
@@ -148,11 +208,12 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
     conversationShare: { target: '≥ 45% of spend', value: all(run => run.conversationShare), pass: all(run => run.conversationShare >= .45).every(Boolean) },
     shortageShare: { target: '≤ 30% of years', value: all(run => run.shortageShare), pass: all(run => run.shortageShare <= .3).every(Boolean) },
     firstDecadeDifferences: { target: 'every seed pair differs', value: pairs, pass: pairs.length ? pairs.every(pair => pair.differences.length > 0) : null },
-    generation4: { target: 'generation 4 ≥ 70% of generation 1 decisions (else last era vs first; – when neither exists yet)', value: all(run => run.topGeneration >= 4 ? run.generation4VsGeneration1 : run.lastEraVsFirstEraDecisions),
-      pass: all(run => (run.topGeneration >= 4 ? run.generation4VsGeneration1 : run.lastEraVsFirstEraDecisions)).every(value => value === null ? true : value >= .7) },
-    lateCallCost: { target: 'late call ≤ 1.5 × early', value: all(run => run.lateVsEarlyCallCost), pass: all(run => run.lateVsEarlyCallCost === null || run.lateVsEarlyCallCost <= 1.5).every(Boolean) },
+    // Not measured (null) unless every run reached the eras the gate compares.
+    generation4: measured('generation 4 ≥ 70% of generation 1 decisions (else last era vs first)', all(run => run.topGeneration >= 4 ? run.generation4VsGeneration1 : run.lastEraVsFirstEraDecisions), value => value >= .7),
+    lateCallCost: measured('late call ≤ 1.5 × early', all(run => run.lateVsEarlyCallCost), value => value <= 1.5),
+    callRate: { target: '15–25 resident calls a year', value: all(run => run.residentCallsPerYear), pass: all(run => run.residentCallsPerYear >= 15 && run.residentCallsPerYear <= 25).every(Boolean) },
     traceToDecision: { target: '≥ 80% of standing places and rules', value: all(run => run.trace.share), pass: all(run => run.trace.share >= .8).every(Boolean) },
-    verify: { target: '< 30 s', value: all(run => run.verifySeconds), pass: all(run => run.verified && run.verifySeconds < 30).every(Boolean) },
+    verify: { target: '< 30 s', value: all(run => run.verifySeconds), pass: options.verify === false ? null : all(run => run.verified && run.verifySeconds < 30).every(Boolean) },
     ...(variantGate ? { changeOneFounder: { target: 'variants differ from baselines more than baselines differ', value: variantGate, pass: variantGate.pass } } : {}),
   };
   const triggers: Record<string, { wakes: number; changed: number; useful: number }> = {};
@@ -161,15 +222,17 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
   }
   for (const item of Object.values(triggers)) item.useful = item.wakes ? round(item.changed / item.wakes, 3) : 0;
   return { live: options.live, scenario: options.scenario, years: options.years, maxDollars: options.maxDollars, perRunCap: $(perRunCap), totalSpend: round(totalSpend), calls,
+    duplicateBindings: results.reduce((sum, result) => sum + result.duplicateBindings, 0),
     runs, triggerUsefulness: triggers, repeats, gates };
 }
 
 export async function runSettlementStudy(options: StudyOptions) {
   const plans = planRuns(options);
   const perRun = checkCap(options, plans.length);
-  if (!options.live && !options.transport) options.transport = settlementTransport(studyAgents);
+  if (!options.live && !options.transport) options.transport = options.agents === 'chatty' ? settlementTransport(chattyAgents, { usage: liveLikeUsage }) : settlementTransport(studyAgents);
+  if (options.database && options.database !== ':memory:') mkdirSync(dirname(resolve(options.database)), { recursive: true });
   // Live transport is the real fetch; offline it is the fake, which never leaves the process.
-  const built = buildServer({ database: options.database ?? ':memory:', transport: options.live ? fetch : options.transport, envKey: options.live ? options.key : 'sk-study-offline-0000000000', fixtures: true });
+  const built = buildServer({ database: options.database ?? ':memory:', transport: options.live ? fetch : options.transport, envKey: options.live ? options.key : 'sk-study-offline-0000000000', fixtures: true, clock: options.clock });
   try {
     await built.provider.connect(null, false, randomUUID());
     if ((await built.provider.test(randomUUID())).state !== 'ready') throw new Error('The provider is not ready.');
@@ -188,10 +251,15 @@ export async function runSettlementStudy(options: StudyOptions) {
 
 export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>) {
   const lines = ['settlement-v1 study · ' + result.scenario + ' · ' + result.years + ' years · ' + (result.live ? 'live' : 'offline') + ' · spent $' + result.totalSpend + ' of $' + result.maxDollars + ' (' + result.calls + ' calls)', ''];
-  for (const run of result.runs) lines.push(run.label + ': year ' + run.years + (run.paused ? ' (paused: ' + run.paused + ')' : '') + ', ' + run.calls + ' calls, $' + run.spend + ', $' + run.blendedPerCall + '/call, century ≈ $' + run.projectedCentury +
-    ', ' + run.projectedCenturyMinutes + ' min/century, talk ' + Math.round(run.conversationShare * 100) + '%, short ' + Math.round(run.shortageShare * 100) + '% of years, traced ' + Math.round(run.trace.share * 100) + '%, verify ' + run.verifySeconds + ' s');
+  for (const run of result.runs) {
+    lines.push(run.label + ': year ' + run.years + (run.paused ? ' (stopped: ' + run.paused + ')' : '') + ', ' + run.calls + ' calls (' + run.callsPerYear + '/year, ' + run.residentCallsPerYear + ' resident/year), $' + run.spend + ', $' + run.blendedPerCall + '/call, century ≈ $' + run.projectedCentury +
+      ' (≈ $' + run.projectedCenturyAtLiveRate + ' at $' + run.projectedAt + '/call), ' + run.projectedCenturyMinutes + ' min/century, talk ' + Math.round(run.conversationShare * 100) + '%, short ' + Math.round(run.shortageShare * 100) + '% of years, traced ' + Math.round(run.trace.share * 100) + '%, verify ' + run.verifySeconds + ' s');
+    if (run.governor) lines.push('  governor: allowance ' + run.governor.meanAllowance + ' calls/season (min ' + run.governor.minAllowance + ', max ' + run.governor.maxAllowance + ') over ' + run.governor.seasons + ' paced seasons, ' +
+      run.governor.deferrals + ' deferrals, ' + run.governor.thriftSeasons + ' thrift seasons, ' + run.governor.rationedSeasons + ' rationed seasons, ' + run.governor.exhaustedSeasons + ' very thrifty seasons, ' + run.governor.reviewsSkipped + ' reviews moved to the 4-year cadence');
+    if (Object.keys(run.resumed).length) lines.push('  resumed: ' + Object.entries(run.resumed).map(([code, count]) => count + ' × ' + code).join(', '));
+  }
   lines.push('', 'Gates:');
-  for (const [name, gate] of Object.entries(result.gates)) lines.push('  ' + (gate.pass === null ? '–' : gate.pass ? 'PASS' : 'FAIL') + ' ' + name + ' (' + gate.target + '): ' + JSON.stringify(gate.value));
+  for (const [name, gate] of Object.entries(result.gates)) lines.push('  ' + (gate.pass === null ? ('note' in gate ? 'NOT MEASURED' : '–') : gate.pass ? 'PASS' : 'FAIL') + ' ' + name + ' (' + gate.target + '): ' + JSON.stringify(gate.value));
   lines.push('', 'Trigger usefulness: ' + Object.entries(result.triggerUsefulness).map(([kind, item]) => kind + ' ' + item.changed + '/' + item.wakes).join(', '));
   return lines.join('\n');
 }
@@ -200,7 +268,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const { values } = parseArgs({ options: {
     seeds: { type: 'string', default: '3' }, 'seed-list': { type: 'string' }, years: { type: 'string', default: '25' }, 'max-dollars': { type: 'string' },
     repeats: { type: 'string', default: '1' }, 'variant-seat': { type: 'string' }, scenario: { type: 'string', default: 'riverbank' }, hazard: { type: 'string' },
-    live: { type: 'boolean', default: false }, database: { type: 'string' }, parallel: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
+    live: { type: 'boolean', default: false }, database: { type: 'string', default: defaultStudyDatabase }, parallel: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
+    chatty: { type: 'boolean', default: false }, 'project-at': { type: 'string' },
     output: { type: 'string' }, json: { type: 'boolean', default: false },
   } });
   const seeds = values['seed-list'] ? values['seed-list'].split(',').map(item => item.trim()).filter(Boolean) : Array.from({ length: Number(values.seeds) }, (_, index) => 'study-' + (index + 1));
@@ -212,7 +281,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (values['max-dollars'] === undefined) throw new Error('Pass --max-dollars: the study refuses to run without an explicit total cap.');
   const options: StudyOptions = { seeds, years, repeats, maxDollars: Number(values['max-dollars']), variantSeat: values['variant-seat'] === undefined ? null : Number(values['variant-seat']),
     scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, key: process.env.OPENAI_API_KEY, database: values.database,
-    parallel: values.parallel!, narrator: values.narrator!, log: line => console.error(line) };
+    parallel: values.parallel!, narrator: values.narrator!, log: line => console.error(line), agents: values.chatty ? 'chatty' : 'study',
+    ...(values['project-at'] ? { projectAt: Number(values['project-at']) } : {}) };
   if (options.variantSeat !== null && !(options.variantSeat >= 0 && options.variantSeat <= 3)) throw new Error('--variant-seat is 0 to 3.');
   const result = await runSettlementStudy(options);
   if (values.output) writeFileSync(values.output, JSON.stringify(result, null, 2));

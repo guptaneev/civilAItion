@@ -240,9 +240,16 @@ export class Simulation {
   private async complete(run: Run, lease: Lease, routines: boolean) {
     const previous = this.store.scene(run.id, run.head)!.state, next = run.head + 1;
     if (previous.engine === 'settlement-v1') {
-      const result = await this.settlement.step(run, () => this.allowed(run.id, lease), () => this.publish(run.id));
-      this.publish(run.id);
-      return result;
+      // A settlement scene can hold several rounds of provider calls that together outlast the 10-second lease.
+      // While its calls are in flight the lease is renewed, so the scene is not paused for a slow provider; a
+      // viewer's pause or disconnect still removes the lease and stops the scene.
+      const keepAlive = setInterval(() => { if (this.leases.get(run.id) === lease) lease.expires = Math.max(lease.expires, this.clock() + 10_000); }, 1_000);
+      keepAlive.unref?.();
+      try {
+        const result = await this.settlement.step(run, () => this.allowed(run.id, lease), () => this.publish(run.id));
+        this.publish(run.id);
+        return result;
+      } finally { clearInterval(keepAlive); }
     }
     if (run.mode !== 'live') {
       const scene = run.mode === 'recorded' ? this.recorded[next] : previous.engine

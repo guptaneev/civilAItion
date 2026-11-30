@@ -181,6 +181,11 @@ export class Store {
     return Object.fromEntries(this.all("SELECT COALESCE(bucket,'') AS bucket, COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend, count(*) AS calls FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=? GROUP BY bucket", lineage)
       .map(row => [String(row.bucket), { spend: Number(row.spend), calls: Number(row.calls) }]));
   }
+  /** Spend and attempt counts of a run lineage grouped by purpose (the pacing governor's measured cost per resident call). */
+  purposeSpend(lineage: string) {
+    return Object.fromEntries(this.all("SELECT purpose, COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend, count(*) AS calls FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=? GROUP BY purpose", lineage)
+      .map(row => [String(row.purpose), { spend: Number(row.spend), calls: Number(row.calls) }]));
+  }
   reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string } = {}) {
     return this.transaction(() => {
       const budget = this.usage(run);

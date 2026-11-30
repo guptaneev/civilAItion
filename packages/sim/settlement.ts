@@ -11,6 +11,7 @@ import {
   adjustOdds, capacityFactor, damageChance, effectAmount, eventBudget, eventsPerTurn, guessArchetype, needsRuling, outcomeOf, roll, rulingKey, validateRuling,
 } from './settlement-world.ts';
 import { closeOutDying, yearEnd } from './settlement-people.ts';
+import { consequentialPerSeason, nextGovernor } from './settlement-budget.ts';
 import { terrainOf } from './settlement-terrain.ts';
 import type { TerrainPreset } from './settlement-terrain.ts';
 
@@ -183,32 +184,94 @@ export function worldTurnDue(world: World) {
   const s = st(world), { year, season } = s.clock;
   return season === 0 && s.lastWorldTurn !== year && (year > 0 && year % 2 === 0 || year % eraYears === 0);
 }
+/** A thread gets at most one round per season. */
+export const threadDue = (world: World, thread: Thread) => thread.lastRound !== world.minute;
+/** A thread with terms on the table. A talk thread (no terms) never wakes anyone: its parties answer at their next call. */
+export const hasTerms = (thread: Thread) => !!thread.revisions.at(-1)?.terms;
 /**
  * Thrift mode: a routine thread closes on the proposer's terms with no call when a party's standing
  * stance on that kind of action already agrees.
  */
 export function standingAccepts(world: World) {
   if (!st(world).thrift) return [];
-  return Object.values(world.threads ?? {}).filter(thread => thread.status === 'open' && thread.tier === 'routine').flatMap(thread => {
+  return Object.values(world.threads ?? {}).filter(thread => thread.status === 'open' && thread.tier === 'routine' && threadDue(world, thread)).flatMap(thread => {
     const verb = thread.revisions.at(-1)!.terms?.verb;
     return verb ? thread.awaiting.filter(person => world.people?.[person]?.memory.stances[verb] === 'agree').map(person => ({ thread: thread.id, person })) : [];
   });
 }
-/** Who has business this round: parties awaited by an open thread, woken people, and seats at a strategic review. */
-export function pendingBusiness(world: World) {
+/**
+ * What a piece of business is worth to the pacing governor. Priority (contested threads, succession and coming of age,
+ * crisis wakes) always gets a call; consequential and routine thread rounds, trigger wakes and strategic reviews are
+ * rationed when the season's allowance runs short.
+ */
+export type BusinessClass = 'priority' | 'consequential' | 'routine' | 'trigger' | 'review';
+export type BusinessItem = { person: string; reason: string; cls: BusinessClass; thread?: string; wake?: number };
+/** Wakes that keep their call even when the era envelope is spent (and the founding turns). Damage counts only when an event caused it. */
+export const crisisWake = (wake: Wake) => ['founding', 'succession', 'coming_of_age', 'shortage', 'denied'].includes(wake.kind ?? '') || (wake.kind === 'damage' && !!wake.cause);
+/** All business before pacing: thread rounds that are due, wakes and a strategic review. */
+export function businessItems(world: World): BusinessItem[] {
+  const items: BusinessItem[] = [];
+  const auto = new Set(standingAccepts(world).map(item => item.thread + '|' + item.person));
+  for (const thread of Object.values(world.threads ?? {})) {
+    if (thread.status !== 'open' || !hasTerms(thread) || !threadDue(world, thread)) continue;
+    const cls: BusinessClass = thread.tier === 'contested' ? 'priority' : thread.tier === 'consequential' ? 'consequential' : 'routine';
+    for (const person of thread.awaiting) if (!auto.has(thread.id + '|' + person)) items.push({ person, reason: 'Reply in thread ' + thread.id + ': ' + thread.topic, cls, thread: thread.id });
+  }
+  st(world).wakes.forEach((wake, index) => items.push({ person: wake.person, reason: wake.reason, cls: crisisWake(wake) ? 'priority' : 'trigger', wake: index }));
+  if (reviewDue(world)) for (const person of seatHolders(world)) items.push({ person, reason: 'Strategic review for year ' + st(world).clock.year + '.', cls: 'review' });
+  return items.filter(item => world.people?.[item.person]?.alive);
+}
+/**
+ * The pacing governor. Within the season's allowance (allowance + carried bank - calls used) everything runs. When the
+ * allowance runs short it sheds, in order: routine thread rounds (deferred to the next season), consequential rounds
+ * beyond the per-season cap, strategic reviews off the four-year cadence, then trigger wakes (deferred). Priority
+ * business always runs. An exhausted envelope keeps only priority business. Residents still decide what every turn
+ * says and does; the governor only decides when turns happen.
+ */
+export function governBusiness(world: World) {
+  const raw = businessItems(world);
+  const g = st(world).governor;
+  const calls = (items: BusinessItem[]) => new Set(items.filter(item => callable(world, item.person)).map(item => item.person)).size;
+  let kept = raw;
+  if (g && g.season === world.minute) {
+    if (g.exhausted) kept = raw.filter(item => item.cls === 'priority');
+    else {
+      const available = Math.max(0, g.allowance + g.bank - g.used);
+      const over = () => calls(kept) > available;
+      if (over()) kept = kept.filter(item => item.cls !== 'routine');
+      if (over()) {
+        const room = Math.max(0, consequentialPerSeason - g.consequential);
+        const threads = [...new Set(kept.filter(item => item.cls === 'consequential').map(item => item.thread!))];
+        const overflow = new Set(threads.slice(room));
+        kept = kept.filter(item => !(item.cls === 'consequential' && overflow.has(item.thread!)));
+      }
+      if (over() && st(world).clock.year % 4 !== 0) kept = kept.filter(item => item.cls !== 'review');
+      if (over()) {
+        const triggerOnly = order(world, kept.filter(item => item.cls === 'trigger').map(item => item.person)).filter(person => kept.every(item => item.person !== person || item.cls === 'trigger'));
+        for (const person of triggerOnly.reverse()) { if (!over()) break; kept = kept.filter(item => item.person !== person); }
+      }
+    }
+  }
+  const called = new Set(kept.filter(item => callable(world, item.person)).map(item => item.person));
+  // A called resident handles all of their business in one call: deferred items and talk threads ride along for free.
   const reasons = new Map<string, string[]>();
   const add = (person: string, reason: string) => {
-    if (!world.people?.[person]?.alive) return;
     if (!reasons.has(person)) reasons.set(person, []);
     if (!reasons.get(person)!.includes(reason)) reasons.get(person)!.push(reason);
   };
-  const auto = new Set(standingAccepts(world).map(item => item.thread + '|' + item.person));
-  for (const thread of Object.values(world.threads ?? {})) if (thread.status === 'open') for (const person of thread.awaiting) {
-    if (!auto.has(thread.id + '|' + person)) add(person, 'Reply in thread ' + thread.id + ': ' + thread.topic);
+  for (const item of raw) if (called.has(item.person)) add(item.person, item.reason);
+  for (const thread of Object.values(world.threads ?? {})) {
+    if (thread.status !== 'open' || hasTerms(thread) || !threadDue(world, thread)) continue;
+    for (const person of thread.awaiting) if (called.has(person)) add(person, 'Reply in thread ' + thread.id + ': ' + thread.topic);
   }
-  for (const wake of st(world).wakes) add(wake.person, wake.reason);
-  if (reviewDue(world)) for (const person of seatHolders(world)) add(person, 'Strategic review for year ' + st(world).clock.year + '.');
-  return reasons;
+  const keptSet = new Set(kept);
+  const dropped = raw.filter(item => !keptSet.has(item));
+  const consequential = [...new Set(raw.filter(item => item.cls === 'consequential' && called.has(item.person)).map(item => item.thread!))];
+  return { reasons, raw, kept, dropped, called, consequential, reviewSkipped: raw.some(item => item.cls === 'review') && !kept.some(item => item.cls === 'review') };
+}
+/** Who has business this round, after pacing: called residents and every reason they are handling. */
+export function pendingBusiness(world: World) {
+  return governBusiness(world).reasons;
 }
 /** Coming of age: a person who just turned 16 gets one turn of their own (from the exempt allowance). */
 export const comingOfAgeWake = (world: World, person: string) => st(world).wakes.some(item => item.person === person && item.kind === 'coming_of_age');
@@ -227,7 +290,7 @@ export function callable(world: World, person: string) {
 }
 /** Open threads waiting only on people who cannot be called (dead, voices exhausted): a round with no calls settles them. */
 export function staleThreads(world: World) {
-  return Object.values(world.threads ?? {}).filter(thread => thread.status === 'open' && thread.awaiting.length && !thread.awaiting.some(id => callable(world, id)));
+  return Object.values(world.threads ?? {}).filter(thread => thread.status === 'open' && threadDue(world, thread) && thread.awaiting.length && !thread.awaiting.some(id => callable(world, id)));
 }
 /** A run is complete at its horizon once the last era's narration (if the run asks for one) is recorded. */
 export const settlementComplete = (world: World) => world.minute >= world.horizon && !narrationDue(world);
@@ -259,7 +322,20 @@ export function narrationDue(world: World): { id: string; era: number } | null {
 
 // ---------------------------------------------------------------- scene execution
 
-export type Ctx = { journal: Journal; frozen: World; number: number; input: SettlementInput };
+/**
+ * `useful` collects residents whose turn this round changed state beyond messages: in a thread (changed terms, an
+ * agreement made) or elsewhere (an action taken, a rule or heir set). Thread wakes count only the thread kind.
+ */
+export type Ctx = { journal: Journal; frozen: World; number: number; input: SettlementInput; useful?: { thread: Set<string>; other: Set<string> } };
+const markUseful = (ctx: Ctx, person: string, where: 'thread' | 'other' = 'other') => { ctx.useful?.[where].add(person); };
+const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/^\s*(a|an|the)\s+/, '').trim();
+/** Two sets of terms are the same position: same verb, people, place, zone, offer and rule, and the same object wording. */
+export function sameTerms(a: ActionTerms | null | undefined, b: ActionTerms | null | undefined) {
+  if (!a || !b) return false;
+  const key = (terms: ActionTerms) => JSON.stringify([terms.verb, words(terms.object), [...new Set(terms.people)].sort(), terms.zone, terms.place, terms.offer,
+    terms.rule ? { ...terms.rule, households: [...terms.rule.households].sort() } : null]);
+  return key(a) === key(b);
+}
 export const w = (ctx: Ctx) => ctx.journal.world;
 export function line(draft: World, place: string, entry: Omit<HistoryLine, 'year' | 'season'>) {
   const target = draft.places![place];
@@ -415,7 +491,9 @@ function applyTurn(ctx: Ctx, person: string, turn: ResidentTurn, presented: Map<
     const decisions = s.decisions ?? { byEra: {}, byGeneration: {} };
     s.decisions = { byEra: { ...decisions.byEra, [era]: (decisions.byEra[era] ?? 0) + 1 }, byGeneration: { ...decisions.byGeneration, [generation]: (decisions.byGeneration[generation] ?? 0) + 1 } };
     const memory = draft.people![person].memory;
-    memory.inbox = [];
+    // The turn has read what was in the snapshot; messages delivered earlier in this same round wait for the next turn.
+    const read = new Set(frozen.people![person].memory.inbox.map(item => JSON.stringify(item)));
+    memory.inbox = memory.inbox.filter(item => !read.has(JSON.stringify(item)));
     memory.feedback = [];
   });
   for (const reply of turn.replies.slice(0, 8)) applyReply(ctx, person, reply, presented, counters);
@@ -428,7 +506,7 @@ function applyTurn(ctx: Ctx, person: string, turn: ResidentTurn, presented: Map<
     ctx.journal.emit({ category: 'decision', title: 'Handover words from ' + nameOf(w(ctx), person), detail: handover.message || 'No message.', person, subject: seat, audience: [] }, draft => {
       st(draft).seats[seat].handover = { heir, message: handover.message, promises: handover.promises.slice(0, 4), year: st(draft).clock.year };
     });
-    if (heir && heir !== st(w(ctx)).seats[seat].heir) nameHeir(ctx, seat, heir, null);
+    if (heir && heir !== st(w(ctx)).seats[seat].heir) { nameHeir(ctx, seat, heir, null); markUseful(ctx, person); }
   }
   for (const message of turn.messages.slice(0, 3)) {
     const to = message.to.filter(id => id !== person && w(ctx).people?.[id]?.alive);
@@ -488,8 +566,11 @@ function applyReply(ctx: Ctx, person: string, reply: Reply, presented: Map<strin
     threadMessage(ctx, thread.id, person, reply.kind, reply.text || reply.kind);
     if (reply.kind === 'counter' && reply.terms) {
       const cleaned = cleanTerms(w(ctx), person, reply.terms);
-      if (cleaned.terms) ctx.journal.emit({ category: 'agreement', title: 'New terms from ' + nameOf(w(ctx), person), detail: describeTerms(w(ctx), cleaned.terms), person, subject: thread.id, links: [thread.id] },
-        draft => revise(draft, thread.id, person, cleaned.terms!));
+      if (cleaned.terms && !thread.revisions.some(revision => sameTerms(revision.terms, cleaned.terms))) {
+        ctx.journal.emit({ category: 'agreement', title: 'New terms from ' + nameOf(w(ctx), person), detail: describeTerms(w(ctx), cleaned.terms), person, subject: thread.id, links: [thread.id] },
+          draft => revise(draft, thread.id, person, cleaned.terms!));
+        markUseful(ctx, person, 'thread');
+      }
     }
     return;
   }
@@ -498,6 +579,18 @@ function applyReply(ctx: Ctx, person: string, reply: Reply, presented: Map<strin
     if (!reply.terms) { feedback(ctx, person, 'A counter needs changed terms.', [thread.id]); return; }
     const cleaned = cleanTerms(w(ctx), person, reply.terms);
     if (!cleaned.terms) { feedback(ctx, person, 'The counter was not recorded: ' + cleaned.problem, [thread.id]); return; }
+    if (sameTerms(thread.revisions.at(-1)!.terms, cleaned.terms)) {
+      // Countering with the terms already on the table is agreeing to them.
+      ctx.journal.emit({ category: 'agreement', title: nameOf(w(ctx), person) + ' accepts', detail: thread.topic + ' (a counter with the current terms)', person, subject: thread.id, links: [thread.id] }, draft => {
+        draft.threads![thread.id].responses[person] = 'accept';
+        draft.people![person].memory.stances[cleaned.terms!.verb] = 'agree';
+      });
+      return;
+    }
+    if (thread.revisions.some(revision => sameTerms(revision.terms, cleaned.terms))) {
+      feedback(ctx, person, 'Those terms are already on the table in thread ' + thread.id + '; a counter needs changed terms, so yours is kept as a message.', [thread.id]);
+      return;
+    }
     if (counters.has(thread.id)) { feedback(ctx, person, 'Another counter reached thread ' + thread.id + ' first this round; yours is kept as a message.', [thread.id]); return; }
     counters.set(thread.id, { person, terms: cleaned.terms, text: reply.text });
     return;
@@ -525,33 +618,35 @@ function revise(draft: World, threadId: string, by: string, terms: ActionTerms) 
   thread.tier = tier;
   thread.awaiting = consenting(draft, thread).filter(id => id !== by);
 }
+/**
+ * One round of a thread. Convergence: a thread earns another round only when this one changed its terms (a counter
+ * with different terms, which may add a party). Saying something or repeating a position earns nothing. Parties who
+ * have not yet been asked about the current terms still get their first answer; otherwise the thread settles or parks.
+ */
 function resolveThread(ctx: Ctx, threadId: string, presentedParties: Set<string>, counter: { person: string; terms: ActionTerms; text: string } | undefined, budget?: BudgetNote) {
   const before = w(ctx).threads![threadId];
   if (before.status !== 'open') return;
   const thrift = !!budget?.thrift;
-  let changed = false, termsChanged = false;
   ctx.journal.emit({ category: 'agreement', title: 'Round ' + (before.rounds + 1) + ' of ' + before.topic, detail: presentedParties.size + ' parties had a turn.', subject: threadId, links: [threadId] }, draft => {
     const thread = draft.threads![threadId];
     thread.rounds++;
     thread.charge += presentedParties.size;
-    if (counter) {
-      revise(draft, threadId, counter.person, counter.terms);
-      changed = termsChanged = true;
-      return;
-    }
-    const responses = thread.responses;
-    const missing = consenting(draft, thread).filter(id => !responses[id]);
-    changed = [...presentedParties].some(id => responses[id] === 'accept' || responses[id] === 'decline');
+    thread.lastRound = draft.minute;
+    if (counter) { revise(draft, threadId, counter.person, counter.terms); return; }
+    const missing = consenting(draft, thread).filter(id => !thread.responses[id]);
+    // Only parties not yet asked about these terms are still awaited; a party who answered has given their position.
     thread.awaiting = missing.filter(id => !presentedParties.has(id));
-    const author = thread.revisions.at(-1)!.by;
-    if (Object.values(responses).includes('decline') && !presentedParties.has(author) && responses[author] !== 'decline') thread.awaiting = order(draft, [...thread.awaiting, author]);
   });
+  if (counter) markUseful(ctx, counter.person, 'thread');
   const thread = w(ctx).threads![threadId];
   const live = consenting(w(ctx), thread);
   const latest = thread.revisions.at(-1)!;
-  if (!counter && live.every(id => thread.responses[id] === 'accept')) return closeThread(ctx, threadId, 'agreed');
+  if (!counter && live.every(id => thread.responses[id] === 'accept')) {
+    if (latest.terms) for (const id of presentedParties) if (thread.responses[id] === 'accept') markUseful(ctx, id, 'thread');
+    return closeThread(ctx, threadId, 'agreed');
+  }
   if (!counter && (thread.responses[latest.by] === 'decline' || (thread.tier === 'routine' && Object.values(thread.responses).includes('decline')))) return closeThread(ctx, threadId, 'refused');
-  const keepGoing = (thread.tier === 'contested' ? termsChanged : changed) && thread.rounds < roundCap(thread, thrift) && thread.awaiting.length > 0;
+  const keepGoing = thread.rounds < roundCap(thread, thrift) && thread.awaiting.length > 0 && (!!counter || !Object.values(thread.responses).includes('decline'));
   if (!keepGoing) {
     if (thread.kind === 'talk' && !latest.terms) return closeThread(ctx, threadId, Object.values(thread.responses).includes('decline') ? 'parked' : 'agreed');
     return closeThread(ctx, threadId, 'parked');
@@ -571,6 +666,9 @@ export function closeThread(ctx: Ctx, threadId: string, status: 'agreed' | 'refu
     record.awaiting = [];
     record.closed = when(draft);
     record.reopen = conditions;
+    // Snapshots keep only what views need (the full transcript is rebuilt from the journal): a parked thread keeps the
+    // messages its parties see when it comes back, a closed one its last word. This keeps a century's state small.
+    record.recent = record.recent.slice(status === 'parked' ? -6 : -1);
     const latestTerms = record.revisions.at(-1)!.terms;
     for (const party of record.parties) {
       const memory = draft.people?.[party]?.memory;
@@ -725,7 +823,9 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
       revisions: [{ ...when(draft), thread, text }] };
     draft.settlementRules![id] = rule;
     draft.places![placeId].access = id;
-    const shortage = Object.values(draft.households ?? {}).some(house => house.unmet > 0);
+    const now = draft.minute;
+    const shortage = Object.values(draft.households ?? {}).some(house => house.unmet > 0)
+      || draft.places![placeId].history.some(entry => entry.kind === 'denied' && entry.year * seasonsPerYear + entry.season >= now - seasonsPerYear);
     line(draft, placeId, { kind: 'rule', text: (changed || mode === 'change' ? 'Access rule changed' : 'Access rule set') + ': ' + text + (changed && shortage ? ' (after a shortage)' : ''), threads, rule: id });
     if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };
   });
@@ -921,7 +1021,7 @@ function detectConflicts(ctx: Ctx, initiatives: { person: string; terms: ActionT
     if (!contestedClaims && free >= items.filter(item => item.terms.verb === 'build').length) continue;
     const ordered = items.slice().sort((a, b) => order(world, [a.person, b.person])[0] === a.person ? -1 : 1);
     const claimants = order(world, ordered.map(item => item.person));
-    for (const item of ordered) conflicted.add(item);
+    for (const item of ordered) { conflicted.add(item); markUseful(ctx, item.person); }
     const first = ordered[0];
     openThread(ctx, first.person, first.terms, claimants.filter(id => id !== first.person), 'claim', 'Competing claims on the ' + zone.name.toLowerCase(),
       'Conflicting claims: ' + ordered.map(item => nameOf(world, item.person) + ' wants to ' + describeTerms(world, item.terms)).join('; ') + '. The claimants must settle it.', claimants);
@@ -933,6 +1033,7 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms) {
   if (!cleaned.terms) { feedback(ctx, person, 'Your initiative was not taken up: ' + cleaned.problem); return; }
   const terms = cleaned.terms;
   const parties = affectedParties(w(ctx), person, terms);
+  markUseful(ctx, person);
   if (!parties.length) {
     ctx.journal.emit({ category: 'decision', title: 'Solo decision by ' + nameOf(w(ctx), person), detail: describeTerms(w(ctx), terms), person }, () => undefined);
     execute(ctx, person, terms, null);
@@ -941,20 +1042,51 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms) {
   openThread(ctx, person, terms, parties, 'action', terms.verb.replaceAll('_', ' ') + ' ' + terms.object, describeTerms(w(ctx), terms));
 }
 
+/** Records what the governor deferred (once per thread or wake per season) and a skipped strategic review. */
+function recordPacing(ctx: Ctx, governed: ReturnType<typeof governBusiness>) {
+  const world = ctx.frozen, minute = world.minute;
+  const threads = [...new Set(governed.dropped.filter(item => item.thread && !governed.called.has(item.person)).map(item => item.thread!))]
+    .filter(id => world.threads![id].deferredAt !== minute);
+  const wakes = [...new Set(governed.dropped.filter(item => item.wake !== undefined && !governed.called.has(item.person)).map(item => item.wake!))]
+    .filter(index => st(world).wakes[index].deferredAt !== minute);
+  const g = st(world).governor;
+  if (!g || (!threads.length && !wakes.length && !governed.reviewSkipped)) return;
+  ctx.journal.emit({ category: 'world', title: 'Pacing: turns deferred', detail: [threads.length ? threads.length + ' thread round' + (threads.length > 1 ? 's' : '') + ' deferred to next season' : '',
+    wakes.length ? wakes.length + ' wake' + (wakes.length > 1 ? 's' : '') + ' deferred' : '', governed.reviewSkipped ? 'the strategic review moves to the four-year cadence' : ''].filter(Boolean).join('; ') + '.' }, draft => {
+    const s = st(draft), gov = s.governor!;
+    for (const id of threads) draft.threads![id].deferredAt = minute;
+    s.wakes = s.wakes.map((wake, index) => wakes.includes(index) ? { ...wake, deferredAt: minute } : wake);
+    s.governor = { ...gov, deferrals: gov.deferrals + threads.length + wakes.length, reviewsSkipped: gov.reviewsSkipped + (governed.reviewSkipped ? 1 : 0),
+      rationedSeasons: gov.rationedSeasons + (gov.rationed ? 0 : 1), rationed: true };
+    if (governed.reviewSkipped) s.lastReview = s.clock.year;
+  });
+}
 function runRound(ctx: Ctx) {
   const plan = prepareSettlement(ctx.frozen, ctx.number);
   if (plan.kind !== 'round') throw new Error('The scene input is a round but no resident has business.');
+  const governed = governBusiness(ctx.frozen);
+  const called = new Set(plan.turns.map(turn => turn.person));
+  const stale = new Set(staleThreads(ctx.frozen).map(thread => thread.id));
+  const auto = new Set(standingAccepts(ctx.frozen).map(item => item.thread));
+  // A thread has its round when a party it awaits is called (at most once a season), or when it can settle without a call.
   const presented = new Map<string, Set<string>>();
-  for (const thread of Object.values(ctx.frozen.threads ?? {})) if (thread.status === 'open' && thread.awaiting.length) presented.set(thread.id, new Set(thread.awaiting.filter(id => callable(ctx.frozen, id))));
+  for (const thread of Object.values(ctx.frozen.threads ?? {})) {
+    if (thread.status !== 'open' || !thread.awaiting.length || !threadDue(ctx.frozen, thread)) continue;
+    const parties = thread.awaiting.filter(id => called.has(id));
+    if (parties.length || stale.has(thread.id) || auto.has(thread.id)) presented.set(thread.id, new Set(parties));
+  }
   const initiatives: { person: string; terms: ActionTerms }[] = [];
   const counters = new Map<string, { person: string; terms: ActionTerms; text: string }>();
+  ctx.useful = { thread: new Set(), other: new Set() };
+  recordPacing(ctx, governed);
+  const consequentialRounds = governed.consequential.filter(id => presented.has(id)).length;
   ctx.journal.emit({ category: 'world', title: 'Conversation round', detail: plan.turns.length + ' residents called from one frozen snapshot: ' + plan.turns.map(turn => nameOf(ctx.frozen, turn.person)).join(', ') + '.' }, draft => {
     const s = st(draft);
     s.counters.rounds++;
     s.roundsThisSeason++;
     if (reviewDue(ctx.frozen)) s.lastReview = s.clock.year;
-    const called = new Set(plan.turns.map(turn => turn.person));
     s.wakes = s.wakes.filter(item => !called.has(item.person));
+    if (s.governor && s.governor.season === draft.minute) s.governor = { ...s.governor, used: s.governor.used + plan.turns.length, consequential: s.governor.consequential + consequentialRounds };
     for (const turn of plan.turns) {
       const person = ctx.frozen.people![turn.person];
       if (person.dying || (!person.seat && comingOfAgeWake(ctx.frozen, turn.person) && exemptLeft(ctx.frozen))) s.exempt = { cap: s.exempt?.cap ?? 0, used: (s.exempt?.used ?? 0) + 1 };
@@ -969,20 +1101,12 @@ function runRound(ctx: Ctx) {
   }
   const kindsFor = (person: string) => {
     const kinds = new Set<string>(st(ctx.frozen).wakes.filter(item => item.person === person).map(item => item.kind ?? 'other'));
-    if (reviewDue(ctx.frozen)) kinds.add('review');
-    if (Object.values(ctx.frozen.threads ?? {}).some(thread => thread.status === 'open' && thread.awaiting.includes(person))) kinds.add('thread');
+    if (governed.raw.some(item => item.person === person && item.cls === 'review')) kinds.add('review');
+    if ([...presented].some(([, parties]) => parties.has(person))) kinds.add('thread');
     return [...kinds];
   };
   for (const turn of plan.turns) {
     const result = ctx.input.turns[turn.id];
-    const value = result?.value;
-    const changed = !!value && (value.initiative !== null || value.messages.length > 0 || value.replies.some(reply => reply.kind !== 'say'));
-    const kinds = kindsFor(turn.person);
-    ctx.journal.emit({ category: 'world', title: 'Trigger tally', detail: kinds.join(', ') + (changed ? ' (changed state)' : ' (no change)'), person: turn.person }, draft => {
-      const tally = { ...(st(draft).triggers ?? {}) };
-      for (const kind of kinds) tally[kind] = { wakes: (tally[kind]?.wakes ?? 0) + 1, changed: (tally[kind]?.changed ?? 0) + (changed ? 1 : 0) };
-      st(draft).triggers = tally;
-    });
     if (!result?.value) {
       ctx.journal.emit({ category: 'failure', title: 'No decision from ' + nameOf(ctx.frozen, turn.person), detail: result?.error ?? 'The turn has no recorded result.', person: turn.person }, () => undefined);
       continue;
@@ -999,9 +1123,22 @@ function runRound(ctx: Ctx) {
     }
     applyInitiative(ctx, item.person, item.terms);
   }
+  for (const [threadId, counter] of counters) if (!presented.has(threadId)) feedback(ctx, counter.person, 'Thread ' + threadId + ' has had its round this season; your counter is kept as a message and you can raise it again next season.', [threadId]);
   for (const [threadId, parties] of presented) resolveThread(ctx, threadId, parties, counters.get(threadId), ctx.input.budget);
+  // Usefulness: a wake counts as useful only if the turn changed state beyond messages (terms, an agreement, an action, a rule).
+  for (const turn of plan.turns) {
+    const kinds = kindsFor(turn.person);
+    const answered = !!ctx.input.turns[turn.id]?.value, useful = ctx.useful;
+    const changedFor = (kind: string) => answered && (useful.thread.has(turn.person) || (kind !== 'thread' && useful.other.has(turn.person)));
+    ctx.journal.emit({ category: 'world', title: 'Trigger tally', detail: kinds.map(kind => kind + (changedFor(kind) ? ' (changed state)' : ' (no change)')).join(', '), person: turn.person }, draft => {
+      const tally = { ...(st(draft).triggers ?? {}) };
+      for (const kind of kinds) tally[kind] = { wakes: (tally[kind]?.wakes ?? 0) + 1, changed: (tally[kind]?.changed ?? 0) + (changedFor(kind) ? 1 : 0) };
+      st(draft).triggers = tally;
+    });
+  }
+  ctx.useful = undefined;
   // A dying seat holder has had their last turn: now the seat passes on.
-  closeOutDying(ctx, new Set(plan.turns.map(turn => turn.person)));
+  closeOutDying(ctx, called);
 }
 
 // ---------------------------------------------------------------- seasons and the world agent
@@ -1419,6 +1556,7 @@ function runSeason(ctx: Ctx) {
   ctx.journal.emit({ category: 'world', title: 'Season batch', detail: 'Routine seasons run without model calls until something needs a decision.' }, draft => {
     st(draft).counters.batches = (st(draft).counters.batches ?? 0) + 1;
   });
+  recordPacing(ctx, governBusiness(ctx.frozen));
   const narration = narrationDue(ctx.frozen);
   if (narration) recordNarration(ctx, narration.era, ctx.input.narration);
   if (ctx.frozen.minute >= ctx.frozen.horizon) return;
@@ -1428,7 +1566,8 @@ function runSeason(ctx: Ctx) {
   for (let batch = 1; batch < maxBatchSeasons; batch++) {
     const world = w(ctx);
     if (world.minute >= world.horizon || worldTurnDue(world) || needsCall(world) || narrationDue(world)) break;
-    if ([...pendingBusiness(world).keys()].some(person => callable(world, person)) || standingAccepts(world).length || staleThreads(world).length) break;
+    // Any business (even business the governor would defer) ends the batch, so the next season is paced afresh.
+    if (businessItems(world).some(item => callable(world, item.person)) || standingAccepts(world).length || staleThreads(world).length) break;
     resolveRulings(ctx);
     advanceSeason(ctx);
   }
@@ -1491,8 +1630,13 @@ export function runSettlement(previous: World, number: number, input: Settlement
   const journal = new Journal(previous, number);
   const ctx: Ctx = { journal, frozen: previous, number, input };
   if (input.fork) applyFork(ctx, input.fork);
-  if (input.budget && input.budget.thrift !== st(previous).thrift) {
+  if (input.budget && input.budget.thrift !== st(journal.world).thrift) {
     journal.emit({ category: 'world', title: input.budget.thrift ? 'Thrift mode on' : 'Thrift mode off', detail: 'Era ' + input.budget.era + ' envelope ' + (input.budget.thrift ? 'is 80% spent.' : 'has room again.') }, draft => { st(draft).thrift = input.budget!.thrift; });
+  }
+  const governor = nextGovernor(st(journal.world).governor, input.budget, journal.world.minute);
+  if (governor && governor !== st(journal.world).governor) {
+    journal.emit({ category: 'world', title: 'Pacing allowance: ' + governor.allowance + ' resident call' + (governor.allowance === 1 ? '' : 's') + ' this season',
+      detail: governor.exhausted ? 'The era envelope is spent: only contested, succession and crisis turns get calls.' : 'From era ' + input.budget!.era + '’s remaining dollars, plus ' + governor.bank + ' carried from last season.' }, draft => { st(draft).governor = governor; });
   }
   const plan = prepareSettlement(journal.world, number);
   if (input.kind !== plan.kind) throw new Error('Scene ' + number + ' input is a ' + input.kind + ' but the world expects a ' + plan.kind + '.');

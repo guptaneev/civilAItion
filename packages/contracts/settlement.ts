@@ -4,7 +4,7 @@ import { z } from 'zod';
 // schemas in index.ts; nothing here is imported by them.
 
 export const settlementEngine = 'settlement-v1' as const;
-export const settlementVersions = { engine: settlementEngine, rules: '2', turn: '2', ruling: '1', worldTurn: '1', narrator: '1' } as const;
+export const settlementVersions = { engine: settlementEngine, rules: '3', turn: '2', ruling: '1', worldTurn: '1', narrator: '1' } as const;
 /** settlement-v1 runs may hold far more scenes than legacy runs (one scene is one season batch or one round). */
 export const settlementSceneLimit = 9000;
 export const seasonsPerYear = 4;
@@ -245,6 +245,10 @@ export type Thread = {
   recent: ThreadMessage[]; messageCount: number;
   produced: { project?: string; rule?: string; place?: string } ;
   claimants?: PersonId[];
+  /** World minute (season) of the thread's last round: a thread gets at most one round per season. */
+  lastRound?: number;
+  /** World minute at which the pacing governor last deferred this thread (counted once per season). */
+  deferredAt?: number;
 };
 export type SettlementRule = {
   id: string; kind: 'access' | 'ownership' | 'sharing' | 'succession' | 'agreement' | 'custom' | 'role'; text: string;
@@ -270,7 +274,7 @@ export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provid
 /** Trigger kinds that bring residents back. Each wake records its kind for the trigger-usefulness report. */
 export const triggerKinds = ['founding', 'completion', 'failure', 'damage', 'denied', 'shortage', 'infeasible', 'stalled', 'ruling', 'broken_promise', 'maintainer_death', 'succession', 'coming_of_age', 'death', 'inheritance'] as const;
 export type TriggerKind = typeof triggerKinds[number];
-export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null; kind?: TriggerKind };
+export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null; kind?: TriggerKind; deferredAt?: number };
 export type SettlementClock = { year: number; season: number };
 export type SettlementSettings = { years: number; hazard: HazardLevel; voices: boolean; script: SettlementSetup['script'] | null; narrator?: boolean };
 export type Modifier = { kind: EventKind; zone: string | null; factor: number; until: number; event: string };
@@ -296,12 +300,40 @@ export type SettlementState = {
   demography?: { births: number; deaths: number; departures: number; successions: number; comingOfAge: number };
   /** Era narrator output, keyed by era. */
   narrations?: Record<string, Narration>;
+  /** The pacing governor: a per-season allowance of resident calls, set from the dollar envelope by the server. */
+  governor?: Governor;
+};
+/**
+ * Pacing governor state. The server computes each season's allowance (resident calls) from the era's remaining dollars,
+ * the seasons left in the era and the measured cost per resident call; the engine rations *when* turns happen within it.
+ */
+export type Governor = {
+  /** World minute (season) the current allowance applies to. */
+  season: number;
+  allowance: number;
+  /** Unused allowance carried from the previous season (capped at one season's allowance). */
+  bank: number;
+  /** Resident calls made this season, and consequential thread rounds this season. */
+  used: number; consequential: number;
+  /** The era envelope is spent: only contested, succession and crisis turns get calls. */
+  exhausted: boolean;
+  /** Totals for the study report. */
+  seasons: number; allowanceTotal: number; allowanceMin: number; allowanceMax: number;
+  deferrals: number; thriftSeasons: number; rationedSeasons: number; exhaustedSeasons: number; reviewsSkipped: number;
+  /** Whether the current season has been rationed (counted once in rationedSeasons). */
+  rationed: boolean;
 };
 
 // ---------------------------------------------------------------- scene input
 
 export type CallResult<T> = { value?: T; error?: string; attempts: number[]; source: 'provider' | 'scripted' };
-export type BudgetNote = { thrift: boolean; era: number };
+export type BudgetNote = {
+  thrift: boolean; era: number;
+  /** Resident calls this season may make (pacing governor). Absent for unpaced runs. */
+  allowance?: number;
+  /** The era envelope is spent: very thrifty. */
+  exhausted?: boolean;
+};
 export type SettlementInput = {
   kind: 'round' | 'season';
   turns: Record<string, CallResult<ResidentTurn>>;

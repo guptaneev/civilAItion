@@ -2,7 +2,7 @@ import { model, requestLimits } from '../../packages/contracts/index.ts';
 import type { Frontier, Run, Scene, World } from '../../packages/contracts/index.ts';
 import { defaultSettlementSpendCap } from '../../packages/contracts/limits.ts';
 import { narratorSchema, residentTurnSchema, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
-import type { CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
+import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 import { providerSchema, settlementReserve, shapeLimits } from '../../packages/agency/provider.ts';
 import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
@@ -10,7 +10,7 @@ import { scripts, scriptedSettlementInput } from '../../packages/scenarios/grain
 import { baseline, runScene } from '../../packages/sim/index.ts';
 import { eraOf, forkedWorld, initialSettlement, prepareSettlement, settlementComplete } from '../../packages/sim/settlement.ts';
 import type { SettlementPlan } from '../../packages/sim/settlement.ts';
-import { budgetConfig, eraStatus, planCall } from '../../packages/sim/settlement-budget.ts';
+import { budgetConfig, defaultCallCost, eraStatus, nextGovernor, planCall, seasonAllowance } from '../../packages/sim/settlement-budget.ts';
 import type { Category } from '../../packages/sim/settlement-budget.ts';
 import { placeHistory, placesAt, threadTranscript } from '../../packages/sim/settlement-history.ts';
 import { narratorInstructions, narratorView, residentTurnInstructions, residentView, rulingView, worldRulingInstructions, worldTurnInstructions, worldTurnView } from '../../packages/sim/settlement-views.ts';
@@ -62,6 +62,19 @@ export class SettlementRunner {
     const spend = this.store.bucketSpend(run.lineage);
     return { config, spend, status: eraStatus(config, spend, eraOf(world.settlement!.clock.year)) };
   }
+  /**
+   * The scene's budget note: thrift, and the pacing governor's allowance for the season, from the era's remaining dollars,
+   * the seasons left in the era and the measured cost per resident call (all spend over resident calls).
+   */
+  note(run: Run, world: World): BudgetNote {
+    const { config, spend, status } = this.budget(run, world);
+    const purposes = this.store.purposeSpend(run.lineage);
+    const total = Object.values(purposes).reduce((sum, item) => sum + item.spend, 0);
+    const residents = purposes.resident?.calls ?? 0;
+    const cost = residents ? Math.max(1, Math.round(total / residents)) : defaultCallCost;
+    const pace = seasonAllowance(config, spend, status.era, world.minute, world.horizon, cost);
+    return { thrift: status.thrift || pace.exhausted, era: status.era, allowance: pace.allowance, exhausted: pace.exhausted };
+  }
   /** Builds the provider requests a scene needs, from one frozen snapshot. */
   private requests(run: Run, world: World, plan: SettlementPlan): Request[] {
     if (plan.kind === 'round') return plan.turns.map(turn => {
@@ -96,10 +109,13 @@ export class SettlementRunner {
       return { revision: next, blocked: false };
     }
     const stored = this.store.frontier(run.id);
-    const { config, status } = this.budget(run, previous);
-    const budget = stored?.settlement?.budget ?? { thrift: status.thrift, era: status.era };
+    const { config } = this.budget(run, previous);
+    const budget = stored?.settlement?.budget ?? this.note(run, previous);
     const base = fork ? forkedWorld(previous, next, fork) : previous;
-    const world: World = budget.thrift === base.settlement!.thrift ? base : { ...base, settlement: { ...base.settlement!, thrift: budget.thrift } };
+    // Plan from the world as the engine will see it once the note is applied (thrift and this season's pacing allowance).
+    const governor = nextGovernor(base.settlement!.governor, budget, base.minute);
+    const world: World = budget.thrift === base.settlement!.thrift && governor === base.settlement!.governor ? base
+      : { ...base, settlement: { ...base.settlement!, thrift: budget.thrift, governor } };
     const plan = prepareSettlement(world, next);
     const frontier: Frontier = stored ?? { scene: next, minute: previous.minute, stage: 'decisions-pending', turns: [], rulings: {},
       settlement: { kind: plan.kind, turns: {}, rulings: {}, budget, ...(fork ? { fork } : {}) } };
@@ -122,13 +138,22 @@ export class SettlementRunner {
       }
       const estimate = settlementReserve(Buffer.byteLength(JSON.stringify(request.view)) + request.instructions.length + 6000, shapeLimits(request.shape).output);
       const decision = planCall(config, this.store.bucketSpend(run.lineage), budget.era, request.category, estimate);
-      if (!decision.ok) { blocked ??= decision.reason; pause ??= /dollar cap is reached/.test(decision.reason) ? 'spend_cap' : 'envelope'; return; }
+      if (!decision.ok) {
+        // Only the hard dollar stop pauses a run. A spent envelope makes the run thriftier instead: the call is skipped
+        // and recorded as skipped, so the scene goes ahead without it (the governor plans few such calls).
+        if (/dollar cap is reached/.test(decision.reason)) { blocked ??= decision.reason; pause ??= 'spend_cap'; return; }
+        request.save(input, { error: 'Skipped by the budget: ' + decision.reason, attempts: [], source: 'provider' } as CallResult<never>);
+        save();
+        return;
+      }
       const chosen = request.shape === 'resident_turn' ? models.resident : request.shape === 'narrator' ? models.narrator : models.world;
       const result = await this.provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
         { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency });
       if (!result.ok && !result.attempts.length && blocking.includes(result.code)) {
         blocked ??= result.detail;
-        pause ??= result.code === 'run_spend_budget' ? 'spend_cap' : ['request_budget', 'spend_budget', 'purpose_budget'].includes(result.code) ? 'request_cap' : 'provider';
+        // A call refused because the step lost its lease (the viewer paused or left) is a viewer pause, not a provider fault.
+        pause ??= result.code === 'run_spend_budget' ? 'spend_cap' : ['request_budget', 'spend_budget', 'purpose_budget'].includes(result.code) ? 'request_cap'
+          : result.code === 'revoked' && !permit() ? 'viewer' : 'provider';
         return;
       }
       request.save(input, (result.ok ? { value: result.value, attempts: result.attempts, source: 'provider' } : { error: result.detail, attempts: result.attempts, source: 'provider' }) as CallResult<never>);

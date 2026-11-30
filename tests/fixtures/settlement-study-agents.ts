@@ -65,3 +65,47 @@ export function studyWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTur
   return { events: [{ kind: view.year % 12 === 4 ? 'flood' : 'trader', zone: exposed?.id ?? null, severity: 2, text: 'The river rises.' }], note: 'A wet year.' };
 }
 export const studyAgents: ScriptedAgents = { resident: studyResident, ruling: studyRuling, worldTurn: studyWorldTurn, narrator: fixtureNarrator };
+
+/**
+ * A chatty stand-in modelled on the phase 3 live runs: every turn it answers every thread (often by restating a
+ * position or repeating a counter it already made), opens conversation threads, sends a social message, and keeps
+ * proposing shared undertakings that need other seats' consent. Some of its counters genuinely change terms. It exists
+ * to measure call volume and pacing offline; the engine treats it exactly like the model.
+ */
+export function chattyResident(view: View): ResidentTurn {
+  const turn = studyResident(view);
+  const me = view.you;
+  const salt = me.id + ':' + view.when.year + ':' + view.when.season;
+  turn.replies = [];
+  for (const thread of view.threads.filter(item => item.awaitingYou)) {
+    const roll = hash(salt + thread.id) % 10;
+    const terms_ = thread.current.terms;
+    const trust = me.relationships.find(item => item.id === thread.current.by)?.trust ?? 0;
+    if (!terms_) { turn.replies.push({ thread: thread.id, kind: 'say', text: 'I hear you. Let us keep talking about it.', terms: null }); continue; }
+    if (roll < 3) turn.replies.push({ thread: thread.id, kind: 'say', text: 'I have said where I stand on this.', terms: null });
+    else if (roll < 5) turn.replies.push({ thread: thread.id, kind: 'counter', text: 'As I said before.', terms: { ...terms_ } });
+    else if (roll < 7 && thread.roundsLeft > 1) turn.replies.push({ thread: thread.id, kind: 'counter', text: 'Only with a fair share for us.',
+      terms: { ...terms_, offer: terms_.offer?.share === 'some' ? { ...terms_.offer, share: 'most' } : { stock: 'food', share: 'some' } } });
+    else turn.replies.push({ thread: thread.id, kind: trust < -1 && roll === 9 ? 'decline' : 'accept', text: 'Agreed.', terms: null });
+  }
+  const others = view.others;
+  if (me.seat && others.length) {
+    const first = others[hash(salt) % others.length], second = others[hash(salt + 'b') % others.length];
+    turn.messages = [{ to: [first.id], topic: 'How the season is going', text: 'Shall we talk about the harvest and the stores?' }];
+    if (hash(salt + 'm') % 3 === 0 && second.id !== first.id) turn.messages.push({ to: [second.id], topic: 'Old grievances', text: 'I want to talk about what was said.' });
+    turn.social = { to: first.id, text: 'Good to see you.', tone: hash(salt + 's') % 4 === 0 ? 'cold' : 'warm' };
+    if (!turn.initiative && hash(salt + 'i') % 3 !== 0) {
+      const partner = others[hash(salt + 'p') % others.length];
+      const place = view.places.find(item => item.owners.includes(view.household.id) && ['in_use', 'damaged'].includes(item.status));
+      const zone = view.zones.filter(item => item.freeSlots > 0).sort((a, b) => a.id.localeCompare(b.id))[hash(salt + 'z') % Math.max(1, view.zones.length)] ?? view.zones.find(item => item.freeSlots > 0);
+      const pick = hash(salt + 'k') % 4;
+      if (pick === 0 && place) turn.initiative = terms({ verb: 'set_rule', object: 'shares at the ' + place.name.toLowerCase(), people: [me.id, partner.id], place: place.id,
+        rule: { kind: 'access', who: 'named', households: [view.household.id, partner.household], share: 'some' } });
+      else if (pick === 1) turn.initiative = terms({ verb: 'form_agreement', object: 'help each other at harvest', people: [me.id, partner.id] });
+      else if (pick === 2 && zone) turn.initiative = terms({ verb: 'build', object: 'a shared workshop', people: [me.id, partner.id], zone: zone.id });
+      else turn.initiative = terms({ verb: 'teach', object: me.skills[0]?.name ?? 'farming', people: [me.id, partner.id] });
+    }
+  }
+  return turn;
+}
+export const chattyAgents: ScriptedAgents = { ...studyAgents, resident: chattyResident };
