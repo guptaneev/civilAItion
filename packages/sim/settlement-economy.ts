@@ -11,13 +11,13 @@ import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
   labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
-  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons,
+  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, agreedWorkShare,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7 } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8 } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -239,6 +239,9 @@ function startProject(ctx: Ctx, projectId: string, links: string[], resumedBecau
     }
   });
 }
+// PLUMBING E33 (and E37): only stalled projects waiting on materials, with a ruling to reuse, on a site not abandoned.
+const waitsOnMaterials = (world: World, project: SettlementProject) => project.status === 'stalled' && !!project.ruling && (project.stall?.waitingOn.length ?? 0) > 0
+  && (!project.place || world.places?.[project.place]?.status !== 'abandoned');
 /**
  * E33 (Plumbing, wave 6, profile v8): an agreed project that stalled for materials resumes by itself at the start of a
  * season once the households that build it (its people's households, within the sponsor's offer) hold its whole cost: the
@@ -248,9 +251,7 @@ function startProject(ctx: Ctx, projectId: string, links: string[], resumedBecau
  */
 function resumeInHand(ctx: Ctx) {
   if (!wave6Facts(w(ctx))) return;
-  // PLUMBING E33: only stalled projects waiting on materials, with a ruling to reuse, on a site not abandoned.
-  const stalled = Object.values(w(ctx).settlementProjects ?? {}).filter(project => project.status === 'stalled' && !!project.ruling && (project.stall?.waitingOn.length ?? 0) > 0
-    && (!project.place || w(ctx).places?.[project.place]?.status !== 'abandoned')).map(project => project.id).sort();
+  const stalled = Object.values(w(ctx).settlementProjects ?? {}).filter(project => waitsOnMaterials(w(ctx), project)).map(project => project.id).sort();
   for (const id of stalled) {
     const world = w(ctx);
     const project = world.settlementProjects![id];
@@ -807,44 +808,102 @@ export function labourProblem(world: World, house: Household, target: string): s
  * store, a shelter, a made resource, an unknown id) go to the labelled day-0 default (Law E18, counted) instead, and a
  * plan with no usable entry is no plan: the places it runs get the workers their kind needs, the rest gather food.
  */
-export function allocateLabour(world: World, house: Household, hands: number): { planned: boolean; places: Record<string, number>; resources: Record<string, number>; idle: number; defaulted: number; subsistence?: number } {
+type Reserve = { target: string; land: boolean; hands: number };
+/** E37: hands an agreed project stalled for materials draws this season: the project, the missing resource, and where the hands go. */
+export type AgreedWork = Reserve & { project: string; resource: string };
+export type LabourAllocation = { planned: boolean; places: Record<string, number>; resources: Record<string, number>; idle: number; defaulted: number; subsistence?: number; agreed?: AgreedWork };
+const handsAt = (plan: { places: Record<string, number>; resources: Record<string, number> }, reserve: Reserve) => (reserve.land ? plan.resources : plan.places)[reserve.target] ?? 0;
+export function allocateLabour(world: World, house: Household, hands: number): LabourAllocation {
   if (!wave3Economy(world)) return allocateLabourV4(world, house, hands);
-  const plain = allocateLabourV5(world, house, hands, null);
+  const plain = allocateLabourV5(world, house, hands, []);
   if (!wave5Consistency(world)) return plain;
   // LAW E31 (profile v7): subsistence first. The household's best food target gets the hands that cover next season's
   // eating (less the food it holds) before the plan places the rest, only when the plan alone would put fewer there.
   const reserve = subsistenceReserve(world, house, hands);
-  if (!reserve) return plain;
-  const placed = (reserve.land ? plain.resources : plain.places)[reserve.target] ?? 0;
-  if (placed + tolerance >= reserve.hands) return plain;
-  return { ...allocateLabourV5(world, house, hands, reserve), subsistence: reserve.hands };
+  const fed: LabourAllocation = reserve && handsAt(plain, reserve) + tolerance < reserve.hands ? { ...allocateLabourV5(world, house, hands, [reserve]), subsistence: reserve.hands } : plain;
+  if (!wave8(world)) return fed;
+  // LAW E37 (profile v10): agreed work draws hands. After subsistence, a share of the hands left goes to the material an
+  // agreed project of this household waits on, only when the allocation without it puts fewer hands there.
+  const agreed = agreedWork(world, house, round2(hands - (reserve?.hands ?? 0)));
+  if (!agreed || handsAt(fed, agreed) + tolerance >= agreed.hands) return fed;
+  // E31 still comes first: the food reserve is kept whenever the plan with E37's hands would put fewer hands on food.
+  const without = allocateLabourV5(world, house, hands, [agreed]);
+  if (!reserve || handsAt(without, reserve) + tolerance >= reserve.hands) return { ...without, agreed };
+  return { ...allocateLabourV5(world, house, hands, [reserve, agreed]), subsistence: reserve.hands, agreed };
 }
-/** E31: the food target one worker of this household makes the most food at this season, and the hands that cover its eating. */
-export function subsistenceReserve(world: World, house: Household, hands: number): { target: string; land: boolean; hands: number } | null {
-  const need = round2(living(world, house).length * foodPerPerson * subsistenceSeasons - Math.max(0, amountOf(house.stocks, foodResource)));
-  if (need <= tolerance || hands <= 0) return null;
+/**
+ * The target one worker of this household makes the most of a resource at this season: the resource gathered from the
+ * first zone in its gather order where it grows and is left, or a workplace it runs whose kind makes it into its stocks.
+ */
+function bestSource(world: World, house: Household, resource: string): { target: string; land: boolean; perWorker: number } | null {
   const options: { target: string; land: boolean; perWorker: number }[] = [];
-  const food = world.codexResources?.[foodResource];
-  if (food && isLand(world, foodResource)) {
-    const zone = gatherOrder(world, house.zone).find(id => food.zones.includes(id) && regrown(world, food, id) > tolerance);
-    if (zone) options.push({ target: foodResource, land: true, perWorker: gatherRate(world, food, zone) });
+  const wild = world.codexResources?.[resource];
+  if (wild && isLand(world, resource)) {
+    const zone = gatherOrder(world, house.zone).find(id => wild.zones.includes(id) && regrown(world, wild, id) > tolerance);
+    if (zone) options.push({ target: resource, land: true, perWorker: gatherRate(world, wild, zone) });
   }
   for (const place of Object.values(world.places ?? {}).filter(item => isWorkplace(world, item) && runnerOf(item) === house.id).sort((a, b) => a.id.localeCompare(b.id))) {
     const kind = kindOf(world, place)!;
-    const made = kind.outputs.find(item => item.resource === foodResource);
+    const made = kind.outputs.find(item => item.resource === resource);
     const operators = kind.operators ?? 0;
-    if (!made || kind.holds.includes(foodResource) || operators <= 0) continue;
+    if (!made || kind.holds.includes(resource) || operators <= 0) continue;
     const inputs = Math.min(1, ...kind.inputs.map(item => (amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource)) / item.amount));
-    options.push({ target: place.id, land: false, perWorker: made.amount * inputs * outputFactor(world, place, kind, foodResource) / operators });
+    options.push({ target: place.id, land: false, perWorker: made.amount * inputs * outputFactor(world, place, kind, resource) / operators });
   }
-  const best = options.filter(item => item.perWorker > tolerance).sort((a, b) => b.perWorker - a.perWorker || Number(b.land) - Number(a.land))[0];
+  return options.filter(item => item.perWorker > tolerance).sort((a, b) => b.perWorker - a.perWorker || Number(b.land) - Number(a.land))[0] ?? null;
+}
+/** E31: the food target one worker of this household makes the most food at this season, and the hands that cover its eating. */
+export function subsistenceReserve(world: World, house: Household, hands: number): Reserve | null {
+  const need = round2(living(world, house).length * foodPerPerson * subsistenceSeasons - Math.max(0, amountOf(house.stocks, foodResource)));
+  if (need <= tolerance || hands <= 0) return null;
+  const best = bestSource(world, house, foodResource);
   if (!best) return null;
   return { target: best.target, land: best.land, hands: round2(Math.min(hands, Math.ceil(need / best.perWorker * percentScale) / percentScale)) };
 }
-/** The wave-3 allocation (plan, then the counted day-0 default), after any E31 subsistence reserve. */
-function allocateLabourV5(world: World, house: Household, hands: number, reserve: { target: string; land: boolean; hands: number } | null) {
+/**
+ * E37 (Law, profile v10): the hands an agreed project draws from this household's `hands` (those left after E31): the
+ * household's projects stalled for materials, oldest stall first; the first resource still missing (its cost less what its
+ * builders hold) that the household can work; `agreedWorkShare` of the hands, never more than cover what is missing (after
+ * the season's spoilage of it).
+ */
+export function agreedWork(world: World, house: Household, hands: number): AgreedWork | null {
+  if (hands <= tolerance) return null;
+  // LAW E37: it draws on food security, never on food: only while the household holds its buffer (E11's
+  // `householdBufferSeasons`, 2 seasons) of its members' eating.
+  if (amountOf(house.stocks, foodResource) < living(world, house).length * foodPerPerson * householdBufferSeasons) return null;
+  for (const project of agreedStalled(world, house.id)) {
+    for (const item of costOf(world, project.ruling!.ruling, project.kind ?? null, project.verb)) {
+      const missing = round2(item.amount - available(world, project.id, item.stock));
+      if (missing <= tolerance) continue;
+      const best = bestSource(world, house, item.stock);
+      if (!best) continue;
+      const share = round2(hands * shareFraction[agreedWorkShare]);
+      if (share <= tolerance) return null;
+      // What is missing once this season's spoilage (E5) has taken its share of what the builders hold at the season's end.
+      const gross = item.amount / Math.max(tolerance, 1 - (world.codexResources?.[item.stock]?.spoilage ?? 0)) - (item.amount - missing);
+      return { target: best.target, land: best.land, project: project.id, resource: item.stock, hands: round2(Math.min(share, Math.ceil(gross / best.perWorker * percentScale) / percentScale)) };
+    }
+  }
+  return null;
+}
+/** E37: a household's agreed projects stalled for materials (E33's), oldest stall first (by when it stalled, then id). */
+export const agreedStalled = (world: World, houseId: string) => Object.values(world.settlementProjects ?? {}).filter(project => waitsOnMaterials(world, project) && housesOf(world, project.people).includes(houseId))
+  .sort((a, b) => a.stall!.since.year - b.stall!.since.year || a.stall!.since.season - b.stall!.since.season || a.id.localeCompare(b.id));
+/**
+ * E36 and E37 (Law, profile v10): stock a household holds toward its oldest agreed stalled project: of each item of that
+ * project's cost, what it holds up to the amount. Upkeep paid in part (E36) may spend only what it holds beyond this.
+ */
+export function heldForAgreed(world: World, house: Household): Record<string, number> {
+  const oldest = agreedStalled(world, house.id)[0];
+  if (!oldest) return {};
+  const held: Record<string, number> = {};
+  for (const item of costOf(world, oldest.ruling!.ruling, oldest.kind ?? null, oldest.verb)) held[item.stock] = round2((held[item.stock] ?? 0) + item.amount);
+  return held;
+}
+/** The wave-3 allocation (plan, then the counted day-0 default), after any E31 subsistence and E37 agreed-work reserves. */
+function allocateLabourV5(world: World, house: Household, hands: number, reserves: Reserve[]) {
   const places: Record<string, number> = {}, resources: Record<string, number> = {};
-  if (reserve) { (reserve.land ? resources : places)[reserve.target] = reserve.hands; hands = round2(hands - reserve.hands); }
+  for (const reserve of reserves) { const bucket = reserve.land ? resources : places; bucket[reserve.target] = round2((bucket[reserve.target] ?? 0) + reserve.hands); hands = round2(hands - reserve.hands); }
   const entries = house.labour ?? [];
   const usable = entries.filter(entry => !labourProblem(world, house, entry.target));
   let free = hands, spare = 0;
@@ -974,6 +1033,13 @@ function advanceSeason(ctx: Ctx) {
     for (const house of houses) countFallbackOn(draft, labourDefaultRow, !labour.get(house.id)!.planned);
     // E31 (profile v7): counted when subsistence first changed a household's allocation.
     if (wave5Consistency(draft)) for (const house of houses) countFallbackOn(draft, 'E31', (labour.get(house.id)!.subsistence ?? 0) > 0);
+    // E37 (profile v10): counted when agreed work changed a household's allocation.
+    if (wave8(draft)) for (const house of houses) {
+      const agreed = labour.get(house.id)!.agreed;
+      countFallbackOn(draft, 'E37', !!agreed);
+      // LAW E37: a stall that hands work toward this season is not untouched (E19 gives up only work nobody touches).
+      if (agreed) draft.settlementProjects![agreed.project].stall!.touched = when(draft);
+    }
     const tending = (placeId: string) => houses.reduce((sum, house) => sum + (labour.get(house.id)!.places[placeId] ?? 0), 0);
     // Places run (E3, E10, E13): every standing place applies its kind's inputs and outputs, tended by the hands households put on it.
     const shortInputs: Record<string, string[]> = {};
@@ -1082,6 +1148,11 @@ function advanceSeason(ctx: Ctx) {
     }
     // Building, wear (E8) and upkeep (E7, O3).
     for (const project of Object.values(draft.settlementProjects!)) if (project.status === 'building') project.remaining--;
+    // LAW E36 + E37 (profile v10): at the year's upkeep, stock held toward a household's oldest agreed stalled project is
+    // kept for it; upkeep may spend only what the household holds beyond that.
+    const keeps = season === lastSeason && wave8(draft);
+    const keptFor = new Map(keeps ? houses.map(house => [house.id, heldForAgreed(draft, house)]) : []);
+    const spendable = (house: Household, id: string) => keeps ? Math.max(0, round2(amountOf(house.stocks, id) - (keptFor.get(house.id)?.[id] ?? 0))) : amountOf(house.stocks, id);
     for (const place of Object.values(draft.places!).filter(isStanding).sort((a, b) => a.id.localeCompare(b.id))) {
       const kind = kindOf(draft, place);
       const wear = (kind?.wear ?? 0) * (1 + exposureWear * place.exposure);
@@ -1089,14 +1160,14 @@ function advanceSeason(ctx: Ctx) {
       if (season === lastSeason && kind?.upkeep.length) {
         const payer = runnerOf(place);
         const house = payer ? draft.households![payer] : undefined;
-        const missing = house && living(draft, house).length ? kind.upkeep.filter(item => amountOf(house.stocks, item.resource) < item.amount).map(item => item.resource) : kind.upkeep.map(item => item.resource);
+        const missing = house && living(draft, house).length ? kind.upkeep.filter(item => spendable(house, item.resource) < item.amount).map(item => item.resource) : kind.upkeep.map(item => item.resource);
         if (house && !missing.length) {
           for (const item of kind.upkeep) add(house.stocks, item.resource, -item.amount);
           mended = wear * seasonsPerYear;
         } else if (house && living(draft, house).length && wave7(draft)) {
           // LAW E36 (profile v9): upkeep paid in part mends in part: the payer gives what it holds of each item (up to the
           // amount), and the year's wear is mended by the average share paid; what was short is still a lapse.
-          const paid = kind.upkeep.map(item => Math.max(0, Math.min(item.amount, amountOf(house.stocks, item.resource))));
+          const paid = kind.upkeep.map(item => Math.max(0, Math.min(item.amount, spendable(house, item.resource))));
           kind.upkeep.forEach((item, index) => add(house.stocks, item.resource, -paid[index]));
           mended = wear * seasonsPerYear * paid.reduce((sum, amount, index) => sum + (kind.upkeep[index].amount > 0 ? amount / kind.upkeep[index].amount : 1), 0) / kind.upkeep.length;
           line(draft, place.id, { kind: 'lapsed', text: 'Upkeep lapsed: ' + house.name + ' lacked ' + missing.join(' and ') + (mended > 0 ? '; what it held was paid and mended ' + percent(mended / (wear * seasonsPerYear)) + '% of the year’s wear' : ''), threads: place.maintainers.find(item => item.to === null)?.agreement ? [place.maintainers.find(item => item.to === null)!.agreement!] : [] });

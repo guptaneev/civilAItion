@@ -80,7 +80,8 @@ const catoStalled = (world: World) => {
 };
 
 test('the household view gives each resource target what it holds and what its stalled projects need, and the stall line says where the missing resource grows, who gathers it and who holds it spare (v8)', () => {
-  const { world } = game('stall-facts', undefined, catoStalled);
+  // Pinned to v9: from v10 E37 puts some of Cato's hands on reeds (tests/settlement-w8-agreed-work.test.ts).
+  const { world } = game('stall-facts', { id: 'default', version: '9' }, catoStalled);
   assert.deepEqual(stalledNeeds(world(), 'h-cato'), { reeds: 8, timber: 4 });
   const view = residentView(world(), { id: 'v', person: 'cato', seat: 'seat-3', reasons: [] }).household;
   const reeds = view.labourTargets.find(item => item.target === 'reeds')! as { heldNow?: number; yourStalledProjectsNeed?: number; handsNow: number };

@@ -61,9 +61,10 @@ function game(seed: string, setup: SettlementSetup, edit?: (world: World) => voi
 
 // ---------------------------------------------------------------- demography (P10, P11, P12)
 
-test('new runs record profile v9, the wave-7 switch', () => {
-  assert.equal(defaultProfileRef.version, String(wave7ProfileVersion));
-  assert.equal(initialSettlement('v9', { years: 10, hazard: 'calm', founders: defaultFounders }).settlement!.profile!.version, '9');
+test('new runs record profile v9 or later, the wave-7 switch', () => {
+  // Wave 8 moved the current profile to v10 (tests/settlement-w8-agreed-work.test.ts); v9 stays archived as default@9.json.
+  assert.ok(Number(defaultProfileRef.version) >= wave7ProfileVersion);
+  assert.ok(Number(initialSettlement('v9', { years: 10, hazard: 'calm', founders: defaultFounders }).settlement!.profile!.version) >= wave7ProfileVersion);
 });
 
 test('the Law pairs single adults across households after some years, never close family, never a founding child with the household that raised them', () => {

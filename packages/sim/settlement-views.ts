@@ -7,7 +7,7 @@ import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7 } from './settlement-world.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8 } from './settlement-world.ts';
 import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
@@ -117,6 +117,9 @@ export function residentView(world: World, request: TurnRequest) {
       hands: round2(handsOf(world, house)),
       /** Wave 5 (E31, profile v7): hands that go to food before the plan places the rest this season (enough to cover next season's eating, less the food held). */
       ...(wave5Consistency(world) ? { handsToFoodFirst: plan.subsistence ?? 0 } : {}),
+      /** Wave 8 (E37, profile v10): hands working this season toward an agreed project stalled for materials, before the plan places the rest: the project, what it waits on, and where those hands go. */
+      ...(wave8(world) ? { handsToAgreedProjects: plan.agreed ? { hands: plan.agreed.hands, project: world.settlementProjects![plan.agreed.project].object, waitingOn: plan.agreed.resource,
+        work: plan.agreed.land ? 'gathering ' + (world.codexResources?.[plan.agreed.target]?.name ?? plan.agreed.target) : 'working ' + (world.places?.[plan.agreed.target]?.name ?? plan.agreed.target) + ' (' + plan.agreed.target + ')' } : null } : {}),
       labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name, perWorkerThisSeason: item.perWorker,
         handsNow: round2((plan.resources[item.target] ?? 0) + (plan.places[item.target] ?? 0)),
         ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows, zones: item.zones,

@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, repairNeededBelow,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, repairNeededBelow,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -79,6 +79,8 @@ export const wave5Consistency = (world: World) => Number(world.settlement?.profi
 export const wave6Facts = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave6ProfileVersion;
 /** A16, E34 to E36, P10 to P12 (Plumbing): runs on profile v9 and later use the wave-7 rules (`wave7ProfileVersion`). */
 export const wave7 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave7ProfileVersion;
+/** E37 (Plumbing): runs on profile v10 and later have agreed work draw hands (`wave8ProfileVersion`). */
+export const wave8 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave8ProfileVersion;
 /**
  * E34 (Plumbing, profile v9): a repair needs wear to mend and one repair at a time: the problem with a repair of `place`
  * (its condition is at or above `repairNeededBelow`, or a repair of it is already under way), else null. A ruin is never

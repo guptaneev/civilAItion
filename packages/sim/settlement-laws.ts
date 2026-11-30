@@ -257,6 +257,23 @@ export const wave6ProfileVersion = 8;
  */
 export const wave7ProfileVersion = 9;
 /**
+ * E37 (Plumbing, version switch): runs recorded from this behavior-profile version on have agreed work draw hands (a
+ * household party to an agreed project stalled for materials puts a share of its hands left after subsistence on the
+ * missing material), so older saves replay unchanged.
+ */
+export const wave8ProfileVersion = 10;
+/**
+ * E37 (Law, wave 8; profile v10 on): agreed work draws hands. After subsistence (E31) and before the household's own labour
+ * plan places its remaining hands, a household that is party to an agreed project stalled for materials (oldest stall
+ * first) puts this share (A6: some) of its remaining hands on the missing material it can work (a land resource, from the
+ * first zone in its gather order where it is found, or a workplace it runs that makes it), never more than covers the
+ * project's need; skipped when the plan already puts that many hands there. The residents agreed the build; carrying it
+ * out is plumbing-like, as E33 is. It fires only while the household holds `householdBufferSeasons` of its members'
+ * eating (it draws on food security, never on food), and upkeep (E36) may spend only stock beyond what the household's
+ * oldest agreed stalled project needs. Counted in `settlement.fallbacks.E37` when it changes an allocation.
+ */
+export const agreedWorkShare: Share = 'some';
+/**
  * P10 (Law fallback, wave 7; profile v9 on): when adults have chosen nobody, the Law pairs them. Each year, unrelated
  * single adults aged `autoCouple.minAge` to `autoCouple.maxAge` who have been adults without a partner for at least
  * `singleYears` years (age at least minAge + singleYears) and have no ask of their own pending pair, at most `maxGap`
