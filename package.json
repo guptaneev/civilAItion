@@ -25,7 +25,8 @@
     "eval:audit": "node --env-file-if-exists=.env tests/evals/run.ts audit",
     "eval:connected": "node tests/evals/connected-study.ts",
     "import:save": "node --env-file-if-exists=.env tests/evals/import.ts",
-    "rule:review-protection": "node tests/evals/review-protection.ts"
+    "rule:review-protection": "node tests/evals/review-protection.ts",
+    "scenario:grain-store": "node tests/evals/grain-store.ts"
   },
   "dependencies": {
     "fastify": "5.12.8",
