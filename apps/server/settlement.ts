@@ -5,7 +5,7 @@ import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlem
 import type { RuleCompile } from '../../packages/contracts/settlement.ts';
 import type { ProfileRef, ResidentEffort, TerrainSpec } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
-import { effortMax, providerSchema, settlementReserve } from '../../packages/agency/provider.ts';
+import { effortMax, maxParallel, providerSchema, settlementReserve } from '../../packages/agency/provider.ts';
 import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
 import { scripts, scriptedSettlementInput } from '../../packages/scenarios/grain-store.ts';
@@ -23,6 +23,7 @@ import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/si
 import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
 import type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
 import type { PlaceView } from '../../packages/sim/settlement-history.ts';
+import { foundingSurvival } from '../../packages/sim/settlement-laws.ts';
 import { defaultTerrain, foundingFromWorld, foundingView, terrainOf, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
 import { defaultProfileRef, loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
@@ -38,8 +39,8 @@ export const settlementProtocol = digest({
   worldTurn: { instructions: worldTurnInstructions, schema: providerSchema('world_turn') },
   narrator: { instructions: narratorInstructions, schema: providerSchema('narrator') },
 });
-/** Provider concurrency for settlement-v1 rounds (the legacy default stays 2). Wave 2 (Stream B, wall clock): 8, the provider's `maxParallel`. */
-export const settlementConcurrency = 8;
+/** Provider concurrency for settlement-v1 rounds (the legacy default stays 2): the provider's `maxParallel` (wave 3: 16; wave 2: 8). */
+export const settlementConcurrency = maxParallel;
 const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
 const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
@@ -80,10 +81,18 @@ export class SettlementRunner {
     const instructions = profile.foundingInstructions ?? profile.terrainInstructions;
     if (!instructions) return { setup, problems: ['Behavior profile ' + profile.id + ' ' + profile.version + ' has no founding instructions.'] };
     const preset = terrainOf(setup.terrain);
-    const result = await this.provider.infer('world_terrain', null, 'founding:' + digest({ preset: preset.id, profile: profileRef }).slice(0, 16), instructions, foundingView(preset), () => true, true);
-    if (!result.ok) return { setup, problems: ['The world could not found the run: ' + result.detail] };
-    const { spec, problems } = foundingFromWorld(preset, result.value);
-    return spec ? { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems } : { setup, problems };
+    // E26 (wave 3): a founding the founders could not survive on (or that fails E23) is refused with its reasons and
+    // re-asked `foundingSurvival.retries` times; then the preset's numbers apply (the counted E23 fallback).
+    let refused: string[] = [];
+    for (let attempt = 0; attempt <= foundingSurvival.retries; attempt++) {
+      const binding = 'founding:' + digest(attempt ? { preset: preset.id, profile: profileRef, attempt } : { preset: preset.id, profile: profileRef }).slice(0, 16);
+      const result = await this.provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused), () => true, true);
+      if (!result.ok) return { setup, problems: [...refused, 'The world could not found the run: ' + result.detail] };
+      const { spec, problems } = foundingFromWorld(preset, result.value, setup.founders);
+      if (spec) return { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems: [] };
+      refused = problems;
+    }
+    return { setup, problems: refused };
   }
   create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap'> & { settlement: SettlementSetup }) {
     const setup = input.settlement;

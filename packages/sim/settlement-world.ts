@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -134,7 +134,10 @@ export function validateRuling(world: World, ruling: WorldRuling, context: { ver
     const social = forbiddenEffectWords.find(word => namesSocialThing(words, word));
     if (social) problems.push('Effect "' + effect.kind + '" would change ' + (['role', 'seat', 'heir', 'succession'].includes(social) ? 'a role' : ['rule', 'access', 'law', 'custom', 'owner', 'ownership'].includes(social) ? 'a rule' : 'an agreement') + ' (' + social + '); rulings are limited to physical effects.');
     else if (!(physicalEffectKinds as readonly string[]).includes(effect.kind)) problems.push('Effect kind "' + effect.kind + '" is not a physical effect.');
-    if (effect.target && (people.has(effect.target) || households.has(effect.target))) problems.push('Effect "' + effect.kind + '" targets a person or household; rulings act on places and stocks.');
+    // P9: a teaching ruling's `skill` effect names the learner it reaches; every other effect acts on places and stocks.
+    // Wave 3: runs recorded before profile v5 (`wave3ProfileVersion`) refused it, and replay keeps that.
+    const teachingSkill = context.verb === 'teach' && effect.kind === 'skill' && Number(world.settlement?.profile?.version ?? 0) >= wave3ProfileVersion;
+    if (!teachingSkill && effect.target && (people.has(effect.target) || households.has(effect.target))) problems.push('Effect "' + effect.kind + '" targets a person or household; rulings act on places and stocks.');
     if (effect.target && effect.target !== 'self' && !people.has(effect.target) && !households.has(effect.target) && !world.places?.[effect.target]) problems.push('Effect "' + effect.kind + '" targets an unknown place.');
     if (['yield', 'storage', 'stock'].includes(effect.kind) && !knownResource(world, extra, effect.stock ?? '')) problems.push('Effect "' + effect.kind + '" names an unknown stock.');
   }
@@ -167,9 +170,12 @@ export function kindFromDraft(draft: KindDraft, createdBy: string, version = 1):
 
 /** A10: the skills the kind names count (the world says which); the bonus size is a law. */
 export function skillBonus(people: Person[], skills: string[]) {
+  return Math.min(skillBonusCap, (bestSkill(people, skills) - 1) * skillBonusPerLevel);
+}
+/** The best level (at least 1) among `people` of any skill a kind names (A10, E26: names match when one contains the other). */
+export function bestSkill(people: Person[], skills: string[]) {
   const wanted = skills.map(item => item.toLowerCase());
-  const best = Math.max(1, ...people.flatMap(person => Object.entries(person.skills).filter(([name]) => wanted.some(skill => name.toLowerCase() === skill || name.toLowerCase().includes(skill) || skill.includes(name.toLowerCase()))).map(([, skill]) => skill.level)));
-  return Math.min(skillBonusCap, (best - 1) * skillBonusPerLevel);
+  return Math.max(1, ...people.flatMap(person => Object.entries(person.skills).filter(([name]) => wanted.some(skill => name.toLowerCase() === skill || name.toLowerCase().includes(skill) || skill.includes(name.toLowerCase()))).map(([, skill]) => skill.level)));
 }
 /**
  * Local adjustment of a ruling or cached template for the builders' skills and a repaired place's condition, so two

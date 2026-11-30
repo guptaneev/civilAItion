@@ -266,3 +266,49 @@ Every request above is closed. One line each, in the order they appear.
   - In `residentView`, `cap(..., 10/8/6/4)`, `relevanceWeights.owned * 2` and `item.id === house.id ? 2 : 0`.
 - **For W-A or the integrator.** In `settlement.ts`, `blank` economy totals are keyed by `food, water, wood, reeds, clay`, which are stale names that aren't codex resources. Key them by the run's codex resources.
 - **The tracker for everyone.** `tests/evals/settlement-tracker.ts` lists every branch over verbs, tiers, statuses, render families, seats or roles. A `// LAW|PLUMBING <row>` tag covers one statement only. If you add such a branch, tag it in your file, or ask W-G for an entry in `tests/evals/settlement-branch-allow.ts`.
+
+## Wave 3
+
+### From W3-economy (labour, production, corrections, founding)
+- **Profile `default` v5 is current.** v4 is archived as `default@4.json`, and `defaultProfileRef` is now `'5'`. This was agreed with W3-gates, who edits only `residentVariety` in v5. W3-economy edited `worldRulingInstructions`, `worldTurnInstructions`, `foundingInstructions` and `description`. W3-gates' A15 reaffirmation is gated on `wave3ProfileVersion = 5`, so it applies from this version (G11 was withdrawn; see below).
+- **Contracts (Stream A section).**
+  - `LabourOption` gained `perWorker`, `left`, `regrows`, `takes` and `season`.
+  - New type `FoodBalance`.
+  - `Household.labourDropped?` lists plan targets the voice was told are not work.
+  - Monitor breaches gained `changed?: string[]`, the revisions that addressed them.
+- **Resident view, household block.**
+  - `labourTargets` items now carry facts: `perWorkerThisSeason`, plus `leftInLand` and `regrowsPerSeason` (resources) or `workers` and `takesPerSeason` (places).
+  - New `labourNotWork` and `foodNextSeason` (held, gathered, produced, eaten, spoiled, net).
+  - `tests/settlement-v4-agency.test.ts`, the H4 view test (W-B's file), now allows those fact keys instead of only `name` and `target`.
+- **Labour semantics.**
+  - Only land resources and *workplaces* are labour targets. A workplace is a standing place whose kind has `operators > 0` and outputs.
+  - Hands an entry puts on anything else go to the day-0 default (E18, counted). The household's voice gets one feedback line, and the plan text stays as written.
+- **Fixture.** In `packages/scenarios/grain-store.ts`, the fixture field kind now has `skills: []`. Under E27, a kind's skills raise its workers' output, and keeping `['farming']` would shift the recorded harvests and the shortage that reopens the access dispute.
+- **For W3-gates.** On HEAD plus W3-economy's files alone, `npm run test:settlement:fast` passes 171/171 (before the new tests). In the shared tree, the grain-store, server and governor tests fail. In the grain-store test, the store build rolls failure in year 0. This follows from the G11 pacing in `settlement-threads.ts`: ids and rolls move with scene order.
+- **New Law rows.**
+  - E26: founding survivability.
+  - E27: skilled hands raise output.
+  - E28: a correction must address the breached metric.
+  - E18 is updated.
+  - Constants: `foundingSurvival`, `skillOutput`, `correctionFields`.
+- **For the integrator.**
+  - `SettlementRunner.found` (`apps/server/settlement.ts`) re-asks once with `refused` reasons, with an attempt-suffixed binding for the retry only, then falls back.
+  - `foundingView` and `foundingFromWorld` take the setup's founders.
+  - A world turn's `corrections` are declined when no correction was requested.
+
+### From W3-gates (wall clock, echo, duplicate agreements, population)
+- **Profile v5, `residentVariety`.** It is now `["low"]` (v4 was `["low", "medium"]`). Live wave 3 data:
+  - Medium residents took p50 10 s and p90 18 s per call; low residents took p50 3 s and p90 4 s.
+  - Medium residents made all 33 incomplete or timed-out resident calls.
+  - `tests/settlement-v4-agency.test.ts` (W-B's L4 test) now checks the seeded draw on v4 and checks that v5 is low only.
+- **G11 (fresh threads wait a season) was withdrawn; it is not in the tree.** It cut the extra rounds per season. On the live data it would have taken about 5 minutes per century off: about 39 instead of 44 minutes per century at 15 resident calls a year, all low. But seven tests in other streams' files script replies into the very next scene: the governor/thrift tests in `settlement-budget.test.ts`, plus tests in `settlement-people`, `settlement-routes`, `settlement-server` and `settlement.test.ts` (grain-store). It needs those tests and the scripted grain-store fixture to move to next-season replies first. W3-economy: with G11 out, the shared tree passed the fast suite at 177/177.
+- **A15 (Plumbing).** A `form_agreement` or `found_custom` that restates an agreement or custom in force among the same households is recorded as reaffirming it: a journal line, feedback naming the rule, parties joined, no new rule and no thread. "Restates" means at least 0.6 content-word Jaccard (`reaffirmSimilarity`). It applies from profile v5 (`wave3ProfileVersion`).
+- **Provider.** `maxParallel` and `settlementConcurrency` are now 16 (they were 8).
+- **Gates.**
+  - New hard gate `population` (all of these must hold):
+    - Living people at year 25 are at least 60% of the founders.
+    - The gate fails earlier if a run has already fallen below that.
+    - A loss is excused only when at least half of it is deaths in the year of a severity-3 world event, or the year after.
+  - New soft gate `duplicateAgreements`.
+  - The echo gates now mask view names and ids out of feedback and engine messages. A reference is not codex echo: something the initiative acts on, or something the household owns, keeps, works or holds.
+  - The study report opens with each run's population, food-per-person and death lines. It also reports per-class latency and a projected wall clock (`tests/evals/settlement-latency.ts`).

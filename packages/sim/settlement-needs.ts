@@ -1,7 +1,7 @@
 import type { World } from '../contracts/index.ts';
-import type { LabourOption } from '../contracts/settlement.ts';
+import type { FoodBalance, LabourOption, ResourceAmount } from '../contracts/settlement.ts';
 import { demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, percent, percentScale, seasonsPerYear, shortfallSeverity, wornBelowCondition } from './settlement-laws.ts';
-import { isStanding, kindOf, shelterCapacity } from './settlement-economy.ts';
+import { allocateLabour, gatherOrder, gatherRate, handsOf, isStanding, isWorkplace, kindOf, outputFactor, regrown, rotationFor, shelterCapacity } from './settlement-economy.ts';
 import { baselineYield, techTier } from './settlement-world.ts';
 
 // settlement-v4 Stream A: physical needs and the codex digest. Read-side and pure: no model calls, no writes.
@@ -113,22 +113,95 @@ export function codexForWorld(world: World, focus: CodexFocus = {}) {
 
 // ---------------------------------------------------------------- wave 2: labour options and visible kinds (H2, H4)
 
+/** A household's places that are workplaces it owns or runs (labour targets). */
+function workplaces(world: World, householdId: string) {
+  return Object.values(world.places ?? {}).filter(place => isWorkplace(world, place) && (owns(world, place.owners, householdId)
+    || place.maintainers.some(item => item.to === null && item.by.kind === 'household' && item.by.id === householdId))).sort((a, b) => a.id.localeCompare(b.id));
+}
 /**
- * H2: the targets a household's labour plan may name, for the view: the land resources found in its zone (and the zones
- * where its members' places stand) and the standing places it owns or keeps. Targets only, in a fixed order (resources
- * by id, then places by id); never a recommendation.
+ * What `hands` workers of a household gather of a land resource this season, as the engine will compute it: zone by zone
+ * in its gathering order (home first, then the season's rotation), each zone's pool after regrowth, at that zone's rate.
+ * Other households gathering the same pools first can leave less; this is the yield on the pools as they stand.
+ */
+export function gatherYield(world: World, householdId: string, resourceId: string, hands: number) {
+  const house = world.households?.[householdId];
+  const resource = world.codexResources?.[resourceId];
+  if (!house || !resource || hands <= 0) return 0;
+  let left = hands, got = 0;
+  for (const zone of gatherOrder(world, house.zone, rotationFor(world))) {
+    if (left <= 0) break;
+    if (!resource.zones.includes(zone)) continue;
+    const pool = regrown(world, resource, zone), rate = gatherRate(world, resource, zone);
+    if (pool <= 0 || rate <= 0) continue;
+    const take = round2(Math.min(pool, left * rate));
+    left -= take / rate;
+    got += take;
+  }
+  return round2(got);
+}
+/**
+ * H2, wave 3: the targets a household's labour plan may name, for the view, each with what one worker there yields this
+ * season as a plain fact (from the codex, the zone pools after regrowth and depletion, active modifiers, a place's
+ * condition and its kind's skills): the land resources of its zones (and the zones where its places stand), with how
+ * much is left to gather across the land and how much regrows; and the workplaces it owns or keeps (a place whose kind
+ * needs workers and makes something; a store or a shelter is not work), with what a season there takes. Fixed order
+ * (resources by id, then places by id); never a recommendation.
  */
 export function labourOptions(world: World, householdId: string): LabourOption[] {
   const house = world.households?.[householdId];
   if (!house) return [];
-  const places = Object.values(world.places ?? {}).filter(place => isStanding(place) && (owns(world, place.owners, householdId)
-    || place.maintainers.some(item => item.to === null && item.by.kind === 'household' && item.by.id === householdId))).sort((a, b) => a.id.localeCompare(b.id));
-  const zones = new Set([house.zone, ...places.map(place => place.zone)]);
+  const season = world.settlement?.clock.season ?? 0;
+  const places = workplaces(world, householdId);
+  const owned = Object.values(world.places ?? {}).filter(place => isStanding(place) && owns(world, place.owners, householdId));
+  const zones = new Set([house.zone, ...owned.map(place => place.zone), ...places.map(place => place.zone)]);
   const resources = Object.values(world.codexResources ?? {}).filter(item => item.zones.some(zone => zones.has(zone))).sort((a, b) => a.id.localeCompare(b.id));
   return [
-    ...resources.map(item => ({ target: item.id, kind: 'resource' as const, name: item.name, zones: item.zones.filter(zone => zones.has(zone)) })),
-    ...places.map(place => ({ target: place.id, kind: 'place' as const, name: place.name, workers: kindOf(world, place)?.operators ?? 0 })),
+    ...resources.map(item => {
+      const left = round2(item.zones.reduce((sum, zone) => sum + regrown(world, item, zone), 0));
+      return { target: item.id, kind: 'resource' as const, name: item.name, zones: item.zones.filter(zone => zones.has(zone)), season,
+        perWorker: [{ resource: item.id, amount: gatherYield(world, householdId, item.id, 1) }], left, regrows: round2(item.regrowth * item.zones.length) };
+    }),
+    ...places.map(place => {
+      const kind = kindOf(world, place)!;
+      const operators = kind.operators ?? 0;
+      return { target: place.id, kind: 'place' as const, name: place.name, workers: operators, season,
+        perWorker: kind.outputs.map(item => ({ resource: item.resource, amount: round2(item.amount * outputFactor(world, place, kind, item.resource) / operators) })),
+        takes: kind.inputs.map(item => ({ ...item })) };
+    }),
   ];
+}
+/**
+ * Wave 3: a household's food for the season about to run, as a plain fact: what its hands gather (its plan, or the
+ * day-0 default), what places make for it (its output shares, at the hands every household puts on them and the inputs
+ * at hand), what its members eat, and what of the rest spoils at home. `net` is the change in the food it holds.
+ */
+export function foodBalance(world: World, householdId: string): FoodBalance {
+  const house = world.households?.[householdId];
+  const season = world.settlement?.clock.season ?? 0;
+  if (!house) return { season, held: 0, gathered: 0, produced: 0, eaten: 0, spoiled: 0, net: 0 };
+  const houses = Object.values(world.households ?? {}).filter(item => item.members.some(id => world.people?.[id]?.alive));
+  const plans = new Map(houses.map(item => [item.id, allocateLabour(world, item, handsOf(world, item))]));
+  const mine = plans.get(householdId) ?? allocateLabour(world, house, handsOf(world, house));
+  const gathered = gatherYield(world, householdId, foodResource, mine.resources[foodResource] ?? 0);
+  let produced = 0;
+  for (const place of Object.values(world.places ?? {}).filter(item => isStanding(item) && owns(world, item.owners, householdId))) {
+    const kind = kindOf(world, place);
+    const food = kind?.outputs.find(item => item.resource === foodResource);
+    if (!kind || !food || kind.holds.includes(foodResource)) continue;
+    const operators = kind.operators ?? 0;
+    const tending = [...plans.values()].reduce((sum, plan) => sum + (plan.places[place.id] ?? 0), 0);
+    const tended = operators ? Math.min(1, tending / operators) : 1;
+    const runner = place.maintainers.find(item => item.to === null)?.by.id ?? place.owners.find(owner => owner.kind === 'household')?.id;
+    const stocks = runner ? world.households?.[runner]?.stocks ?? {} : {};
+    const ratio = tended * Math.min(1, ...kind.inputs.map(item => ((place.holdings[item.resource] ?? 0) + (stocks[item.resource] ?? 0)) / item.amount));
+    const owners = place.owners.filter(owner => owner.kind === 'household').length || 1;
+    produced += food.amount * ratio * outputFactor(world, place, kind, foodResource) * (place.shares?.[householdId] ?? 1 / owners);
+  }
+  const held = round2(house.stocks[foodResource] ?? 0);
+  const eaten = house.members.filter(id => world.people?.[id]?.alive).length * foodPerPerson;
+  const after = held + gathered + produced - eaten;
+  const spoiled = after > 0 ? after * (world.codexResources?.[foodResource]?.spoilage ?? 0) : 0;
+  return { season, held, gathered: round2(gathered), produced: round2(produced), eaten, spoiled: round2(spoiled), net: round2(gathered + produced - eaten - spoiled) };
 }
 
 /**

@@ -5,19 +5,19 @@ import type {
 } from '../contracts/settlement.ts';
 import { initialResources } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
-import { ageOf, clamp, eraOf, householdName, line, outsidersHere, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
+import { ageOf, clamp, eraOf, feedback, householdName, householdVoice, line, outsidersHere, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
-  lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
-  workerShare, wornBelowCondition,
+  labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
+  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -452,7 +452,7 @@ function worldTurn(ctx: Ctx, result: CallResult<WorldTurn> | undefined) {
     st(draft).counters.worldTurns++;
   });
   const pending = st(w(ctx)).economy?.correction;
-  if (result?.value?.corrections?.length) applyCorrections(ctx, result.value.corrections);
+  if (result?.value?.corrections?.length) applyCorrections(ctx, result.value.corrections, pending ?? null);
   if (pending) ctx.journal.emit({ category: 'world', title: 'Correction turn closed', detail: pending.reason }, draft => { st(draft).economy!.correction = null; });
   if (!result?.value) return;
   const s = st(w(ctx));
@@ -560,41 +560,76 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
     draft.settlementEvents![id].people = [...affectedPeople];
   });
 }
-/** Section 3b.4: the world's revised numbers, validated like a new entry, versioned and visible. */
-function applyCorrections(ctx: Ctx, corrections: Correction[]) {
+/** The resources a monitor request concerns (E28): the ones it names, else the resource of a "<resource> per person" metric. */
+export function correctionResources(world: World, request: NonNullable<EconomyState['correction']>) {
+  if (request.resources?.length) return [...request.resources];
+  const id = request.metric.replace(/ per person$/, '');
+  return world.codexResources?.[id] ? [id] : [];
+}
+/**
+ * E28 (Law): whether a correction addresses the request: a resource it concerns, a kind it names, or a kind that makes,
+ * takes, costs or keeps up one of its resources (before or after the change). Null when it does; else the reason.
+ */
+export function correctionProblem(world: World, correction: Correction, request: NonNullable<EconomyState['correction']>) {
+  const resources = correctionResources(world, request);
+  if (correction.entry === 'resource') return resources.includes(correction.id) ? null
+    : 'The request is about ' + (resources.join(', ') || request.metric) + '; ' + correction.id + ' is not one of its resources.';
+  const kind = world.codexKinds?.[correction.id];
+  const touched = [...(kind ? [...kind.outputs, ...kind.inputs, ...kind.upkeep, ...kind.cost] : []), ...(correction.outputs ?? []), ...(correction.inputs ?? []), ...(correction.upkeep ?? [])].map(item => item.resource);
+  return request.kinds.includes(correction.id) || touched.some(id => resources.includes(id)) ? null
+    : 'The request is about ' + (resources.join(', ') || request.metric) + '; kind ' + correction.id + ' neither makes, takes nor keeps up any of it.';
+}
+/**
+ * Section 3b.4: the world's revised numbers, validated like a new entry, versioned and visible. E28 (wave 3): only when
+ * the monitor asked, and only a correction that changes a number of something the request concerns; the breach records
+ * the revisions that addressed it.
+ */
+function applyCorrections(ctx: Ctx, corrections: Correction[], request: EconomyState['correction']) {
+  const decline = (title: string, detail: string) => ctx.journal.emit({ category: 'failure', title, detail }, () => undefined);
+  const made: string[] = [];
   for (const correction of corrections) {
     const world = w(ctx);
+    const strict = wave3Economy(world);
+    if (strict && !request) { decline('Correction declined: ' + correction.id, 'The monitor asked for no correction.'); continue; }
+    // LAW E28: a correction must address the breached metric.
+    const off = strict && request ? correctionProblem(world, correction, request) : null;
+    if (off) { decline('Correction declined: ' + correction.id, off); continue; }
     if (correction.entry === 'kind') {
       const kind = world.codexKinds?.[correction.id];
-      if (!kind) { ctx.journal.emit({ category: 'failure', title: 'Correction declined', detail: 'No kind ' + correction.id + '.' }, () => undefined); continue; }
+      if (!kind) { decline('Correction declined', 'No kind ' + correction.id + '.'); continue; }
       const next: KindEntry = { ...kind, outputs: correction.outputs ?? kind.outputs, inputs: correction.inputs ?? kind.inputs, upkeep: correction.upkeep ?? kind.upkeep,
         wear: correction.wear ?? kind.wear, capacity: correction.capacity ?? kind.capacity, version: kind.version + 1 };
+      if (strict && correctionFields.kind.every(field => JSON.stringify(next[field]) === JSON.stringify(kind[field]))) { decline('Correction declined: ' + kind.name, 'It changes no number.'); continue; }
       const problems = validateKind(world, draftOf(next));
-      if (problems.length) { ctx.journal.emit({ category: 'failure', title: 'Correction declined: ' + kind.name, detail: problems.join(' ') }, () => undefined); continue; }
+      if (problems.length) { decline('Correction declined: ' + kind.name, problems.join(' ')); continue; }
       ctx.journal.emit({ category: 'world', title: 'Codex corrected: ' + kind.name, detail: correction.reason + ' ' + describeKind(next), subject: 'kind:' + kind.id }, draft => {
         draft.codexKinds![kind.id] = next;
         const key = revision(draft, 'codexKinds', kind.id, next.version, 'corrected', 'world-turn:' + st(draft).clock.year, correction.reason,
           { outputs: kind.outputs, inputs: kind.inputs, upkeep: kind.upkeep, wear: kind.wear, capacity: kind.capacity });
-        markCorrected(draft, key);
+        markCorrected(draft, key, strict ? request?.metric ?? null : null, made);
       });
     } else {
       const item = world.codexResources?.[correction.id];
-      if (!item) { ctx.journal.emit({ category: 'failure', title: 'Correction declined', detail: 'No resource ' + correction.id + '.' }, () => undefined); continue; }
-      if (!item.zones.length && ((correction.regrowth ?? 0) > 0 || (correction.wild ?? []).some(value => value > 0))) {
-        ctx.journal.emit({ category: 'failure', title: 'Correction declined: ' + item.name, detail: 'Only land resources regrow or can be gathered.' }, () => undefined); continue;
-      }
+      if (!item) { decline('Correction declined', 'No resource ' + correction.id + '.'); continue; }
+      if (!item.zones.length && ((correction.regrowth ?? 0) > 0 || (correction.wild ?? []).some(value => value > 0))) { decline('Correction declined: ' + item.name, 'Only land resources regrow or can be gathered.'); continue; }
       const next: Resource = { ...item, regrowth: correction.regrowth ?? item.regrowth, wild: correction.wild ?? item.wild, spoilage: correction.spoilage ?? item.spoilage, version: item.version + 1 };
+      if (strict && correctionFields.resource.every(field => JSON.stringify(next[field]) === JSON.stringify(item[field]))) { decline('Correction declined: ' + item.name, 'It changes no number.'); continue; }
       ctx.journal.emit({ category: 'world', title: 'Codex corrected: ' + item.name, detail: correction.reason, subject: 'resource:' + item.id }, draft => {
         draft.codexResources![item.id] = next;
         const key = revision(draft, 'codexResources', item.id, next.version, 'corrected', 'world-turn:' + st(draft).clock.year, correction.reason, { regrowth: item.regrowth, wild: item.wild, spoilage: item.spoilage });
-        markCorrected(draft, key);
+        markCorrected(draft, key, strict ? request?.metric ?? null : null, made);
       });
     }
   }
 }
-function markCorrected(draft: World, key: string) {
+/** The breaches of the requested metric still open when this world turn began are marked corrected, with every revision the turn made for them. */
+function markCorrected(draft: World, key: string, metric: string | null, made: string[]) {
   const monitor = st(draft).monitor;
-  if (monitor) monitor.breaches = monitor.breaches.map(item => item.corrected ? item : { ...item, corrected: true, revision: key });
+  made.push(key);
+  // Runs recorded before wave 3: every open breach is marked with the revision (the wave-2 form).
+  if (monitor && metric === null) monitor.breaches = monitor.breaches.map(item => item.corrected ? item : { ...item, corrected: true, revision: key });
+  else if (monitor) monitor.breaches = monitor.breaches.map(item => item.metric !== metric || item.corrected && !(item.changed ?? []).some(id => made.includes(id)) ? item
+    : { ...item, corrected: true, revision: item.revision ?? key, changed: [...new Set([...(item.changed ?? []), key])] });
 }
 export const draftOf = (kind: KindEntry): KindDraft => ({ id: kind.id, name: kind.name, renderFamily: kind.renderFamily, description: kind.description ?? '', cost: kind.cost, labor: kind.labor,
   seasons: kind.seasons, upkeep: kind.upkeep, wear: kind.wear, capacity: kind.capacity, holds: kind.holds, preserves: kind.preserves ?? 0, operators: kind.operators ?? 0, inputs: kind.inputs,
@@ -624,15 +659,68 @@ const storesFor = (world: World, house: string, resource: string) => Object.valu
 /** The inventory row of the labour day-0 default (E18), counted every household-season it decides. */
 export const labourDefaultRow = 'E18';
 /**
+ * Wave 3 engine rules (E18 workplaces, E27, E28) apply to runs recorded from profile v5 on (W3-gates' `wave3ProfileVersion`,
+ * the same switch as the wave-3 pacing), so saves recorded before them replay unchanged.
+ */
+export const wave3Economy = (world: World) => Number(st(world).profile?.version ?? 0) >= wave3ProfileVersion;
+/** Wave 3: a workplace is a standing place whose kind needs workers and makes something; a store or a shelter is not. */
+export const isWorkplace = (world: World, place: Place | undefined) => {
+  const kind = place && isStanding(place) ? kindOf(world, place) : undefined;
+  return !!kind && (kind.operators ?? 0) > 0 && kind.outputs.length > 0;
+};
+const isLand = (world: World, id: string) => (world.codexResources?.[id]?.zones.length ?? 0) > 0;
+/** Places whose work a household may plan: standing places it owns or runs. */
+const tends = (world: World, house: Household, place: Place | undefined) => !!place && isStanding(place) && (ownersHouseholds(place).includes(house.id) || runnerOf(place) === house.id);
+/**
+ * Wave 3: a plan target the engine can put hands on: a land resource, or a workplace the household owns or runs. Any
+ * other target (a store, a shelter, a made resource, an unknown id) is not work; why, as a plain fact, else null.
+ */
+export function labourProblem(world: World, house: Household, target: string): string | null {
+  if (isLand(world, target)) return null;
+  const place = world.places?.[target];
+  if (place && tends(world, house, place)) return isWorkplace(world, place) ? null : place.name + ' (' + target + ') needs no workers and makes nothing; working there yields nothing.';
+  if (place) return place.name + ' (' + target + ') is not a place your household owns or runs.';
+  if (world.codexResources?.[target]) return (world.codexResources[target].name ?? target) + ' is not found in the land; it is only made.';
+  return target + ' is neither a resource found in the land nor a place.';
+}
+/**
  * H2: a household's hands for one season, by its own labour plan: entries in the order written, each taking its share
- * (A6: some / most / all) of the hands still free. A target is a land resource (gathered) or a standing place the
- * household owns or keeps (tended). Unknown targets are skipped. Hands the plan leaves free rest. Without a usable plan,
- * the labelled day-0 default (Law E18) applies: the places it runs get the workers their kind needs, the rest gather food.
+ * (A6: some / most / all) of the hands still free. A target is a land resource (gathered) or a workplace the household
+ * owns or runs (tended). Hands the plan leaves free rest. Wave 3: hands an entry puts on something that is not work (a
+ * store, a shelter, a made resource, an unknown id) go to the labelled day-0 default (Law E18, counted) instead, and a
+ * plan with no usable entry is no plan: the places it runs get the workers their kind needs, the rest gather food.
  */
 export function allocateLabour(world: World, house: Household, hands: number) {
+  if (!wave3Economy(world)) return allocateLabourV4(world, house, hands);
   const places: Record<string, number> = {}, resources: Record<string, number> = {};
-  const mine = (place: Place | undefined) => !!place && isStanding(place) && (ownersHouseholds(place).includes(house.id) || runnerOf(place) === house.id);
-  const plan = (house.labour ?? []).filter(entry => (world.codexResources?.[entry.target]?.zones.length ?? 0) > 0 || mine(world.places?.[entry.target]));
+  const entries = house.labour ?? [];
+  const usable = entries.filter(entry => !labourProblem(world, house, entry.target));
+  let free = hands, spare = 0;
+  if (usable.length) {
+    for (const entry of entries) {
+      const take = round2(free * shareFraction[entry.share]);
+      if (take <= 0) continue;
+      free = round2(free - take);
+      if (labourProblem(world, house, entry.target)) { spare = round2(spare + take); continue; }
+      const bucket = isLand(world, entry.target) ? resources : places;
+      bucket[entry.target] = round2((bucket[entry.target] ?? 0) + take);
+    }
+  } else [spare, free] = [free, 0];
+  const defaulted = spare;
+  if (spare <= 0) return { planned: true, places, resources, idle: free, defaulted };
+  // LAW E18 (day-0 default, residents change it with a labour plan): the places it runs get the workers their kind needs,
+  // and every other hand gathers food. Nothing is capped; any other resource is gathered only when a plan names it.
+  for (const place of Object.values(world.places ?? {}).filter(item => isWorkplace(world, item) && runnerOf(item) === house.id).sort((a, b) => a.id.localeCompare(b.id))) {
+    const need = Math.min(spare, Math.max(0, (kindOf(world, place)?.operators ?? 0) - (places[place.id] ?? 0)));
+    if (need > 0) { places[place.id] = round2((places[place.id] ?? 0) + need); spare = round2(spare - need); }
+  }
+  if (spare > 0 && isLand(world, foodResource)) { resources[foodResource] = round2((resources[foodResource] ?? 0) + spare); spare = 0; }
+  return { planned: false, places, resources, idle: round2(free + spare), defaulted };
+}
+/** The wave-2 allocation, kept exactly for runs recorded before wave 3: unknown targets are skipped, any place it keeps is a target. */
+function allocateLabourV4(world: World, house: Household, hands: number) {
+  const places: Record<string, number> = {}, resources: Record<string, number> = {};
+  const plan = (house.labour ?? []).filter(entry => isLand(world, entry.target) || tends(world, house, world.places?.[entry.target]));
   let free = hands;
   if (plan.length) {
     for (const entry of plan) {
@@ -642,16 +730,65 @@ export function allocateLabour(world: World, house: Household, hands: number) {
       bucket[entry.target] = round2((bucket[entry.target] ?? 0) + take);
       free = round2(free - take);
     }
-    return { planned: true, places, resources, idle: free };
+    return { planned: true, places, resources, idle: free, defaulted: 0 };
   }
-  // LAW E18 (day-0 default, residents change it with a labour plan): the places it runs get the workers their kind needs,
-  // and every other hand gathers food. Nothing is capped; any other resource is gathered only when a plan names it.
+  // LAW E18 (wave 2 form): the places it runs get the workers their kind needs, and every other hand gathers food.
   for (const place of Object.values(world.places ?? {}).filter(item => isStanding(item) && runnerOf(item) === house.id).sort((a, b) => a.id.localeCompare(b.id))) {
     const need = Math.min(free, kindOf(world, place)?.operators ?? 0);
     if (need > 0) { places[place.id] = need; free = round2(free - need); }
   }
-  if (free > 0 && (world.codexResources?.[foodResource]?.zones.length ?? 0) > 0) { resources[foodResource] = free; free = 0; }
-  return { planned: false, places, resources, idle: free };
+  if (free > 0 && isLand(world, foodResource)) { resources[foodResource] = free; free = 0; }
+  return { planned: false, places, resources, idle: free, defaulted: hands };
+}
+/** Workers in a household this season (E18: adults 1, youths and elders a half). */
+export const handsOf = (world: World, house: Household) => living(world, house).reduce((sum, id) => sum + workerShare(ageOf(world, world.people![id])), 0);
+/** The seeded rotation offset of the season about to run (O5), so views can say exactly what the engine will do. */
+export const rotationFor = (world: World) => seedNumber(world.seed + ':rotation:' + st(world).counters.seasons);
+/** Zones a household gathers from, in the engine's order: its home zone first, then the others in the season's rotation. */
+export function gatherOrder(world: World, home: string, rotation = st(world).economy?.rotation ?? 0) {
+  const pools = st(world).economy?.pools ?? {};
+  return [...(pools[home] ? [home] : []), ...seededRotation(Object.keys(pools).filter(zone => zone !== home).sort(), rotation)];
+}
+/** What one worker gathers of a land resource in a zone this season (the codex's seasonal yield times the active modifiers). */
+export const gatherRate = (world: World, resource: Resource, zone: string, season = st(world).clock.season) => (resource.wild?.[season] ?? 0) * factorFor(world, resource.id, zone);
+/** A zone pool after this season's regrowth (E4), as the engine computes it before anyone gathers. */
+export const regrown = (world: World, resource: Resource, zone: string) => round2(Math.min(resource.pool ?? 0, (st(world).economy?.pools[zone]?.[resource.id] ?? resource.pool ?? 0) + resource.regrowth * factorFor(world, resource.id, zone)));
+/**
+ * E27 (Law size; which skills count is the world's): the output multiplier skilled hands give a running place: +perLevel
+ * for each level above 1 of the best skill its kind names among the household that runs it, at most `skillOutput.cap`.
+ */
+export function skillFactor(world: World, place: Place, kind: KindEntry) {
+  const runner = runnerOf(place);
+  const house = runner ? world.households?.[runner] : undefined;
+  if (!house || !kind.skills?.length || !wave3Economy(world)) return 1;
+  const people = living(world, house).map(id => world.people![id]);
+  return 1 + Math.min(skillOutput.cap, (bestSkill(people, kind.skills) - 1) * skillOutput.perLevel);
+}
+/** What a place of its kind makes this season per unit of running (before inputs and hands): condition, damage, season, modifiers, skill. */
+export function outputFactor(world: World, place: Place, kind: KindEntry, resource: string, season = st(world).clock.season) {
+  return (place.condition * (place.status === 'damaged' ? damagedOutput : 1) * (kind.seasonal?.[season] ?? 1)) * factorFor(world, resource, place.zone) * skillFactor(world, place, kind);
+}
+
+/**
+ * Wave 3: a labour plan entry that names something that is not work (a store, a shelter, a made resource, an unknown id)
+ * is told to the household's voice once, as a plain fact, with where those hands go instead (the day-0 default, E18).
+ * The plan itself stays as the household wrote it; the voice may change it.
+ */
+function noticeLabour(ctx: Ctx) {
+  const world = w(ctx);
+  for (const house of Object.values(world.households ?? {}).filter(item => living(world, item).length).sort((a, b) => a.id.localeCompare(b.id))) {
+    const problems = (house.labour ?? []).map(entry => ({ target: entry.target, problem: labourProblem(world, house, entry.target) })).filter(item => item.problem);
+    const targets = problems.map(item => item.target);
+    const told = house.labourDropped ?? [];
+    if (targets.length === told.length && targets.every(item => told.includes(item))) continue;
+    const fresh = problems.filter(item => !told.includes(item.target));
+    const voice = householdVoice(world, house.id);
+    if (fresh.length && voice) feedback(ctx, voice, 'Labour plan: ' + fresh.map(item => item.problem).join(' ') + ' The hands that entry takes go to the default until the plan changes: ' + labourDefault, fresh.map(item => item.target).filter(id => world.places?.[id]));
+    ctx.journal.emit({ category: 'world', title: 'Labour plan checked: ' + house.name, detail: targets.length ? 'Not work: ' + targets.join(', ') + '.' : 'Every entry is work.', subject: house.id }, draft => {
+      const record = draft.households![house.id];
+      if (targets.length) record.labourDropped = targets; else delete record.labourDropped;
+    });
+  }
 }
 
 /** One season of routine life: regrowth, places running, gathering, eating, spoilage, deposits and withdrawals, building, wear and upkeep. */
@@ -662,6 +799,7 @@ function advanceSeason(ctx: Ctx) {
   const shortages: string[] = [];
   const lapses: { place: string; house: string; missing: string[] }[] = [];
   const worn: string[] = [];
+  if (wave3Economy(w(ctx))) noticeLabour(ctx);
   // Stream C: recurring compiled stock moves (tithes and the like) run before anyone eats.
   applyCompiledRules(ctx);
   ctx.journal.emit({ category: 'world', title: 'Season: ' + seasonName(season) + ' of year ' + year, detail: 'Places run, households gather and eat, stores spoil or keep, upkeep and wear.' }, draft => {
@@ -677,7 +815,7 @@ function advanceSeason(ctx: Ctx) {
     }
     // LAW O5: households take turns in a rotation seeded by the season, never fixed household order.
     const houses = seededRotation(Object.values(draft.households!).filter(house => living(draft, house).length).sort((a, b) => a.id.localeCompare(b.id)), economy.rotation);
-    const workers = new Map(houses.map(house => [house.id, living(draft, house).reduce((sum, id) => sum + workerShare(ageOf(draft, draft.people![id])), 0)]));
+    const workers = new Map(houses.map(house => [house.id, handsOf(draft, house)]));
     // H2: each household's hands go where its own labour plan says; only a household with no plan gets the day-0 default (Law E18, counted).
     const labour = new Map(houses.map(house => [house.id, allocateLabour(draft, house, workers.get(house.id) ?? 0)]));
     for (const house of houses) countFallbackOn(draft, labourDefaultRow, !labour.get(house.id)!.planned);
@@ -704,10 +842,10 @@ function advanceSeason(ctx: Ctx) {
         if (fromPlace > 0) { add(place.holdings, item.resource, -fromPlace); due -= fromPlace; }
         if (due > 0) add(house.stocks, item.resource, -due);
       }
-      const factor = ratio * place.condition * (place.status === 'damaged' ? damagedOutput : 1) * (kind.seasonal?.[season] ?? 1);
       const owners = ownersHouseholds(place).filter(id => draft.households![id]);
       for (const item of kind.outputs) {
-        let made = round2(item.amount * factor * factorFor(draft, item.resource, place.zone));
+        // The wave-2 arithmetic order, kept so recorded runs replay exactly; E27's skill factor is 1 before wave 3.
+        let made = round2(item.amount * (ratio * place.condition * (place.status === 'damaged' ? damagedOutput : 1) * (kind.seasonal?.[season] ?? 1)) * factorFor(draft, item.resource, place.zone) * skillFactor(draft, place, kind));
         if (made <= 0) continue;
         place.produced = { ...(place.produced ?? {}), [era]: { ...(place.produced?.[era] ?? {}), [item.resource]: round2(amountOf(place.produced?.[era] ?? {}, item.resource) + made) } };
         if (kind.holds.includes(item.resource)) {
@@ -722,14 +860,13 @@ function advanceSeason(ctx: Ctx) {
     }
     economy.short = shortInputs;
     // Gathering (E2, H2): each household gathers what its plan (or the day-0 default) puts hands on, from zone pools that deplete.
-    const zonesInOrder = (home: string) => [...(economy.pools[home] ? [home] : []), ...seededRotation(Object.keys(economy.pools).filter(zone => zone !== home).sort(), economy.rotation)];
     const gather = (house: Household, resource: Resource, hands: number) => {
       let left = hands, got = 0;
-      for (const zone of zonesInOrder(house.zone)) {
+      for (const zone of gatherOrder(draft, house.zone, economy.rotation)) {
         if (left <= 0) break;
         const pool = economy.pools[zone]?.[resource.id];
         if (!pool || pool <= 0) continue;
-        const rate = (resource.wild?.[season] ?? 0) * factorFor(draft, resource.id, zone);
+        const rate = gatherRate(draft, resource, zone, season);
         if (rate <= 0) continue;
         const take = round2(Math.min(pool, left * rate));
         economy.pools[zone][resource.id] = round2(pool - take);
@@ -890,11 +1027,12 @@ function monitor(ctx: Ctx) {
   const { year, season } = st(world).clock;
   const { totals, people, foodPerPerson } = economyTotals(world);
   if (!people) return;
-  const breaches: { metric: string; value: number; low: number; high: number; kinds: string[] }[] = [];
+  const breaches: { metric: string; value: number; low: number; high: number; kinds: string[]; resources: string[] }[] = [];
   const bounds = monitorBounds;
   const producers = (resource: string) => [...new Set(Object.values(world.places ?? {}).filter(place => isStanding(place) && kindOf(world, place)?.outputs.some(item => item.resource === resource)).map(place => place.kind!))].sort();
-  if (foodPerPerson < bounds.foodPerPerson.low || foodPerPerson > bounds.foodPerPerson.high) breaches.push({ metric: 'food per person', value: foodPerPerson, low: bounds.foodPerPerson.low, high: bounds.foodPerPerson.high, kinds: producers(foodResource) });
-  for (const [id, value] of Object.entries(totals).sort()) if (id !== foodResource && value / people > bounds.resourcePerPerson.high) breaches.push({ metric: id + ' per person', value: round2(value / people), low: 0, high: bounds.resourcePerPerson.high, kinds: producers(id) });
+  if (foodPerPerson < bounds.foodPerPerson.low || foodPerPerson > bounds.foodPerPerson.high) breaches.push({ metric: 'food per person', value: foodPerPerson, low: bounds.foodPerPerson.low, high: bounds.foodPerPerson.high, kinds: producers(foodResource), resources: [foodResource] });
+  const wave3 = wave3Economy(world);
+  for (const [id, value] of Object.entries(totals).sort()) if (id !== foodResource && value / people > bounds.resourcePerPerson.high) breaches.push({ metric: id + ' per person', value: round2(value / people), low: 0, high: bounds.resourcePerPerson.high, kinds: producers(id), resources: [id] });
   ctx.journal.emit({ category: 'world', title: 'Economy check, year ' + year, detail: 'Food per person ' + foodPerPerson + (breaches.length ? '; out of bounds: ' + breaches.map(item => item.metric + ' ' + item.value).join(', ') : '; within bounds.') }, draft => {
     const state = st(draft);
     const record = state.monitor ??= { breaches: [], last: null };
@@ -905,7 +1043,7 @@ function monitor(ctx: Ctx) {
     // A breach held for the law's years asks the world for a correction at the next world turn.
     for (const item of breaches) {
       const held = record.breaches.filter(entry => entry.metric === item.metric && !entry.corrected && entry.year > year - bounds.monitorYears).length;
-      if (held >= bounds.monitorYears) { economy.correction = { reason: item.metric + ' has been ' + (item.value < item.low ? 'below ' + item.low : 'above ' + item.high) + ' for ' + bounds.monitorYears + ' years (now ' + item.value + ').', metric: item.metric, value: item.value, requested: when(draft), kinds: item.kinds, trigger: 'bounds' }; break; }
+      if (held >= bounds.monitorYears) { economy.correction = { reason: item.metric + ' has been ' + (item.value < item.low ? 'below ' + item.low : 'above ' + item.high) + ' for ' + bounds.monitorYears + ' years (now ' + item.value + ').', metric: item.metric, value: item.value, requested: when(draft), kinds: item.kinds, trigger: 'bounds', ...(wave3 ? { resources: item.resources } : {}) }; break; }
     }
   });
   treadmill(ctx);

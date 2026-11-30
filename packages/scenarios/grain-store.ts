@@ -134,7 +134,9 @@ export const fixtureKinds: Record<string, KindDraft> = {
     relieves: ['food'], skills: ['carpentry', 'masonry'], vulnerability: [{ hazard: 'fire', factor: 1.5 }, { hazard: 'flood', factor: 1 }], repair: .6 },
   field: { id: 'field', name: 'Field', renderFamily: 'field', description: 'Tilled ground sown each spring.', cost: [{ resource: 'tools', amount: 1 }], labor: 2, seasons: 1,
     upkeep: [], wear: .004, capacity: 6, holds: [], preserves: 0, operators: 1, inputs: [], outputs: [{ resource: 'food', amount: 2.5 }], seasonal: [.5, 1, 2, 0],
-    relieves: ['food'], skills: ['farming'], vulnerability: [{ hazard: 'flood', factor: 1.2 }], repair: .6 },
+    // Wave 3 (E27): a kind's skills also raise its workers' output; this fixture world names none for the field, so the
+    // recorded story's harvests (and the shortage that reopens the access dispute) keep their numbers.
+    relieves: ['food'], skills: [], vulnerability: [{ hazard: 'flood', factor: 1.2 }], repair: .6 },
 };
 const withKind = (ruling: WorldRuling, kind: string, v4: boolean): WorldRuling => v4 ? { ...ruling, kind: null, newKind: fixtureKinds[kind], newResources: null } : ruling;
 // The fixture world tells a store from a field by the object's words, as a model would; the engine never does.

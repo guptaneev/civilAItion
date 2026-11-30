@@ -131,8 +131,13 @@ function retryDelay(value: string | null) {
   return Number.isFinite(delay) ? Math.max(0, delay) : undefined;
 }
 
-/** The highest per-call concurrency a caller may ask for (settlement rounds ask for `settlementConcurrency`). */
-export const maxParallel = 8;
+/**
+ * The highest per-call concurrency a caller may ask for (settlement rounds ask for `settlementConcurrency`). Wave 3
+ * (wall clock): 16, up from 8. A scene's calls are independent and its wall clock is its slowest call, so a scene with
+ * more calls than this waits for a second wave; at 15 or more resident calls a year the yearly-review round can carry
+ * a dozen. Live wave-3 runs peaked at 7 calls in one scene and saw no rate limiting.
+ */
+export const maxParallel = 16;
 /** L4: output cap for a call at a reasoning effort above low: the shape's reasoning budget again on top of its max. */
 export const effortMax = (kind: Inference, effort?: 'low' | 'medium' | 'high') =>
   shapes[kind].max + (effort === 'medium' ? shapeInfo(kind).reasoning ?? 0 : effort === 'high' ? 2 * (shapeInfo(kind).reasoning ?? 0) : 0);

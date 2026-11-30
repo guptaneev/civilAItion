@@ -13,7 +13,9 @@ import { budgetConfig, eraStatus } from '../../packages/sim/settlement-budget.ts
 import type { Spend } from '../../packages/sim/settlement-budget.ts';
 import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
 import { chattyAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
-import { failedGates, fallbackShares, societyGates, softFailures } from './settlement-gates.ts';
+import { duplicateAgreements, failedGates, fallbackShares, populationOf, readablePopulation, societyGates, softFailures } from './settlement-gates.ts';
+import { readableWallClock, targetResidentCalls, wallClock } from './settlement-latency.ts';
+import { settlementConcurrency } from '../../apps/server/settlement.ts';
 import type { GateRun } from './settlement-gates.ts';
 
 // The settlement-v1 study runner: N seeds for Y years (plus repeats and change-one-founder variants), under an
@@ -76,8 +78,11 @@ export function checkCap(options: StudyOptions, runs: number) {
 
 async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<typeof planRuns>[number], spendCap: number, options: StudyOptions) {
   const { simulation, store } = built;
+  // E23: a live study founds its runs through the world, exactly as POST /saves does.
+  const founded = options.live ? await simulation.settlement.found({ ...plan.setup, spendCap }) : { setup: { ...plan.setup, spendCap }, problems: [] as string[] };
+  if (founded.problems.length) console.log('  founding fell back to the preset (E23): ' + founded.problems.join('; '));
   const run = simulation.create({ label: 'Study: ' + plan.label, seed: plan.seed, mode: 'live', variant: 'riverbank', policy: 'selective', rules: [], cap: requestLimits.run,
-    engine: 'settlement-v1', settlement: { ...plan.setup, spendCap } });
+    engine: 'settlement-v1', settlement: founded.setup });
   const started = Date.now();
   let generation = 1, expected = run.head, paused: string | null = null, pauseCode: string | null = null, retries = 0;
   const resumed: Record<string, number> = {};
@@ -107,7 +112,8 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const head = store.scene(run.id, store.run(run.id)!.head)!;
   const bindings = store.attemptsForRun(run.id).map(row => String(row.binding));
   const duplicateBindings = bindings.length - new Set(bindings).size;
-  const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status) }));
+  const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status),
+    binding: String(row.binding), elapsed: row.elapsed === null || row.elapsed === undefined ? null : Number(row.elapsed) }));
   // The gates read past scenes only for who people were and what they held (people, households, places, codex, projects);
   // threads they read from the head. Past scenes drop their threads as they load, so a century's history fits in memory.
   const scenes = store.history(run.id, head.number, scene => scene.number === head.number ? scene : { ...scene, state: { ...scene.state, threads: {} } });
@@ -174,6 +180,10 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
     const residentCalls = calls.filter(item => item.purpose === 'resident').length;
     const g = s.governor;
     const projectAt = options.projectAt ?? liveCallCost;
+    // Wave 3: the run's demography first (a starving society must be obvious), then where its wall clock went.
+    const gateRun = { label: result.plan.label, seed: result.plan.seed, arm: result.plan.arm, world: result.world, scenes: result.scenes };
+    const population = populationOf(gateRun);
+    const latency = wallClock(result.attempts, years, { world: result.world, seasons: result.world.minute, parallel: settlementConcurrency, targetResidentCalls });
     return {
       label: result.plan.label, seed: result.plan.seed, arm: result.plan.arm, run: result.run.id, years: round(years, 2), complete: !result.paused, paused: result.paused, pauseCode: result.pauseCode, resumed: result.resumed,
       calls: calls.length, residentCalls, eraSpend, pools, envelopes: envelopes(result), callsPerYear: round(calls.length / years, 2), residentCallsPerYear: round(residentCalls / years, 2),
@@ -188,7 +198,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
       lateVsEarlyCallCost: lastEra > 0 && mean(byEra(0)) ? round(mean(byEra(lastEra)) / mean(byEra(0)), 3) : null,
       trace: traceShare(result.world), demography: s.demography ?? null,
       // H3 (wave 2): how often each Law fallback decided the outcome of its kind (fired / all outcomes of that kind).
-      fallbacks: fallbackShares(result.world), narratedEras: Object.values(s.narrations ?? {}).filter(item => item.summary).length, verified: result.verified, verifySeconds: round(result.verifyMs / 1000, 2),
+      fallbacks: fallbackShares(result.world), population, latency, agreements: duplicateAgreements(result.world), narratedEras: Object.values(s.narrations ?? {}).filter(item => item.summary).length, verified: result.verified, verifySeconds: round(result.verifyMs / 1000, 2),
     };
   });
   const baselines = results.filter(result => result.plan.arm === 'baseline');
@@ -222,7 +232,9 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
   const gates = {
     blendedPerCall: { target: '≤ $0.011', value: calls ? round(totalSpend / calls, 5) : 0, pass: calls ? totalSpend / calls <= .011 : null },
     projectedCentury: { target: '≤ $16 (hard ≤ $25)', value: all(run => run.projectedCentury), pass: all(run => run.projectedCentury <= 16).every(Boolean), hard: all(run => run.projectedCentury <= 25).every(Boolean) },
-    wallClock: { target: '≤ 45 min per century', value: all(run => run.projectedCenturyMinutes), pass: all(run => run.projectedCenturyMinutes <= 45).every(Boolean) },
+    wallClock: { target: '≤ 45 min per century', value: all(run => run.projectedCenturyMinutes), pass: all(run => run.projectedCenturyMinutes <= 45).every(Boolean),
+      // Wave 3: the same from per-call latency (measured scene by scene, at all-low effort, at the target call rate).
+      fromLatency: all(run => run.latency.perCentury) },
     conversationShare: { target: '≥ 45% of spend', value: all(run => run.conversationShare), pass: all(run => run.conversationShare >= .45).every(Boolean) },
     shortageShare: { target: '≤ 30% of years', value: all(run => run.shortageShare), pass: all(run => run.shortageShare <= .3).every(Boolean) },
     firstDecadeDifferences: { target: 'every seed pair differs', value: pairs, pass: pairs.length ? pairs.every(pair => pair.differences.length > 0) : null },
@@ -281,12 +293,17 @@ function lockedError(error: unknown, database: string | undefined) {
 
 export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>) {
   const lines = ['settlement-v1 study · ' + result.scenario + ' · ' + result.years + ' years · ' + (result.live ? 'live' : 'offline') + ' · spent $' + result.totalSpend + ' of $' + result.maxDollars + ' (' + result.calls + ' calls)', ''];
+  // Wave 3: whether each society fed and kept its people comes first.
+  for (const run of result.runs) lines.push(run.label + ' · ' + readablePopulation(run.population, run.shortageShare).join('\n  '));
+  lines.push('');
   for (const run of result.runs) {
     lines.push(run.label + ': year ' + run.years + (run.paused ? ' (stopped: ' + run.paused + ')' : '') + ', ' + run.calls + ' calls (' + run.callsPerYear + '/year, ' + run.residentCallsPerYear + ' resident/year), $' + run.spend + ', $' + run.blendedPerCall + '/call, century ≈ $' + run.projectedCentury +
       ' (≈ $' + run.projectedCenturyAtLiveRate + ' at $' + run.projectedAt + '/call), ' + run.projectedCenturyMinutes + ' min/century, talk ' + Math.round(run.conversationShare * 100) + '%, short ' + Math.round(run.shortageShare * 100) + '% of years, traced ' + Math.round(run.trace.share * 100) + '%, verify ' + run.verifySeconds + ' s');
     if (run.governor) lines.push('  governor: allowance ' + run.governor.meanAllowance + ' calls/season (min ' + run.governor.minAllowance + ', max ' + run.governor.maxAllowance + ') over ' + run.governor.seasons + ' paced seasons, ' +
       run.governor.deferrals + ' deferrals, ' + run.governor.thriftSeasons + ' thrift seasons, ' + run.governor.rationedSeasons + ' rationed seasons, ' + run.governor.exhaustedSeasons + ' very thrifty seasons, ' + run.governor.reviewsSkipped + ' reviews moved to the 4-year cadence');
     lines.push('  fallbacks (fired / outcomes of that kind): ' + (run.fallbacks ? Object.entries(run.fallbacks).map(([row, item]) => row + ' ' + item.fired + '/' + item.outcomes + ' (' + Math.round(item.share * 100) + '%' + (item.agentsReported ? '' : ', no agent-decided outcomes reported') + ')').join(', ') || 'none fired' : 'not recorded'));
+    lines.push(...readableWallClock(run.latency));
+    lines.push('  agreements: ' + run.agreements.agreements + ' written, ' + run.agreements.duplicates + ' restating an earlier one among the same households, ' + run.agreements.emptyCompiled + ' compiled to nothing enforceable');
     if (Object.keys(run.resumed).length) lines.push('  resumed: ' + Object.entries(run.resumed).map(([code, count]) => count + ' × ' + code).join(', '));
   }
   lines.push('', 'Gates:');

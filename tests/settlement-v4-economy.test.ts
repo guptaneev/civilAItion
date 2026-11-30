@@ -4,10 +4,10 @@ import type { Scene, World } from '../packages/contracts/index.ts';
 import type { ActionTerms, CallResult, KindDraft, KindEntry, Place, ResidentTurn, SettlementInput, TerrainSpec, WorldRuling, WorldTurn } from '../packages/contracts/settlement.ts';
 import { baseline, compareReplays, runScene } from '../packages/sim/index.ts';
 import { defaultFounders, initialSettlement, prepareSettlement } from '../packages/sim/settlement.ts';
-import { allocateLabour, treadmillFindings } from '../packages/sim/settlement-economy.ts';
-import { codexForWorld, demographyFor, householdShortfalls, labourOptions, visibleKinds } from '../packages/sim/settlement-needs.ts';
-import { foundingFromWorld, foundingView, terrainOf, upkeepProblems, validateTerrain } from '../packages/sim/settlement-terrain.ts';
-import { adjustOdds, kindFromDraft, rulingKey } from '../packages/sim/settlement-world.ts';
+import { allocateLabour, handsOf, skillFactor, treadmillFindings } from '../packages/sim/settlement-economy.ts';
+import { codexForWorld, demographyFor, foodBalance, householdShortfalls, labourOptions, visibleKinds } from '../packages/sim/settlement-needs.ts';
+import { foundingFromWorld, foundingView, survivalProblems, terrainOf, upkeepProblems, validateTerrain } from '../packages/sim/settlement-terrain.ts';
+import { adjustOdds, kindFromDraft, rulingKey, validateRuling } from '../packages/sim/settlement-world.ts';
 import { residentView, rulingView, worldTurnView } from '../packages/sim/settlement-views.ts';
 import { rejectionsToStall, treadmillBounds } from '../packages/sim/settlement-laws.ts';
 
@@ -71,18 +71,25 @@ test('a household’s own labour plan decides what it produces; without one, the
   assert.equal(compareReplays(planned.scenes).valid, true, 'replay verifies');
 });
 
-test('the labour allocation follows the plan’s order and shares; unknown targets are dropped; hands left over rest', () => {
+test('the labour allocation follows the plan’s order and shares; hands on what is not work go to the default; hands left over rest', () => {
   const { world } = game('alloc');
-  const house = { ...world().households!['h-cato'], labour: [{ target: 'nowhere', share: 'all' as const }, { target: 'timber', share: 'some' as const }, { target: 'food', share: 'most' as const }] };
+  const house = { ...world().households!['h-cato'], labour: [{ target: 'timber', share: 'some' as const }, { target: 'food', share: 'most' as const }] };
   const plan = allocateLabour(world(), house, 4);
   assert.equal(plan.planned, true);
   assert.deepEqual(plan.resources, { timber: 1, food: 1.8 });
   assert.equal(plan.idle, 1.2, 'the plan left a share of hands free');
+  // Wave 3: an entry naming something that is not work takes its share, and those hands go to the counted default.
+  const odd = allocateLabour(world(), { ...house, labour: [{ target: 'timber', share: 'some' }, { target: 'nowhere', share: 'most' }] }, 4);
+  assert.equal(odd.planned, false, 'the default decided part of the hands');
+  assert.deepEqual(odd.resources, { timber: 1, food: 1.8 });
+  assert.equal(odd.defaulted, 1.8);
+  assert.equal(odd.idle, 1.2);
   const fallback = allocateLabour(world(), { ...house, labour: [{ target: 'nowhere', share: 'all' }] }, 2);
   assert.equal(fallback.planned, false, 'a plan with no usable target is no plan');
   assert.deepEqual(fallback.resources, { food: 2 }, 'the day-0 default: every free hand gathers food, with no cap');
   const options = labourOptions(world(), 'h-cato');
-  assert.ok(options.every(item => ['resource', 'place'].includes(item.kind)) && options.some(item => item.target === 'food') && options.some(item => item.kind === 'place'), 'targets only: resources here and places it keeps');
+  assert.ok(options.every(item => ['resource', 'place'].includes(item.kind)) && options.some(item => item.target === 'food'), 'targets only: resources here and workplaces it keeps');
+  assert.ok(!options.some(item => item.kind === 'place'), 'the founding camp makes nothing and needs no workers: not a workplace');
   assert.ok(!householdShortfalls(world(), 'h-cato').some(item => ['water', 'sickness'].includes(item.kind)), 'needs nobody computes are never surfaced');
   assert.equal(demographyFor(world(), 'h-cato').mortality, 1, 'no fixed reliever lowers mortality');
 });
@@ -235,4 +242,157 @@ test('newcomers arrive in no zone; the wake is neutral and the world never place
   const wake = world().settlement!.wakes.find(item => item.kind === 'arrival')!;
   assert.match(wake.reason, /not settled/);
   assert.doesNotMatch(wake.reason, /no shelter|stores|need|help/i);
+});
+
+// ---------------------------------------------------------------- wave 3 (W3-economy): legible labour, production, corrections, founding
+
+/** Adds a codex kind and one standing place of it, owned and kept by `house`, in the house's zone. */
+function standing(world: World, draft: KindDraft, house: string, id: string) {
+  world.codexKinds![draft.id] = kindFromDraft(draft, 'test');
+  const zone = world.households![house].zone;
+  const camp = world.places!['place:camp:' + house];
+  world.places![id] = { ...camp, id, name: draft.name + ' of ' + house, kind: draft.id, archetype: draft.renderFamily, zone, capacity: draft.capacity, condition: 1, status: 'in_use',
+    owners: [{ kind: 'household', id: house }], shares: { [house]: 1 }, maintainers: [{ by: { kind: 'household', id: house }, agreement: null, from: 0, to: null, person: null }], holdings: {}, history: [] };
+}
+const store = kind({ id: 'larder', name: 'Larder', renderFamily: 'store', holds: ['food'], capacity: 20, preserves: .5, relieves: ['food'] });
+const plot = kind({ id: 'plot', name: 'Plot', renderFamily: 'field', operators: 1, outputs: [{ resource: 'food', amount: 3 }], seasonal: null, skills: [] });
+
+test('a plan that names a store is told so once, as a fact, and its hands go to the counted default', () => {
+  const withStore = (world: World) => standing(world, store, 'h-ari', 'place:larder');
+  const planned = game('store-plan', undefined, withStore);
+  const options = labourOptions(planned.world(), 'h-ari');
+  assert.ok(!options.some(item => item.target === 'place:larder'), 'a store is not a workplace, so it is not a labour target');
+  planned.play({ ari: { labour: [{ target: 'place:larder', share: 'all' }] } });
+  planned.until(0, 3);
+  const house = planned.world().households!['h-ari'];
+  assert.deepEqual(house.labourDropped, ['place:larder']);
+  const told = planned.scenes.flatMap(scene => scene.events).filter(event => event.title === 'Feedback to Ari' && /Larder/.test(event.detail));
+  assert.equal(told.length, 1, 'told once, not every season');
+  assert.match(told[0].detail, /makes nothing/);
+  assert.doesNotMatch(told[0].detail, /\b(should|build|try)\b/i, 'a fact, not advice');
+  assert.ok(residentView(planned.world(), { id: 'v', person: 'ari', seat: 'seat-1', reasons: [] }).household.labourNotWork.includes('place:larder'));
+  // The hands went where the default puts them: the same food as a household that never set a plan.
+  const unplanned = game('store-plan', undefined, withStore);
+  unplanned.play({ ari: { note: { kind: 'hope', text: 'We will see.', about: null } } });
+  unplanned.until(0, 3);
+  assert.equal(house.stocks.food, unplanned.world().households!['h-ari'].stocks.food);
+  assert.ok(fallbacks(planned.world(), 'E18').fired >= fallbacks(unplanned.world(), 'E18').fired, 'the default deciding Ari’s hands is counted');
+  assert.equal(compareReplays(planned.scenes).valid, true, 'replay verifies');
+});
+
+/** The state after exactly one season from `state` (a copy whose horizon is one season away, so the batch stops there), or null when a round is due. */
+function oneSeason(state: World, number: number) {
+  const copy: World = structuredClone(state);
+  copy.horizon = copy.minute + 1;
+  const plan = prepareSettlement(copy, number);
+  if (plan.kind !== 'season' || plan.rulings.length || plan.worldTurn) return null;
+  return runScene(copy, number, { decisions: [], rulings: {}, routines: false, settlement: { kind: 'season', turns: {}, rulings: {} } }).scene.state;
+}
+
+test('labour targets say what one worker yields this season, and the season engine produces exactly that', () => {
+  const { world, play, scenes } = game('yields', undefined, item => standing(item, plot, 'h-bryn', 'place:plot'));
+  play({ bryn: { labour: [{ target: 'place:plot', share: 'all' }] } });
+  let checked = 0;
+  for (let step = 0; step < 40 && checked < 4; step++) {
+    const before = world();
+    const after = oneSeason(before, scenes.length);
+    play();
+    if (!after) continue;
+    const work = labourOptions(before, 'h-bryn').find(item => item.target === 'place:plot')!;
+    assert.equal(work.kind, 'place');
+    // Bryn alone works the plot: one worker yields what the view said, all of it Bryn's.
+    const era = Object.keys(after.places!['place:plot'].produced ?? {}).at(-1)!;
+    const made = (after.places!['place:plot'].produced?.[era]?.food ?? 0) - (before.places!['place:plot'].produced?.[era]?.food ?? 0);
+    assert.ok(Math.abs(made - work.perWorker[0].amount) < .02, 'the plot made ' + made + ', the view said ' + work.perWorker[0].amount);
+    for (const id of ['h-bryn', 'h-cato', 'h-dara']) {
+      const balance = foodBalance(before, id);
+      const food = after.households![id].stocks.food;
+      assert.ok(Math.abs(food - Math.max(0, balance.held + balance.net)) < .05, id + ' in season ' + balance.season + ': held ' + balance.held + ' + net ' + balance.net + ' against ' + food);
+    }
+    const gather = labourOptions(before, 'h-cato').find(item => item.target === 'food')!;
+    const hands = allocateLabour(before, before.households!['h-cato'], handsOf(before, before.households!['h-cato'])).resources.food ?? 0;
+    assert.ok(gather.perWorker[0].amount > 0 && Math.abs(foodBalance(before, 'h-cato').gathered - gather.perWorker[0].amount * hands) < .05, 'gathering is the per-worker yield times the hands');
+    checked++;
+  }
+  assert.ok(checked >= 2, 'compared at least two single seasons (' + checked + ')');
+  assert.equal(compareReplays(scenes).valid, true);
+});
+
+test('a kind’s skills raise what its workers make; teaching is how residents raise them (E27)', () => {
+  const { world } = game('skill', undefined, item => {
+    standing(item, { ...plot, id: 'tilled', skills: ['farming'] }, 'h-cato', 'place:tilled');
+    standing(item, { ...plot, id: 'tilled-2', skills: ['farming'] }, 'h-bryn', 'place:tilled-2');
+  });
+  assert.equal(skillFactor(world(), world().places!['place:tilled'], world().codexKinds!.tilled), 1.2, 'Cato farms at level 3: +20%');
+  assert.equal(skillFactor(world(), world().places!['place:tilled-2'], world().codexKinds!['tilled-2']), 1, 'nobody in Bryn’s household farms');
+  const cato = labourOptions(world(), 'h-cato').find(item => item.target === 'place:tilled')!, bryn = labourOptions(world(), 'h-bryn').find(item => item.target === 'place:tilled-2')!;
+  assert.ok(Math.abs(cato.perWorker[0].amount - bryn.perWorker[0].amount * 1.2) < .02);
+});
+
+test('a teaching ruling’s skill effect may name the learner; the learner gains the skill (P9 regression)', () => {
+  const teach: WorldRuling = { ...ruling(null), objectClass: 'carpentry', archetype: 'workshop', capacity: 0, effects: [{ kind: 'skill', target: 'tam', stock: null, amount: 2, seasons: null }] };
+  assert.deepEqual(validateRuling(game('teach-check').world(), teach, { verb: 'teach', people: 2 }), [], 'the learner is a valid target for a teaching skill effect');
+  assert.ok(validateRuling(game('teach-check').world(), teach, { verb: 'build', people: 2 }).some(item => /person or household/.test(item)), 'any other ruling still may not target a person');
+  const { world, play, until, scenes } = game('teach');
+  play({ ari: { initiative: terms({ verb: 'teach', object: 'carpentry', people: ['ari', 'tam'] }) } }, { ruling: key => key.startsWith('teach|') ? ok(teach) : undefined });
+  for (let step = 0; step < 30 && !Object.values(world().settlementProjects ?? {}).some(item => item.verb === 'teach' && item.outcome); step++) play({}, { ruling: key => key.startsWith('teach|') ? ok(teach) : undefined });
+  const project = Object.values(world().settlementProjects ?? {}).find(item => item.verb === 'teach')!;
+  assert.ok(project, 'the teaching went ahead');
+  assert.notEqual(project.status, 'stalled', 'not stalled by the validator');
+  assert.ok(project.outcome, 'and finished');
+  assert.ok(!scenes.flatMap(scene => scene.events).some(event => event.title === 'Ruling rejected by the validator'), 'the validator accepted the teaching ruling');
+  assert.notEqual(project.outcome, 'failure', 'this seed rolls a success or partial');
+  assert.ok((world().people!.tam.skills.carpentry?.level ?? 0) >= 1, 'Tam learned carpentry (' + project.outcome + ')');
+  assert.equal(world().people!.tam.skills.carpentry.teacher, 'ari');
+  until(world().settlement!.clock.year, world().settlement!.clock.season);
+  assert.equal(compareReplays(scenes).valid, true);
+});
+
+test('a food-per-person correction must touch food: a reeds-only revision is declined, the breach records what changed (E28)', () => {
+  const asking = (world: World) => {
+    world.settlement!.monitor = { last: null, breaches: [
+      { year: 0, season: 2, metric: 'food per person', value: .1, low: .25, high: 40, corrected: false },
+      { year: 0, season: 2, metric: 'treadmill: waiting on reeds', value: .8, low: 0, high: .5, corrected: false }] };
+    world.settlement!.economy!.correction = { reason: 'food per person has been below .25 for 2 years (now .1).', metric: 'food per person', value: .1, requested: { year: 0, season: 0 }, kinds: [], trigger: 'bounds', resources: ['food'] };
+  };
+  const { world, play, scenes } = game('food-correction', undefined, asking);
+  const view = worldTurnView(world());
+  assert.deepEqual(view.correction?.resources, ['food']);
+  assert.equal(view.correction?.facts[0].resource, 'food');
+  assert.ok(view.correction!.facts[0].zones.length > 0 && view.correction!.facts[0].zones.every(zone => zone.perWorkerThisSeason >= 0), 'every food zone with its pool and yield');
+  const reedsOnly: WorldTurn = { events: [], note: 'Reeds.', corrections: [{ entry: 'resource', id: 'reeds', reason: 'Reeds regrow faster.', outputs: null, inputs: null, upkeep: null, wear: null, capacity: null, regrowth: 6, wild: null, spoilage: null }] };
+  while (world().settlement!.economy!.correction && scenes.length < 50) play({}, { worldTurn: reedsOnly });
+  assert.equal(world().codexResources!.reeds.version, 1, 'reeds were not revised');
+  assert.ok(scenes.flatMap(scene => scene.events).some(event => event.title === 'Correction declined: reeds' && /food/.test(event.detail)));
+  assert.ok(world().settlement!.monitor!.breaches.every(item => !item.corrected), 'nothing was corrected');
+  // Asked again, a revision of wild food addresses it; only the food breach is marked, with the revision it made.
+  const again = game('food-correction-2', undefined, asking);
+  const food: WorldTurn = { events: [], note: 'Food.', corrections: [
+    { entry: 'resource', id: 'food', reason: 'Wild food regrows faster here.', outputs: null, inputs: null, upkeep: null, wear: null, capacity: null, regrowth: 9, wild: null, spoilage: null },
+    { entry: 'resource', id: 'reeds', reason: 'Reeds too.', outputs: null, inputs: null, upkeep: null, wear: null, capacity: null, regrowth: 6, wild: null, spoilage: null }] };
+  while (again.world().settlement!.economy!.correction && again.scenes.length < 50) again.play({}, { worldTurn: food });
+  assert.equal(again.world().codexResources!.food.regrowth, 9);
+  assert.equal(again.world().codexResources!.reeds.version, 1);
+  const [foodBreach, reedsBreach] = again.world().settlement!.monitor!.breaches;
+  assert.equal(foodBreach.corrected, true);
+  assert.deepEqual(foodBreach.changed, ['rev:codexResources:food:2']);
+  assert.equal(reedsBreach.corrected, false, 'a breach of another metric is not marked corrected');
+  assert.equal(compareReplays(scenes).valid, true);
+  assert.equal(compareReplays(again.scenes).valid, true);
+});
+
+test('a founding the founders cannot survive on is refused with the reason; the presets are survivable (E26)', () => {
+  const preset = terrainOf('river-bend');
+  const { id: _id, ...layout } = preset;
+  const lean: TerrainSpec = { ...layout, resources: layout.resources.map(item => item.id === 'food' ? { ...item, wild: [.6, .8, .8, .2] } : item) };
+  const refused = foundingFromWorld(preset, lean, defaultFounders);
+  assert.equal(refused.spec, null);
+  assert.match(refused.problems.join(' '), /cannot feed themselves/);
+  const hungryWinter: TerrainSpec = { ...layout, resources: layout.resources.map(item => item.id === 'food' ? { ...item, wild: [2.4, 2.6, 2.8, 0], spoilage: .9 } : item), startingStocks: [{ resource: 'food', amount: 0 }] };
+  assert.match(survivalProblems(hungryWinter, defaultFounders).join(' '), /go hungry in winter/);
+  assert.deepEqual(foundingFromWorld(preset, layout, defaultFounders).problems, []);
+  for (const id of ['river-bend', 'terraced-bank', 'open-plain']) assert.deepEqual(survivalProblems(terrainOf(id), defaultFounders), [], id + ': the fallback data is survivable');
+  const view = foundingView(preset, defaultFounders, refused.problems);
+  assert.equal(view.founders?.people, 8);
+  assert.deepEqual(view.refused, refused.problems, 'a re-asked founding carries why the first answer was refused');
 });

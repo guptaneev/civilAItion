@@ -123,7 +123,8 @@ test('the resident view has no full codex: only the kinds the person can see, an
   assert.deepEqual(view.kinds.map(kind => kind.id).sort(), visibleKinds(world, 'ari').map(kind => kind.id).sort().slice(0, laws.viewCaps.kinds));
   if (far) assert.ok(!view.kinds.some(kind => kind.id === 'kind:far'), 'a far kind nobody of the household uses is not shown');
   assert.deepEqual(view.household.labourTargets.map(item => item.target), labourOptions(world, 'h-ari').map(item => item.target).slice(0, laws.viewCaps.labourTargets));
-  for (const item of view.household.labourTargets) assert.deepEqual(Object.keys(item).sort(), ['name', 'target'], 'targets only, nothing that ranks or advises');
+  // Wave 3 (W3-economy): each target carries what one worker there yields this season as a plain fact, nothing that ranks or advises.
+  for (const item of view.household.labourTargets) assert.ok(Object.keys(item).every(key => ['name', 'target', 'perWorkerThisSeason', 'leftInLand', 'regrowsPerSeason', 'workers', 'takesPerSeason'].includes(key)), 'targets and facts only, nothing that ranks or advises');
   assert.doesNotMatch(JSON.stringify(view), /recommend|suggest|should|advice/i);
   assert.ok(Buffer.byteLength(JSON.stringify(view)) < 40_000);
   assert.equal(view.household.youSpeakForIt, true);
@@ -176,11 +177,16 @@ test('default founders’ values span many life domains, are values (not objects
 });
 
 test('each resident has a reasoning effort of their own: drawn by seed from profile data, recorded at their first turn (L4)', () => {
-  const variety = current().residentVariety?.efforts ?? [];
-  assert.ok(variety.length >= 2, 'the current profile varies effort');
+  // Wave 3 (W3-gates): live, medium-effort residents took 3-4 times as long as low ones (p50 10 s against 3 s) and all of
+  // the 33 incomplete or timed-out resident calls were theirs, so the current profile (v5) keeps everyone at low. The
+  // draw itself is checked on v4, the last profile that varied effort.
+  assert.deepEqual(current().residentVariety?.efforts, ['low'], 'the current profile runs every resident at low effort');
+  const varied = { id: 'default', version: '4' };
+  const variety = loadProfile(varied.id, varied.version).residentVariety?.efforts ?? [];
+  assert.ok(variety.length >= 2, 'profile v4 varies effort');
   const seen = new Set<string>();
   for (let index = 0; index < 12; index++) {
-    const world = initialSettlement('effort-' + index, { years: 25, hazard: 'calm', founders: defaultFounders });
+    const world = initialSettlement('effort-' + index, { years: 25, hazard: 'calm', founders: defaultFounders, profile: varied });
     for (const person of ['ari', 'bryn', 'cato', 'dara']) { const effort = residentEffort(world, person); assert.ok(variety.includes(effort)); assert.equal(residentEffort(world, person), effort); seen.add(effort); }
   }
   assert.deepEqual([...seen].sort(), [...new Set(variety)].sort(), 'every effort in the profile is drawn for someone');

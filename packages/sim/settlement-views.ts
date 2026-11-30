@@ -5,11 +5,11 @@ import { describeTerms, eraOf, outsidersHere, round2, ownersHouseholds, reviewEv
 import type { Place, SettlementRule } from '../contracts/settlement.ts';
 import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { needsFormation, shapersOf } from './settlement-people.ts';
-import { codexDigest, codexForWorld, householdShortfalls, labourOptions, visibleKinds } from './settlement-needs.ts';
+import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
 import { baselineYield, exposureClass, techTier } from './settlement-world.ts';
-import { economyTotals, shelterCapacity } from './settlement-economy.ts';
-import { adultAge, eventBudget, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, severityCaps, viewCaps } from './settlement-laws.ts';
+import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, shelterCapacity } from './settlement-economy.ts';
+import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, severityCaps, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
 
@@ -105,7 +105,13 @@ export function residentView(world: World, request: TurnRequest) {
       shortfalls,
       /** H2: who speaks for the household (sets its labour plan), the plan in force (null: none set), and the targets a plan may name. */
       voice: name(voiceFor(world, me.id)), youSpeakForIt: voiceFor(world, me.id) === me.id,
-      labour: house.labour ?? null, withoutAPlan: house.labour?.length ? null : labourDefault, labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name })) },
+      labour: house.labour ?? null, withoutAPlan: house.labour?.length ? null : labourDefault,
+      /** Wave 3 (Stream A): plan entries that are not work (their hands go to the default), and each target with what one worker there yields this season. */
+      labourNotWork: house.labourDropped ?? [],
+      labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name, perWorkerThisSeason: item.perWorker,
+        ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows } : { workers: item.workers, takesPerSeason: item.takes }) })),
+      /** Wave 3 (Stream A): the household's food for the coming season, as facts: gathered and made under the plan in force, eaten, spoiled, and the change. */
+      foodNextSeason: (({ season: _season, ...balance }) => balance)(foodBalance(world, house.id)) },
     /** H4: the kinds of place you know of (near you or used by your household), with their numbers. */
     kinds,
     resources: codexDigest(world).resources,
@@ -185,11 +191,37 @@ export function worldTurnView(world: World) {
     households: Object.values(world.households ?? {}).filter(house => house.members.some(id => world.people?.[id]?.alive)).map(house => ({ id: house.id, zone: house.zone,
       people: house.members.filter(id => world.people?.[id]?.alive).length, food: house.stocks.food ?? 0, shelter: shelterCapacity(world, house.id) })),
     recentEvents: cap(Object.values(world.settlementEvents ?? {}), viewCaps.recentEvents).map(event => ({ kind: event.kind, year: event.year, zone: event.zone })),
-    codex: codexForWorld(world, { kinds: correction?.kinds ?? [] }),
+    codex: codexForWorld(world, { kinds: correction ? [...correction.kinds, ...producersOf(world, correctionResources(world, correction))] : [] }),
     economy: { ...economyTotals(world), monitor: s.monitor?.last ?? null },
     // Section 3b.4: when the run monitor asks, the world may revise the numbers of a kind or resource (null: no correction asked).
-    correction,
+    // E28 (wave 3): the request carries the facts about the breached metric's resources, and only those may be revised.
+    correction: correction ? { ...correction, resources: correctionResources(world, correction), facts: correctionFacts(world, correctionResources(world, correction)) } : null,
   };
+}
+/** Kinds whose places make any of `resources`. */
+const producersOf = (world: World, resources: string[]) => Object.values(world.codexKinds ?? {}).filter(kind => kind.outputs.some(item => resources.includes(item.resource))).map(kind => kind.id).sort();
+/**
+ * E28 (wave 3): what the world needs to judge a correction of the breached metric, as facts: for each resource it
+ * concerns, every zone that holds it (the pool after this season's regrowth, its most, its regrowth, what one worker
+ * gathers there each season), the hands households put on gathering it, the kinds that make or take it (with how many
+ * places of each stand), and for food what everyone eats a season.
+ */
+function correctionFacts(world: World, resources: string[]) {
+  const houses = Object.values(world.households ?? {}).filter(house => house.members.some(id => world.people?.[id]?.alive));
+  const plans = houses.map(house => allocateLabour(world, house, handsOf(world, house)));
+  const people = houses.reduce((sum, house) => sum + house.members.filter(id => world.people?.[id]?.alive).length, 0);
+  return resources.flatMap(id => {
+    const resource = world.codexResources?.[id];
+    if (!resource) return [];
+    const standing = (kind: string) => Object.values(world.places ?? {}).filter(place => place.kind === kind && isStanding(place)).length;
+    return [{ resource: id, regrowthPerZoneSeason: resource.regrowth, mostPerZone: resource.pool ?? 0, perWorkerBySeason: resource.wild ?? [], spoilage: resource.spoilage,
+      zones: resource.zones.map(zone => ({ zone, pool: regrown(world, resource, zone), perWorkerThisSeason: round2(gatherRate(world, resource, zone)), households: houses.filter(house => house.zone === zone).length })),
+      handsGathering: round2(plans.reduce((sum, plan) => sum + (plan.resources[id] ?? 0), 0)),
+      hands: round2(houses.reduce((sum, house) => sum + handsOf(world, house), 0)),
+      ...(id === foodResource ? { people, eatenPerSeason: people * foodPerPerson } : {}),
+      kindsMaking: Object.values(world.codexKinds ?? {}).filter(kind => kind.outputs.some(item => item.resource === id)).map(kind => ({ id: kind.id, standing: standing(kind.id) })),
+      kindsTaking: Object.values(world.codexKinds ?? {}).filter(kind => [...kind.inputs, ...kind.upkeep].some(item => item.resource === id)).map(kind => ({ id: kind.id, standing: standing(kind.id) })) }];
+  });
 }
 export type { SettlementPlan };
 

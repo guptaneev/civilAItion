@@ -1,6 +1,6 @@
 import { terrainSpecSchema } from '../contracts/settlement.ts';
-import type { KindDraft, ResourceDraft, SettlementSetup, TerrainSpec, Zone } from '../contracts/settlement.ts';
-import { foodResource, foundingUpkeepCover, seasonsPerYear } from './settlement-laws.ts';
+import type { FounderProfile, KindDraft, ResourceDraft, SettlementSetup, TerrainSpec, Zone } from '../contracts/settlement.ts';
+import { foodPerPerson, foodResource, foundingSurvival, foundingUpkeepCover, percentScale, seasonNames, seasonsPerYear, workerShare } from './settlement-laws.ts';
 
 // Stream A (W8, E1, E2, E4, E5, E6, P3): terrains are data. A terrain names its zones (position, exposure, building
 // slots), where each founding household starts, its land resources (which zones hold them, how much, how fast they
@@ -152,24 +152,66 @@ export function upkeepProblems(terrain: Pick<TerrainSpec, 'camp' | 'resources' |
   return problems;
 }
 
+/** The founding population: how many people eat and how many workers they make (E18 worker shares by age). */
+export function foundingPopulation(founders: Pick<FounderProfile, 'age' | 'household'>[]) {
+  const ages = founders.flatMap(founder => [founder.age, ...founder.household.members.map(member => member.age)]);
+  return { people: ages.length, workers: ages.reduce((sum, age) => sum + workerShare(age), 0) };
+}
+/**
+ * E26 (Law, wave 3): whether the founders can feed themselves on this land for a year under the day-0 labour default
+ * (every worker gathers food): season by season from spring, the food zones regrow (up to what they hold), the workers
+ * gather at that season's yield (no more than the pools hold), everyone eats, and what is left spoils. The year's
+ * gathering must be at least `foundingSurvival.margin` times what is eaten, and the stock must never end a season below
+ * zero. Aggregate over the land: the law says the place is survivable with effort, not who works where.
+ */
+export function survivalProblems(terrain: Pick<TerrainSpec, 'resources' | 'startingStocks' | 'homes'>, founders: Pick<FounderProfile, 'age' | 'household'>[]) {
+  const food = terrain.resources.find(item => item.id === foodResource);
+  if (!food || !food.zones.length || !founders.length) return [];
+  const { people, workers } = foundingPopulation(founders);
+  const most = food.pool * food.zones.length;
+  let pool = most, stock = (terrain.startingStocks.find(item => item.resource === foodResource)?.amount ?? 0) * terrain.homes.length, gathered = 0;
+  const short: number[] = [];
+  for (let season = 0; season < seasonsPerYear; season++) {
+    pool = Math.min(most, pool + food.regrowth * food.zones.length);
+    const take = Math.min(pool, workers * (food.wild[season] ?? 0));
+    pool -= take;
+    gathered += take;
+    stock += take - people * foodPerPerson;
+    if (stock < 0) { short.push(season); stock = 0; }
+    stock *= 1 - food.spoilage;
+  }
+  const eaten = people * foodPerPerson * seasonsPerYear;
+  const problems: string[] = [];
+  const round = (value: number) => Math.round(value * percentScale) / percentScale;
+  if (gathered < eaten * foundingSurvival.margin) problems.push('The founders cannot feed themselves: ' + workers + ' workers gathering ' + food.id + ' all year get ' + round(gathered) + ', and ' + people + ' people eat ' + eaten + ' a year; the land must yield at least ' + foundingSurvival.margin + ' times that.');
+  if (short.length) problems.push('The founders go hungry in ' + short.map(season => seasonNames[season]).join(' and ') + ' of their first year even with every worker gathering ' + food.id + ' and the starting stocks.');
+  return problems;
+}
+
 /**
  * Founding conditions written by the world for a preset (wave 2): the world gets the preset's description and its
  * layout (zones and homes) but none of its numbers, and writes the land resources, regrowth, the founding camp kind and
  * the starting stocks. The preset's own numbers are fallback data only (used, and counted as E23, when the world could
- * not found the run).
+ * not found the run). Wave 3 (E26): the view says who arrives (how many people, how many workers, what they eat), and a
+ * re-asked founding carries the reasons the first answer was refused.
  */
-export function foundingView(preset: TerrainPreset) {
+export function foundingView(preset: TerrainPreset, founders: Pick<FounderProfile, 'age' | 'household'>[] = [], refused: string[] = []) {
+  const population = foundingPopulation(founders);
   return { description: preset.description, name: preset.name, households: preset.homes.length,
     layout: { zones: preset.zones.map(item => ({ id: item.id, name: item.name, center: item.center, exposure: item.exposure, slots: item.slots, description: item.description })), homes: preset.homes },
+    ...(founders.length ? { founders: { people: population.people, workers: population.workers, eachEatsPerSeason: foodPerPerson + ' ' + foodResource } } : {}),
     limits: { zones: 'exactly the zones of the layout (same ids, names, positions, exposure, slots)', homes: 'exactly the homes of the layout', resources: '1 to 10, one of them gatherable food with id "' + foodResource + '"',
-      upkeep: 'the founding camps together may use at most 1/' + foundingUpkeepCover + ' of what an upkeep resource regrows in a year' } };
+      upkeep: 'the founding camps together may use at most 1/' + foundingUpkeepCover + ' of what an upkeep resource regrows in a year',
+      survival: 'with every founding worker gathering ' + foodResource + ' from spring on, the land must yield at least ' + foundingSurvival.margin + ' times what the founders eat in a year, with no season short after the starting stocks and spoilage' },
+    ...(refused.length ? { refused } : {}) };
 }
-/** The world's founding answer for a preset, on the preset's layout. Returns the spec, or the problems that make it unusable. */
-export function foundingFromWorld(preset: TerrainPreset, value: unknown): { spec: TerrainSpec | null; problems: string[] } {
+/** The world's founding answer for a preset, on the preset's layout. Returns the spec, or the problems that make it unusable (E23, E26). */
+export function foundingFromWorld(preset: TerrainPreset, value: unknown, founders: Pick<FounderProfile, 'age' | 'household'>[] = []): { spec: TerrainSpec | null; problems: string[] } {
   const { id: _id, ...layout } = preset;
   const answer = (value && typeof value === 'object' ? value : {}) as Partial<TerrainSpec>;
   const spec = { ...answer, name: layout.name, description: layout.description, zones: layout.zones, homes: layout.homes } as TerrainSpec;
-  const problems = validateTerrain(spec);
+  const shape = validateTerrain(spec);
+  const problems = shape.length ? shape : survivalProblems(spec, founders);
   return problems.length ? { spec: null, problems } : { spec, problems };
 }
 

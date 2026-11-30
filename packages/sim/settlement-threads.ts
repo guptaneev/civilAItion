@@ -10,8 +10,8 @@ import { canInitiate, mustConsent, voiceFor } from './settlement-core.ts';
 import { claimOrder, execute, nameHeir } from './settlement-actions.ts';
 import { askPartner, closeOutDying, formPerson, nameChildren, needsFormation, residentEffort, varietyOf } from './settlement-people.ts';
 import {
-  conflictHouseholds, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, seasonsPerYear, turnCaps, reopenLimitPerEra, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
-  trustLimit, trustStep, yearlyReview, yearlyReviewSeason,
+  conflictHouseholds, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, reaffirmSimilarity, seasonsPerYear, turnCaps, reopenLimitPerEra, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
+  trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
 
@@ -38,6 +38,8 @@ export function threadDue(world: World, thread: Thread) {
   const used = thread.seasonRounds?.minute === world.minute ? thread.seasonRounds.count : 1;
   return used < threadRoundsPerSeason[thread.tier];
 }
+// PLUMBING A15 (wave 3): runs recorded from profile v5 on; older saves replay with the rules they were recorded with.
+export const wave3 = (world: World) => Number(st(world).profile?.version ?? 0) >= wave3ProfileVersion;
 /** A thread with terms on the table. A talk thread (no terms) never wakes anyone: its parties answer at their next call. */
 export const hasTerms = (thread: Thread) => !!thread.revisions.at(-1)?.terms;
 // A12 (removed): there is no standing stance. Nobody consents on anyone's behalf; under thrift the pacing governor may
@@ -583,10 +585,47 @@ export function checkWhy(world: World, person: string, why: ResidentTurn['why'])
     : false;
   return { text: why.text, kind: cites.kind, ref, valid };
 }
+/** Content words of an agreement's text (lower case, no punctuation, no glue words, plural s dropped). */
+// PLUMBING A15 (Stream W3-gates): words of two letters or fewer are glue; a trailing s on a longer word is a plural.
+const contentWords = (text: string) => new Set(norm(text).split(' ').filter(word => word.length > 2 && !glueWords.has(word)).map(word => word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word));
+// PLUMBING A15 (Stream W3-gates): glue words carry no terms, so they never make two agreements look alike or different.
+const glueWords = new Set('the and for with our their his her its they them that this then than will may each other who what when from into onto about there here have has had not nor but shall should would could can are was were been being'.split(' '));
+/**
+ * A15 (Plumbing, wave 3): the agreement or custom in force that a proposed `form_agreement` or `found_custom` restates:
+ * the same households are its parties, and at least `reaffirmSimilarity` of the content words are shared (Jaccard).
+ * Null when none matches (or for runs recorded before profile v5).
+ */
+export function nearDuplicateRule(world: World, terms: ActionTerms) {
+  // PLUMBING A15: only new agreements and customs can restate one in force; every other verb changes or ends a rule on purpose.
+  if (!wave3(world) || !['form_agreement', 'found_custom'].includes(terms.verb)) return null;
+  const houses = (people: string[]) => [...new Set(people.map(id => world.people?.[id]?.household).filter((id): id is string => !!id))].sort().join('|');
+  const mine = houses(terms.people), words = contentWords(terms.wording ?? terms.object);
+  if (!words.size) return null;
+  let best: { rule: NonNullable<World['settlementRules']>[string]; similarity: number } | null = null;
+  for (const rule of Object.values(world.settlementRules ?? {})) {
+    // PLUMBING A15: agreements and customs in force, written by residents (never a world default).
+    if (rule.end !== null || rule.engineDefault || !['agreement', 'custom'].includes(rule.kind) || houses(rule.parties) !== mine) continue;
+    const theirs = contentWords(rule.text), shared = [...words].filter(word => theirs.has(word)).length;
+    const similarity = shared / new Set([...words, ...theirs]).size;
+    if (similarity >= reaffirmSimilarity && (!best || similarity > best.similarity)) best = { rule, similarity };
+  }
+  return best;
+}
+/** A15: records a restated agreement as reaffirming the one in force (plumbing: no new rule, no thread, nobody decides anything new). */
+function reaffirm(ctx: Ctx, person: string, terms: ActionTerms, rule: NonNullable<World['settlementRules']>[string], similarity: number) {
+  // PLUMBING A15: the similarity is shown as a percentage in the journal line only.
+  ctx.journal.emit({ category: 'agreement', title: 'Reaffirmed: ' + rule.text, detail: nameOf(w(ctx), person) + ' restated ' + rule.id + ' (' + Math.round(similarity * 100) + '% of the words in common, the same households); recorded as reaffirming it, not as a new agreement.',
+    person, subject: rule.id, links: [rule.id, ...rule.places] }, draft => {
+    const record = draft.settlementRules![rule.id];
+    record.parties = [...new Set([...record.parties, ...terms.people])];
+  });
+  feedback(ctx, person, 'Your proposal restates the agreement already in force between the same households, "' + rule.text + '" (' + rule.id + '). It was recorded as reaffirming that agreement, not as a new one.', [rule.id]);
+}
 function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: ResidentTurn['why']) {
   const cleaned = cleanTerms(w(ctx), person, raw);
   if (!cleaned.terms) { feedback(ctx, person, 'Your initiative was not taken up: ' + cleaned.problem); return; }
   const terms = cleaned.terms;
+  const duplicate = nearDuplicateRule(w(ctx), terms);
   const why = checkWhy(w(ctx), person, whyIn);
   const seatless = !w(ctx).people![person].seat;
   ctx.journal.emit({ category: 'decision', title: 'Initiative by ' + nameOf(w(ctx), person), detail: (why.text ? 'Why: ' + why.text : 'No reason given') + (why.kind ? ' (cites ' + why.kind + (why.valid ? '' : ', not found in their records') + ')' : ''),
@@ -598,6 +637,7 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: Resi
     const record = draft.people![person];
     record.agency = { ...record.agency, initiated: st(draft).clock.year };
   });
+  if (duplicate) { reaffirm(ctx, person, terms, duplicate.rule, duplicate.similarity); return; }
   const parties = affectedParties(w(ctx), person, terms);
   markUseful(ctx, person);
   if (!parties.length) {

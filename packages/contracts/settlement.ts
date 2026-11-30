@@ -417,7 +417,9 @@ export type Household = { id: string; name: string; members: PersonId[]; stocks:
   /** Short seasons so far this year (births, deaths and departures read it). */
   shortSeasons?: number;
   /** Stream A (H2, wave 2): the household's own labour plan, set by its voice (see `LabourPlan` in the Stream A section). Absent: the day-0 default (Law, counted). */
-  labour?: LabourPlan };
+  labour?: LabourPlan;
+  /** Stream A (wave 3): plan targets the household was told are not workplaces (their hands go to the day-0 default), so it is told once. */
+  labourDropped?: string[] };
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
   year: number; season: number;
@@ -782,7 +784,9 @@ export type EconomyState = {
 export type Outsiders = { event: string; kind: string; zone: string | null; wants: ResourceId[]; offers: ResourceId[]; until: number };
 /** The run monitor (section 3b.4): sane-bound breaches, and whether a correction fixed them. */
 export type MonitorState = {
-  breaches: { year: number; season: number; metric: string; value: number; low: number; high: number; corrected: boolean; revision?: string }[];
+  breaches: { year: number; season: number; metric: string; value: number; low: number; high: number; corrected: boolean; revision?: string;
+    /** Wave 3: the codex revisions the world's correction made for this breach (each touches the breached metric's resources or kinds). */
+    changed?: string[] }[];
   last: { year: number; foodPerPerson: number; totals: Record<ResourceId, number> } | null;
 };
 /** A stalled build: what it waits on, since when, and when it was last touched (abandoned after a law number of years). */
@@ -798,8 +802,20 @@ export const labourEntrySchema = z.strictObject({ target: z.string().trim().min(
 export const labourPlanSchema = z.array(labourEntrySchema).max(8);
 export type LabourEntry = z.infer<typeof labourEntrySchema>;
 export type LabourPlan = LabourEntry[];
-/** What `labourOptions(world, house)` lists for the view: targets only, never a recommendation. */
-export type LabourOption = { target: string; kind: 'resource' | 'place'; name: string; zones?: string[]; workers?: number };
+/**
+ * What `labourOptions(world, house)` lists for the view: targets only, never a recommendation. Wave 3: each target says,
+ * as a plain physical fact, what one worker there yields this season (`perWorker`, from the codex and the zone pools,
+ * modifiers and the place's condition included), and how much is left to gather (`left`, resources) or what a season
+ * of work there takes (`takes`, places). A place is listed only when it is a workplace: its kind needs workers and makes
+ * something. A store or a shelter is not.
+ */
+export type LabourOption = { target: string; kind: 'resource' | 'place'; name: string; zones?: string[]; workers?: number;
+  perWorker: ResourceAmount[]; left?: number; regrows?: number; takes?: ResourceAmount[]; season: number };
+/**
+ * Wave 3: a household's food for the coming season as a plain fact: what its labour (plan or day-0 default) gathers and
+ * its places make, what its members eat, what it holds, and what spoils, so `net` is the change in its food stock.
+ */
+export type FoodBalance = { season: number; held: number; gathered: number; produced: number; eaten: number; spoiled: number; net: number };
 /** The resources of a terrain, as codex entries. */
 export const initialResources = (resources: ResourceDraft[]): Resource[] => resources.map(item => ({ id: item.id, name: item.name, zones: [...item.zones],
   regrowth: item.regrowth, spoilage: item.spoilage, pool: item.pool, wild: [...item.wild], createdBy: 'founding', version: 1, description: item.description }));

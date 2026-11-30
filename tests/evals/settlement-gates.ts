@@ -42,6 +42,15 @@ export const gateThresholds = {
   actionMixDistance: .3, minInitiativesPerResident: 3, citedShare: .8, temperamentDiffers: .5,
   echoShare: .05, echoWords: 3, combinedEchoShare: .1, codexNameWords: 2,
   beatKinds: 6, beatSeeds: 3,
+  // Wave 3: near-identical agreements among the same households (content-word Jaccard at least `duplicateSimilarity`;
+  // the engine's A15 reaffirmation uses the same 0.6) are a soft failure above `duplicateShare` of agreements.
+  duplicateSimilarity: .6, duplicateShare: .1,
+  // Wave 3 (hard): the living population at year `populationYears` (or at the end of a shorter run that has already
+  // fallen below the floor) is at least `populationShare` of the founders, unless disasters (world events of severity
+  // `disasterSeverity` or more) account for at least `disasterShare` of the loss in deaths in their year or the next.
+  populationYears: 25, populationShare: .6, disasterSeverity: 3, disasterShare: .5,
+  // The report flags a run STARVING when it was short of food in more than this share of its years.
+  starvingShortShare: .5,
 } as const;
 
 // ---------------------------------------------------------------- defensive readers for fields other streams add
@@ -215,13 +224,43 @@ const strings = (value: unknown): string[] => typeof value === 'string' ? [value
  * meant to lean on them, and the citation gate checks that they do.
  */
 export function promptCorpus(world: World, scenes: Scene[] = [], extra: string[] = []) {
-  const out: string[] = [...extra];
+  const instructions: string[] = [...extra], out: string[] = [];
   const ref = world.settlement?.profile;
-  try { out.push(...strings(loadProfile(ref?.id ?? 'default', ref?.version ?? '1'))); } catch { /* an unknown profile adds nothing */ }
+  try { instructions.push(...strings(loadProfile(ref?.id ?? 'default', ref?.version ?? '1'))); } catch { /* an unknown profile adds nothing */ }
   for (const person of Object.values(world.people ?? {})) out.push(...person.memory.feedback.map(item => unquote(item.text)));
   for (const scene of scenes) for (const event of scene.events ?? []) if (event.title?.startsWith('Feedback to')) out.push(unquote(event.detail ?? ''));
   for (const thread of Object.values(world.threads ?? {})) out.push(...thread.recent.filter(message => message.kind === 'engine').map(message => unquote(message.text)));
-  return out;
+  // Wave 3: only the instructions', feedback's and scenario's own wording counts. Names of things in the world (places,
+  // kinds, resources, zones, people, households, projects, thread topics, rule texts) and record ids are view data that
+  // feedback merely repeats ("There is no thread …:winter-food-store"), so they are masked out of feedback and engine
+  // messages before phrases are cut. The instructions and scenario text are kept whole: a phrase they hand residents is
+  // echo even when a place now carries it as its name.
+  const names = viewNames(world, scenes);
+  return [...instructions, ...out.map(text => maskView(text, names))];
+}
+/** The token that stands where a view name or id was masked: it breaks phrases and matches no resident's words. */
+const masked = 'xxviewxx';
+/** Every name the views show, normalized to words and longest first (so a long name is masked before a part of it). */
+export function viewNames(world: World, scenes: Scene[] = []) {
+  const out = new Set<string>();
+  const add = (text: string | null | undefined) => { const name = words(text ?? '').join(' '); if (name.length >= 3) out.add(name); };
+  for (const state of [world, ...scenes.map(scene => scene.state)]) {
+    for (const place of Object.values(state.places ?? {})) add(place.name);
+    for (const register of [state.codexKinds, state.codexResources, state.codexTechniques] as (Record<string, { name?: string }> | undefined)[]) for (const entry of Object.values(register ?? {})) add(entry.name);
+    for (const zone of Object.values(state.settlement?.zones ?? {})) add(zone.name);
+    for (const person of Object.values(state.people ?? {})) add(person.name);
+    for (const house of Object.values(state.households ?? {})) add(house.name);
+    for (const project of Object.values(state.settlementProjects ?? {})) add(project.object);
+    for (const thread of Object.values(state.threads ?? {})) add(thread.topic);
+    for (const rule of Object.values(state.settlementRules ?? {})) add(rule.text);
+  }
+  return [...out].sort((a, b) => b.length - a.length || a.localeCompare(b));
+}
+/** A text with record ids and view names replaced by the mask token (normalized to words). */
+export function maskView(text: string, names: string[]) {
+  let out = ' ' + words(text.replace(/[\w'-]+(?::[\w'-]+)+/g, ' ' + masked + ' ')).join(' ') + ' ';
+  for (const name of names) while (out.includes(' ' + name + ' ')) out = out.replace(' ' + name + ' ', ' ' + masked + ' ');
+  return out.trim();
 }
 export function echoes(text: string, corpus: Set<string>) { return [...phrases(text)].filter(gram => corpus.has(gram)); }
 
@@ -241,6 +280,40 @@ const revisingVerbs = new Set<ActionTerms['verb']>(['change_rule', 'amend_agreem
  * forward, a codex description, or the text of a rule, custom or agreement other people wrote. Kept apart from prompt
  * echo: copying the menu or a neighbour's custom is anchoring too, but on what the society made, not on the prompt.
  */
+/**
+ * Wave 3: what an initiative refers to rather than borrows. A place or codex entry is a reference when the initiative
+ * acts on it (its `place`, or any verb but `build` naming it: repairing, using, amending, teaching about it), or when
+ * the resident's household owns, keeps, works or holds it (owned and kept places, labour-plan targets, places under a
+ * rule that covers the household, stocks it holds, what it offers or wants). Naming those is never echo.
+ */
+export function references(before: World, person: string, terms: ActionTerms) {
+  const places = new Set<string>(), entries = new Set<string>();
+  const house = before.people?.[person]?.household;
+  const members = new Set(house ? before.households?.[house]?.members ?? [] : [person]);
+  const ours = (owner: { kind: string; id: string }) => owner.kind === 'household' ? owner.id === house : members.has(owner.id);
+  const text = ' ' + words(terms.object + ' ' + (terms.wording ?? '')).join(' ') + ' ';
+  const named = (name: string | undefined) => { const normalized = words(name ?? '').join(' '); return normalized.length >= 3 && text.includes(' ' + normalized + ' '); };
+  const acting = terms.verb !== 'build';
+  if (terms.place && before.places?.[terms.place]) places.add(terms.place);
+  for (const place of Object.values(before.places ?? {})) {
+    if (acting && named(place.name)) places.add(place.id);
+    if (place.owners.some(ours) || place.maintainers.some(item => item.to === null && (ours(item.by) || (item.person ? members.has(item.person) : false)))) places.add(place.id);
+  }
+  const household = house ? before.households?.[house] : undefined;
+  for (const entry of household?.labour ?? []) { if (before.places?.[entry.target]) places.add(entry.target); else entries.add(entry.target); }
+  for (const rule of Object.values(before.settlementRules ?? {})) {
+    if (rule.end !== null) continue;
+    const covers = rule.parties.some(id => members.has(id)) || (rule.terms ? rule.terms.who === 'everyone' || (!!house && rule.terms.households.includes(house)) : false);
+    if (covers) for (const id of rule.places) places.add(id);
+  }
+  for (const [resource, amount] of Object.entries(household?.stocks ?? {})) if ((amount ?? 0) > 0) entries.add(resource);
+  for (const side of [terms.offer, terms.want]) if (side) entries.add(side.stock);
+  for (const id of places) { const kind = placeKindId(before.places![id]); if (kind) entries.add(kind); }
+  if (acting) for (const [id, entry] of codexEntries(before)) if (named(entry.name)) entries.add(id);
+  const names = [...places].map(id => words(before.places![id].name).join(' ')).concat([...entries].map(id => words(codexEntries(before).find(([key]) => key === id)?.[1].name ?? '').join(' '))).filter(Boolean);
+  return { places, entries, names };
+}
+const codexEntries = (world: World) => Object.entries((world.codexKinds ?? {}) as Record<string, CodexEntry>).concat(Object.entries((world.codexResources ?? {}) as Record<string, CodexEntry>), Object.entries((world.codexTechniques ?? {}) as Record<string, CodexEntry>));
 export function codexEchoes(before: World, person: string, terms: ActionTerms) {
   const text = terms.object + ' ' + (terms.wording ?? '');
   const own = new Set([...phrases(text)]), ownGrams = new Set<string>();
@@ -248,13 +321,19 @@ export function codexEchoes(before: World, person: string, terms: ActionTerms) {
   for (let index = 0; index + gateThresholds.codexNameWords <= tokens.length; index++) ownGrams.add(tokens.slice(index, index + gateThresholds.codexNameWords).join(' '));
   const hits: string[] = [];
   const referenced = terms.place && placeVerbs.has(terms.verb) ? before.places?.[terms.place] : undefined;
-  for (const [id, entry] of Object.entries((before.codexKinds ?? {}) as Record<string, CodexEntry>).concat(Object.entries((before.codexResources ?? {}) as Record<string, CodexEntry>), Object.entries((before.codexTechniques ?? {}) as Record<string, CodexEntry>))) {
-    if (!referenced) for (const gram of nameGrams(entry.name)) if (ownGrams.has(gram)) hits.push('name:' + gram);
-    if (entry.description) for (const gram of phrases(entry.description)) if (own.has(gram)) hits.push('codex:' + gram);
+  const refs = references(before, person, terms);
+  // A gram inside the name of something referenced (a place's name is often its kind's) is part of that reference.
+  const content = (text: string) => ' ' + words(text).filter(word => !stopwords.has(word)).join(' ') + ' ';
+  const referencedNames = refs.names.map(content);
+  const inReference = (gram: string) => { const core = content(gram); return core.trim().length > 0 && referencedNames.some(name => name.includes(core)); };
+  for (const [id, entry] of codexEntries(before)) {
+    if (refs.entries.has(id)) continue;
+    if (!referenced) for (const gram of nameGrams(entry.name)) if (ownGrams.has(gram) && !inReference(gram)) hits.push('name:' + gram);
+    if (entry.description) for (const gram of phrases(entry.description)) if (own.has(gram) && !inReference(gram)) hits.push('codex:' + gram);
   }
   for (const rule of Object.values(before.settlementRules ?? {})) {
-    if (rule.engineDefault || rule.parties.includes(person) || revisingVerbs.has(terms.verb)) continue;
-    for (const gram of phrases(rule.text)) if (own.has(gram)) hits.push('rule:' + gram);
+    if (rule.engineDefault || rule.parties.includes(person) || revisingVerbs.has(terms.verb) || rule.places.some(id => refs.places.has(id))) continue;
+    for (const gram of phrases(rule.text)) if (own.has(gram) && !inReference(gram)) hits.push('rule:' + gram);
   }
   // A phrase that names a person or household ("Cato's household") is a reference to someone, not borrowed wording.
   const named = (hit: string) => hit.slice(hit.indexOf(':') + 1).split(' ').some(word => nameWords(before).has(word));
@@ -412,6 +491,100 @@ export function echo(run: GateRun) {
     promptTop: top(prompt.flatMap(entry => entry.prompt)), codexTop: top(codex.flatMap(entry => entry.codex)) };
 }
 
+// ---------------------------------------------------------------- duplicate agreements (wave 3)
+
+/** Content words of an agreement (stopwords and glue dropped, plurals folded), as the engine's A15 compares them. */
+const agreementWords = (text: string) => new Set(words(text).filter(word => word.length > 2 && !stopwords.has(word)).map(singular));
+/**
+ * Agreements and customs residents wrote that restate an earlier one among the same households (content-word Jaccard at
+ * least `duplicateSimilarity`), whether or not it is still in force; and how many compiled to nothing enforceable.
+ */
+export function duplicateAgreements(world: World) {
+  const houses = (people: string[]) => [...new Set(people.map(id => world.people?.[id]?.household).filter(Boolean))].sort().join('|');
+  const rules = Object.values(world.settlementRules ?? {}).filter(rule => !rule.engineDefault && (rule.kind === 'agreement' || rule.kind === 'custom'))
+    .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const duplicates: { rule: string; of: string; similarity: number }[] = [];
+  rules.forEach((rule, index) => {
+    const mine = agreementWords(rule.text), parties = houses(rule.parties);
+    let best: { of: string; similarity: number } | null = null;
+    for (const earlier of rules.slice(0, index)) {
+      if (houses(earlier.parties) !== parties) continue;
+      const theirs = agreementWords(earlier.text), shared = [...mine].filter(word => theirs.has(word)).length;
+      const similarity = round(shared / Math.max(1, new Set([...mine, ...theirs]).size));
+      if (similarity >= gateThresholds.duplicateSimilarity && (!best || similarity > best.similarity)) best = { of: earlier.id, similarity };
+    }
+    if (best) duplicates.push({ rule: rule.id, ...best });
+  });
+  const empty = rules.filter(rule => (rule as RuleV4).compile?.status === 'empty').length;
+  return { agreements: rules.length, duplicates: duplicates.length, share: rules.length ? round(duplicates.length / rules.length) : 0, emptyCompiled: empty, examples: duplicates.slice(0, 5) };
+}
+
+// ---------------------------------------------------------------- population (wave 3)
+
+const living = (world: World) => Object.values(world.people ?? {}).filter(person => person.alive).length;
+const householdFood = (world: World) => Object.values(world.households ?? {}).reduce((sum, house) => sum + (house.stocks.food ?? 0), 0);
+/**
+ * The run's demography for the report's first lines and the population gate: living people at the start and the end,
+ * household food per living person at the start of each year, deaths and departures by recorded cause, households left
+ * empty, and the disasters (world events of `disasterSeverity` or more) with the deaths in their year and the next.
+ */
+export function populationOf(run: GateRun) {
+  const t = gateThresholds, first = run.scenes?.[0]?.state;
+  const founders = first ? living(first) : Object.values(run.world.people ?? {}).filter(person => person.born <= 0 && (person.died === null || person.died >= 0) && !person.parents.length).length;
+  const years = yearOf(run.world) + (run.world.settlement?.clock.season ?? 0) / 4, end = living(run.world);
+  const food: { year: number; living: number; foodPerPerson: number | null }[] = [];
+  for (let year = 0; year <= Math.floor(years); year++) {
+    const state = year === 0 && first ? first : stateAt(run, year);
+    if (!state) break;
+    const people = living(state);
+    food.push({ year, living: people, foodPerPerson: people ? round(householdFood(state) / people, 2) : null });
+  }
+  const deaths: Record<string, number> = {}, departures: Record<string, number> = {}, deathYears: number[] = [];
+  let recorded = false;
+  for (const scene of run.scenes ?? []) for (const event of scene.events ?? []) {
+    const died = event.title?.endsWith(' died'), left = event.title?.endsWith(' left the settlement');
+    if (!died && !left) continue;
+    recorded = true;
+    const cause = (event.detail ?? '').split(', aged')[0].replace(/\.$/, '').trim() || 'unrecorded';
+    if (died) { deaths[cause] = (deaths[cause] ?? 0) + 1; deathYears.push(Math.floor((event.minute ?? scene.minute) / 4)); } else departures[cause] = (departures[cause] ?? 0) + 1;
+  }
+  if (!recorded) for (const person of Object.values(run.world.people ?? {})) {
+    if (person.died !== null && !person.alive) { deaths.unrecorded = (deaths.unrecorded ?? 0) + 1; deathYears.push(person.died); }
+    else if (person.left !== undefined && person.left !== null) departures.unrecorded = (departures.unrecorded ?? 0) + 1;
+  }
+  const households = Object.values(run.world.households ?? {}).filter(house => house.members.length);
+  const emptied = households.filter(house => !house.members.some(id => run.world.people?.[id]?.alive)).map(house => house.name);
+  const disasters = Object.values(run.world.settlementEvents ?? {}).filter(event => event.severity >= t.disasterSeverity)
+    .map(event => ({ id: event.id, kind: event.kind, year: event.year, deaths: deathYears.filter(year => year === event.year || year === event.year + 1).length }));
+  const loss = Math.max(0, founders - end), disasterDeaths = new Set(disasters.flatMap(item => [item.year, item.year + 1]));
+  const explained = loss > 0 && deathYears.filter(year => disasterDeaths.has(year)).length >= loss * t.disasterShare;
+  return { years: round(years, 2), start: founders, end, share: founders ? round(end / founders) : null, food, deaths, departures, households: households.length, emptied, disasters, explained,
+    lastFoodPerPerson: food.at(-1)?.foodPerPerson ?? null };
+}
+/**
+ * The report's first lines for a run: whether it starved or collapsed, living people start to end, household food per
+ * person over time, deaths and departures by cause, and households left empty. `shortShare` is the share of years short of food.
+ */
+export function readablePopulation(value: ReturnType<typeof populationOf>, shortShare: number | null) {
+  const t = gateThresholds;
+  const collapsed = value.share !== null && value.share < t.populationShare && !value.explained;
+  const flags = [collapsed ? 'COLLAPSED' : '', shortShare !== null && shortShare > t.starvingShortShare ? 'STARVING' : '', value.emptied.length ? 'HOUSEHOLDS EMPTIED' : ''].filter(Boolean);
+  const step = value.years > 50 ? 10 : 5;
+  const food = value.food.filter(item => item.year % step === 0 || item === value.food.at(-1)).map(item => 'y' + item.year + ' ' + (item.foodPerPerson ?? '–') + ' (' + item.living + ')').join(', ');
+  const tally = (record: Record<string, number>) => Object.entries(record).sort((a, b) => b[1] - a[1]).map(([cause, count]) => cause + ' ×' + count).join(', ') || 'none';
+  return [(flags.length ? flags.join(', ') : 'alive') + ': ' + value.start + ' → ' + value.end + ' living' + (value.share === null ? '' : ' (' + Math.round(value.share * 100) + '%)') + ' by year ' + value.years +
+      (shortShare === null ? '' : ', short of food in ' + Math.round(shortShare * 100) + '% of years') + (value.explained ? ', loss explained by disasters: ' + value.disasters.map(item => item.kind + ' y' + item.year).join(', ') : ''),
+    'food per person (household stocks, living) ' + food,
+    'deaths: ' + tally(value.deaths) + '; departures: ' + tally(value.departures) + '; households emptied: ' + value.emptied.length + ' of ' + value.households + (value.emptied.length ? ' (' + value.emptied.join(', ') + ')' : '')];
+}
+/** The population gate's measure: null (not measured) until year `populationYears`, unless the run has already collapsed. */
+function populationGate(run: GateRun) {
+  const value = populationOf(run), t = gateThresholds;
+  if (value.share === null) return null;
+  return value.years >= t.populationYears || value.share < t.populationShare ? value : null;
+}
+const populationPass = (value: NonNullable<ReturnType<typeof populationGate>>) => (value.share ?? 0) >= gateThresholds.populationShare || value.explained;
+
 // ---------------------------------------------------------------- politics (opposition between households)
 
 /** Beats that are opposition between households, not just activity: blocs formed in split threads, and revolts or reforms someone declined. */
@@ -483,7 +656,7 @@ function perRun<T>(runs: GateRun[], target: string, measure: (run: GateRun) => T
 
 /** `shortfalls` defaults to Stream A's householdShortfalls (tests inject a fixed one). */
 export const societyGateNames = ['diversity', 'treadmill', 'placeVariety', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'politics', 'divergence', 'founderSwap', 'economySane',
-  'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'noEcho', 'fallbacks', 'beats'] as const;
+  'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'noEcho', 'fallbacks', 'beats', 'duplicateAgreements', 'population'] as const;
 export type SocietyGates = Record<typeof societyGateNames[number], Gate>;
 export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls } = {}): SocietyGates {
   const t = gateThresholds;
@@ -543,6 +716,10 @@ export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls
       : gate('no single Law fallback decides >' + t.fallbackShare * 100 + '% of the outcomes of its kind', fallbackRuns, null, 'not measured: no fallback counts (settlement.fallbacks)', 'soft'),
     beats: seeds >= t.beatSeeds ? gate('across ' + seeds + ' seeds, ≥' + t.beatKinds + ' distinct beat types and ≥1 political beat', { kinds: [...beatKinds].sort(), political }, beatKinds.size >= t.beatKinds && political, undefined, 'soft')
       : gate('across 3 to 5 seeds, ≥' + t.beatKinds + ' distinct beat types and ≥1 political beat', { kinds: [...beatKinds].sort(), political }, null, 'not measured: fewer than ' + t.beatSeeds + ' seeds', 'soft'),
+    duplicateAgreements: perRun(runs, '≤' + t.duplicateShare * 100 + '% of agreements and customs restate an earlier one among the same households (soft)', run => { const value = duplicateAgreements(run.world); return value.agreements ? value : null; },
+      value => value.share <= t.duplicateShare, value => value.duplicates + ' of ' + value.agreements + ' restate an earlier one' + (value.examples[0] ? ' (e.g. ' + value.examples[0].rule + ' ≈ ' + value.examples[0].of + ')' : ''), 'soft'),
+    population: perRun(runs, 'living people at year ' + t.populationYears + ' ≥' + t.populationShare * 100 + '% of the founders, unless a recorded disaster explains the loss (a collapse means the economy failed, not the agents)', populationGate, populationPass,
+      value => value.start + ' → ' + value.end + ' living (' + Math.round((value.share ?? 0) * 100) + '%) by year ' + value.years + (value.emptied.length ? ', ' + value.emptied.length + ' households emptied' : '')),
   };
 }
 /** Hard society gates that failed: any one means a non-zero exit. Soft gates are reported, never fail the run. */

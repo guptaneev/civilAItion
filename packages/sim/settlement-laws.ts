@@ -81,6 +81,28 @@ export const treadmillBounds = { years: 2, initiativeShare: .3, minInitiatives: 
  * 1 / `foundingUpkeepCover` of its yearly regrowth.
  */
 export const foundingUpkeepCover = 2;
+/**
+ * E26 (Law, wave 3, founding survivability): the land the founders arrive on is survivable with effort, the way real
+ * places are. A world-written founding must let the founding population feed itself under the day-0 labour default (E18:
+ * every worker gathers food) for a full year from its starting food: what the workers gather over the year (seasonal
+ * yields, the zone pools and regrowth) must be at least `margin` times what everyone eats, and no season may end with
+ * the food stock (after eating and spoilage) below zero. A founding that fails is refused with the reason and re-asked
+ * once; then the preset's numbers apply (the counted E23 fallback). It never decides what anyone builds.
+ */
+export const foundingSurvival = { margin: 1.25, retries: 1 };
+/**
+ * E27 (Law, wave 3): a kind's `skills` (the world's) are the skills that help build it and work it. A running place's
+ * output rises by `perLevel` for each level above 1 of the best such skill among the household that runs it, at most
+ * `cap`; teaching the skill is how residents raise it. The bonus size is a law; which skills count is the world's.
+ */
+export const skillOutput = { perLevel: .1, cap: .3 };
+/**
+ * E28 (Law, wave 3): a monitor correction must address the breached metric: it may change only the resources the breach
+ * concerns (food per person: food; X per person: X; a treadmill: the resources it names) or kinds that make, take, cost or
+ * are named by it, and must change a number; otherwise it is declined with the reason. These are the fields a correction
+ * of a kind may change; the breach records the revisions that addressed it.
+ */
+export const correctionFields = { kind: ['outputs', 'inputs', 'upkeep', 'wear', 'capacity'], resource: ['regrowth', 'wild', 'spoilage'] } as const;
 /** E20 (Law): the monitor looks once a year, at the end of the harvest season (autumn), when stores should be fullest. */
 export const monitorSeason = 2;
 /** P1 (Law modifier fed by the codex): crowding past shelter raises mortality. (L3, wave 2: the fixed water and sickness relievers are gone; nothing computes those needs.) */
@@ -194,6 +216,14 @@ export const maxRoundsPerSeason = 4;
 export const thriftConsequentialRounds = 2;
 /** G5 (Plumbing): rounds a thread may run inside one season. Consequential and contested disputes settle "the same afternoon"; routine threads get one. */
 export const threadRoundsPerSeason: Record<Tier, number> = { routine: 1, consequential: 3, contested: 3 };
+/** A15 (Plumbing): runs recorded from this behavior-profile version on use the wave-3 reaffirmation, so older saves replay unchanged. */
+export const wave3ProfileVersion = 5;
+/**
+ * A15 (Plumbing, wave 3): a proposed agreement or custom whose parties are the same households as one in force and whose
+ * words mostly match it (at least this share of content words in common, Jaccard) is recorded as reaffirming that one,
+ * not as a new rule. Live wave-3 runs wrote the same two-household land agreement four to six times over (0.6 to 0.9).
+ */
+export const reaffirmSimilarity = .6;
 /** G6 (Law): a warm or cold social message moves trust by 1, and trust stays within -5..5. A broken upkeep promise also costs 1. */
 export const trustStep = 1;
 export const trustLimit = 5;
