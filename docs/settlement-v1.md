@@ -481,8 +481,10 @@ The two studies cannot share a database file: running both at once against `.dat
     in the same round was wiped before it was read.
 41. **Rule change text.** "After a shortage" now also applies when the place saw a denied withdrawal in the past year,
     since a converged dispute can settle a season after the shortage itself.
-42. **Version.** `settlementVersions.rules` is `3`. Saves recorded with the earlier rules replay under the old
-    pacing and will not verify against this engine.
+42. **Version.** `settlementVersions.rules` was `3` for this pass. Saves recorded with the earlier rules replay under the old
+    pacing and will not verify against this engine. Since settlement-v4 day 1 the live engine is rules `4`, and
+    rules `3` saves replay through the frozen copy in `packages/sim/settlement-r3/`. `packages/sim/settlement-engine.ts`
+    dispatches on `settlement.versions.rules`. See `docs/hardcoded-rules.md` for the module split and the laws file.
 
 ## Hardcoding kept, and why
 

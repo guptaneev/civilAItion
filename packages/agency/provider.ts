@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chronicleDecisionSchema, collaborativeDecisionSchema, decisionSchema, emergentDecisionSchema, interpretationSchema, interventionSchema, model, operationSchema, probeSchema, ruleSchema, rulingSchema, societyDecisionSchema } from '../contracts/index.ts';
 import type { Connector } from '../contracts/index.ts';
-import { narratorSchema, residentTurnSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
+import { narratorSchema, residentTurnSchema, ruleCompileSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
 import { Store, StoreError } from '../store/index.ts';
 import type { Purpose } from '../store/index.ts';
 
@@ -14,6 +14,34 @@ const rates = rateTable[model];
 /** Byte cap on the serialized view for the legacy shapes. */
 const legacyInputCap = 16_000;
 const legacyDecisionSchema = decisionSchema.omit({ proposal: true, collaboration: true, chronicle: true });
+/**
+ * settlement-v1 shapes: a 40 KB input cap, and max output = visible budget + reasoning budget, because reasoning tokens
+ * count against max_output_tokens and are billed as output. `purpose` picks the model and the spend line (resident,
+ * world or narrator). Each stream owns its section: change the schema in its contracts section (packages/contracts/
+ * settlement.ts), bump the shape `name` version when the schema changes, and keep the budgets honest.
+ * To add a shape: add it to its stream's section here, add its id to `settlementShapes`, add its parser in
+ * apps/server/settlement.ts `parsers`, and a CallResult slot in SettlementInput (and portable.ts).
+ */
+function settlementShapeTable() {
+  // ==== Stream B: agency
+  const agency = {
+    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v1', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
+  } as const;
+  // ==== Stream A: codex
+  const codex = {
+    world_ruling: { schema: worldRulingSchema, name: 'civil_world_ruling_v1', visible: 1300, reasoning: 1100, max: 2400, input: 40_000, purpose: 'world' },
+    world_turn: { schema: worldTurnSchema, name: 'civil_world_turn_v1', visible: 500, reasoning: 900, max: 1400, input: 40_000, purpose: 'world' },
+  } as const;
+  // ==== Stream C: rules & governance
+  const governance = {
+    rule_compile: { schema: ruleCompileSchema, name: 'civil_rule_compile_v1', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+  } as const;
+  // Narrator (shared; Stream G may cite beats in its view, never in instructions).
+  const narration = {
+    narrator: { schema: narratorSchema, name: 'civil_narrator_v1', visible: 900, reasoning: 500, max: 1400, input: 40_000, purpose: 'narrator' },
+  } as const;
+  return { ...agency, ...codex, ...governance, ...narration };
+}
 const shapes = {
   probe: { schema: probeSchema, name: 'civil_probe_v1', max: 160 },
   resident: { schema: legacyDecisionSchema, name: 'civil_resident_v1', max: 1200 },
@@ -32,14 +60,9 @@ const shapes = {
   event: { schema: interventionSchema, name: 'civil_event_v1', max: 1200 },
   rule: { schema: ruleSchema, name: 'civil_rule_v1', max: 2000 },
   audit: { schema: rulingSchema, name: 'civil_audit_v1', max: 1200 },
-  // settlement-v1 shapes: a 40 KB input cap, and max output = visible budget + reasoning budget,
-  // because reasoning tokens count against max_output_tokens and are billed as output.
-  resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v1', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
-  world_ruling: { schema: worldRulingSchema, name: 'civil_world_ruling_v1', visible: 1300, reasoning: 1100, max: 2400, input: 40_000, purpose: 'world' },
-  world_turn: { schema: worldTurnSchema, name: 'civil_world_turn_v1', visible: 500, reasoning: 900, max: 1400, input: 40_000, purpose: 'world' },
-  narrator: { schema: narratorSchema, name: 'civil_narrator_v1', visible: 900, reasoning: 500, max: 1400, input: 40_000, purpose: 'narrator' },
+  ...settlementShapeTable(),
 } as const;
-export const settlementShapes = ['resident_turn', 'world_ruling', 'world_turn', 'narrator'] as const;
+export const settlementShapes = ['resident_turn', 'world_ruling', 'world_turn', 'narrator', 'rule_compile'] as const;
 export type SettlementShape = typeof settlementShapes[number];
 type ShapeInfo = { schema: z.ZodType; name: string; max: number; input?: number; purpose?: Purpose; visible?: number; reasoning?: number };
 const shapeInfo = (kind: Inference) => shapes[kind] as ShapeInfo;

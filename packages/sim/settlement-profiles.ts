@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import type { World } from '../contracts/index.ts';
+import { behaviorProfileSchema } from '../contracts/settlement.ts';
+import type { BehaviorProfile, ProfileRef } from '../contracts/settlement.ts';
+
+// Stream B: behavior profiles. Every prompt and trait description is data in packages/scenarios/profiles/:
+// `<id>.json` holds the current version of a profile, and `<id>@<version>.json` keeps a version a run has recorded
+// once the current file moves on. A run records the id and version it used, so replay and comparison stay exact.
+
+export const defaultProfileRef: ProfileRef = { id: 'default', version: '1' };
+const directory = new URL('../scenarios/profiles/', import.meta.url);
+const loaded = new Map<string, BehaviorProfile>();
+
+function read(name: string) {
+  try { return JSON.parse(readFileSync(new URL(name, directory), 'utf8')) as unknown; } catch { return null; }
+}
+/** Loads a profile at an exact version: the archived `<id>@<version>.json` if it exists, else the current `<id>.json` when its version matches. */
+export function loadProfile(id: string, version: string): BehaviorProfile {
+  const key = id + '@' + version;
+  const cached = loaded.get(key);
+  if (cached) return cached;
+  if (!/^[a-z0-9-]{1,40}$/.test(id) || !/^[a-z0-9.-]{1,20}$/.test(version)) throw new Error('Invalid behavior profile reference ' + key + '.');
+  const raw = read(key + '.json') ?? read(id + '.json');
+  if (!raw) throw new Error('No behavior profile ' + id + '.');
+  const profile = behaviorProfileSchema.parse(raw);
+  if (profile.id !== id || profile.version !== version) throw new Error('Behavior profile ' + id + ' is at version ' + profile.version + ', not ' + version + '.');
+  loaded.set(key, profile);
+  return profile;
+}
+/** The profile a run uses (recorded in its state), or the default for runs that predate profiles. */
+export const profileOf = (world: World): BehaviorProfile => {
+  const ref = world.settlement?.profile ?? defaultProfileRef;
+  return loadProfile(ref.id, ref.version);
+};

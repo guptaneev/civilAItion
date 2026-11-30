@@ -1,11 +1,13 @@
 import type { World } from '../contracts/index.ts';
 import { forbiddenEffectWords, physicalEffectKinds, physicalVerbs, stocks } from '../contracts/settlement.ts';
-import type { ActionTerms, Archetype, Effect, HazardLevel, Person, Place, Share, WorldRuling } from '../contracts/settlement.ts';
+import type { ActionTerms, Archetype, Effect, Person, Place, WorldRuling } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
+import { capacityFactor, damageChance, eventBudget, eventsPerTurn, offerBonus, repairConditionPenalty, skillBonusCap, skillBonusPerLevel, techTierMax, techTierPlaces } from './settlement-laws.ts';
 
 // The world agent decides physics, cost, timing and luck. This module is the engine's side of
 // that contract: it validates rulings, keys the template cache, adjusts odds locally and rolls.
 
+// HARDCODED E15 -> world: a keyword table collapses object wording into a class that keys the ruling cache (Stream A keys it by codex kind id).
 const classes: [RegExp, string][] = [
   [/\b(grain|granary|silo|store|storehouse|barn|cellar|larder|storage)\b/, 'store'],
   [/\b(well|cistern|spring|water|channel|ditch|irrigation)\b/, 'water'],
@@ -33,7 +35,7 @@ export const guessArchetype = (object: string): Archetype | null => archetypeOfC
 export const exposureClass = (exposure: number) => exposure <= 0 ? 'sheltered' : exposure === 1 ? 'mild' : 'exposed';
 export function techTier(world: World) {
   const standing = Object.values(world.places ?? {}).filter(place => place.status === 'in_use' || place.status === 'damaged').length;
-  return Math.min(3, Math.floor(standing / 4));
+  return Math.min(techTierMax, Math.floor(standing / techTierPlaces));
 }
 /** Cache key: (verb, object class, site exposure class, hazard level, settlement tech tier). */
 export function rulingKey(world: World, terms: ActionTerms) {
@@ -65,19 +67,19 @@ export function validateRuling(world: World, ruling: WorldRuling): string[] {
   return problems;
 }
 
+// HARDCODED A10 -> world: which skills count for which kind of place (the bonus size is a law).
 const relevantSkill: Record<string, RegExp> = {
   field: /farm|field|grow|grain|crop|garden|herd/, water: /water|dig|well|build|mason/, default: /build|carpent|mason|stone|timber|wood|craft|joiner|thatch/,
 };
 export function skillBonus(people: Person[], archetype: Archetype) {
   const pattern = relevantSkill[archetype] ?? relevantSkill.default;
   const best = Math.max(1, ...people.flatMap(person => Object.entries(person.skills).filter(([name]) => pattern.test(name.toLowerCase())).map(([, skill]) => skill.level)));
-  return Math.min(12, (best - 1) * 4);
+  return Math.min(skillBonusCap, (best - 1) * skillBonusPerLevel);
 }
-const offerBonus: Record<Share, number> = { some: 0, most: 2, all: 4 };
 /** Local adjustment of a ruling or cached template for skills, inputs and condition, so two granaries differ. */
 export function adjustOdds(ruling: WorldRuling, people: Person[], terms: ActionTerms, place?: Place) {
   let shift = skillBonus(people, ruling.archetype) + (terms.offer ? offerBonus[terms.offer.share] : 0);
-  if (place && terms.verb === 'repair') shift -= Math.round((1 - place.condition) * 10);
+  if (place && terms.verb === 'repair') shift -= Math.round((1 - place.condition) * repairConditionPenalty);
   let { success, partial, failure } = ruling.odds;
   if (shift > 0) {
     const fromFailure = Math.min(failure, Math.ceil(shift / 2)), fromPartial = Math.min(partial, shift - fromFailure);
@@ -92,17 +94,7 @@ export function roll(seed: string, key: string) { return seedNumber(seed + ':rol
 export function outcomeOf(odds: WorldRuling['odds'], value: number) {
   return value < odds.success ? 'success' as const : value < odds.success + odds.partial ? 'partial' as const : 'failure' as const;
 }
-export const capacityFactor: Record<Share, number> = { some: .9, most: 1, all: 1.1 };
+/** Laws, re-exported for existing callers. */
+export { capacityFactor, damageChance, eventBudget, eventsPerTurn };
 
-/** Event budget for the run: calm 5, normal 12, harsh 25 per century, scaled to the horizon. */
-export function eventBudget(hazard: HazardLevel, years: number) {
-  return Math.max(1, Math.round({ calm: 5, normal: 12, harsh: 25 }[hazard] * years / 100));
-}
-export const eventsPerTurn = (hazard: HazardLevel) => hazard === 'harsh' ? 2 : 1;
-/** Chance (percent) that a hazard damages a place, from exposure and condition: a maintained place on high ground survives. */
-export function damageChance(kind: string, severity: number, place: Place) {
-  const exposure = kind === 'flood' ? place.exposure : kind === 'storm' ? Math.max(1, place.exposure) : kind === 'fire' ? 2 : 0;
-  if (!exposure) return 0;
-  return Math.max(0, Math.min(95, Math.round(severity * exposure * 10 * (1.6 - place.condition))));
-}
 export const effectAmount = (effect: Effect) => effect.amount ?? 0;

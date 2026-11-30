@@ -1,9 +1,9 @@
 import type { Scene, World } from '../contracts/index.ts';
 import type { ActionTerms, CallResult, ForkChange, FounderProfile, Narration, ResidentTurn, SettlementInput, SettlementSetup, WorldRuling, WorldTurn } from '../contracts/settlement.ts';
 import { baseline, runScene } from '../sim/index.ts';
-import { forkedWorld, initialSettlement, prepareSettlement, settlementComplete } from '../sim/settlement.ts';
 import type { RulingRequest, TurnRequest } from '../sim/settlement.ts';
-import { narratorView, residentView, rulingView, worldTurnView } from '../sim/settlement-views.ts';
+import { currentEngine, engineFor, engineForRules } from '../sim/settlement-engine.ts';
+import type { residentView, narratorView, rulingView, worldTurnView } from '../sim/settlement-views.ts';
 import { objectClass } from '../sim/settlement-world.ts';
 
 // "One grain store, start to finish": a fixture scenario with edited founders. The resident and
@@ -145,6 +145,8 @@ export const scripts: Record<NonNullable<SettlementSetup['script']>, ScriptedAge
 const scripted = <T>(value: T): CallResult<T> => ({ value, attempts: [], source: 'scripted' });
 /** Builds a scene input from scripted agents, reading the same views a live run would send. */
 export function scriptedSettlementInput(previous: World, number: number, agents: ScriptedAgents, fork?: ForkChange): SettlementInput {
+  // Plan and view through the engine the run was recorded with (a rules '3' save uses the frozen copy).
+  const { forkedWorld, prepareSettlement, narratorView, residentView, rulingView, worldTurnView } = engineFor(previous);
   const world = fork ? forkedWorld(previous, number, fork) : previous;
   const plan = prepareSettlement(world, number);
   const extra = fork ? { fork } : {};
@@ -159,10 +161,11 @@ export function scriptedSettlementInput(previous: World, number: number, agents:
 }
 export type { Scene };
 
-/** Plays a settlement offline with scripted agents until the horizon (or a scene limit). */
-export function playScripted(seed: string, setup: SettlementSetup, agents: ScriptedAgents = scripts[setup.script ?? 'quiet'], limit = 4000): Scene[] {
-  const scenes = [baseline(initialSettlement(seed, setup))];
-  while (!settlementComplete(scenes.at(-1)!.state) && scenes.length <= limit) {
+/** Plays a settlement offline with scripted agents until the horizon (or a scene limit). `rules` picks an older engine (tests of old saves). */
+export function playScripted(seed: string, setup: SettlementSetup, agents: ScriptedAgents = scripts[setup.script ?? 'quiet'], limit = 4000, rules = currentEngine.rules): Scene[] {
+  const engine = engineForRules(rules);
+  const scenes = [baseline(engine.initialSettlement(seed, setup))];
+  while (!engine.settlementComplete(scenes.at(-1)!.state) && scenes.length <= limit) {
     const previous = scenes.at(-1)!;
     const input = scriptedSettlementInput(previous.state, scenes.length, agents);
     scenes.push(runScene(previous.state, scenes.length, { decisions: [], rulings: {}, routines: false, settlement: input }).scene);

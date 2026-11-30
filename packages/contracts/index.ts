@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { residents } from './residents.ts';
-import type { HistoryLine as _HistoryLine, Household, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, ForkChange, MomentKind, PauseReason, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
+import type { CodexRevision, HistoryLine as _HistoryLine, Household, KindEntry, Resource, Technique, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, ForkChange, MomentKind, PauseReason, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
 export { residents } from './residents.ts';
 export const materials = ['food', 'water', 'wood', 'reeds', 'clay'] as const;
 export const operations = ['observe', 'move', 'transfer', 'work', 'remove', 'communicate', 'commit', 'propose'] as const;
@@ -304,6 +304,8 @@ export type SettlementRegisters = {
   people?: Record<string, Person>; households?: Record<string, Household>; places?: Record<string, Place>; threads?: Record<string, Thread>;
   settlementRules?: Record<string, SettlementRule>; settlementProjects?: Record<string, SettlementProject>;
   settlementEvents?: Record<string, SettlementEventRecord>; rulingTemplates?: Record<string, RulingTemplate>;
+  /** settlement rules '4': the world codex (resources, kinds, techniques) and its version log. */
+  codexResources?: Record<string, Resource>; codexKinds?: Record<string, KindEntry>; codexTechniques?: Record<string, Technique>; codexRevisions?: Record<string, CodexRevision>;
 };
 export type World = SettlementRegisters & {
   settlement?: SettlementState;

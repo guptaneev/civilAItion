@@ -1,19 +1,20 @@
 import { model, requestLimits } from '../../packages/contracts/index.ts';
 import type { Frontier, Run, Scene, World } from '../../packages/contracts/index.ts';
 import { defaultSettlementSpendCap } from '../../packages/contracts/limits.ts';
-import { narratorSchema, residentTurnSchema, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
+import { narratorSchema, residentTurnSchema, ruleCompileSchema, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 import { providerSchema, settlementReserve, shapeLimits } from '../../packages/agency/provider.ts';
 import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
 import { scripts, scriptedSettlementInput } from '../../packages/scenarios/grain-store.ts';
 import { baseline, runScene } from '../../packages/sim/index.ts';
-import { eraOf, forkedWorld, initialSettlement, prepareSettlement, settlementComplete } from '../../packages/sim/settlement.ts';
+import { eraOf } from '../../packages/sim/settlement.ts';
 import type { SettlementPlan } from '../../packages/sim/settlement.ts';
-import { budgetConfig, defaultCallCost, eraStatus, nextGovernor, planCall, seasonAllowance } from '../../packages/sim/settlement-budget.ts';
+import { currentEngine, engineFor } from '../../packages/sim/settlement-engine.ts';
+import { budgetConfig, defaultCallCost, eraStatus, planCall, seasonAllowance } from '../../packages/sim/settlement-budget.ts';
 import type { Category } from '../../packages/sim/settlement-budget.ts';
 import { placeHistory, placesAt, threadTranscript } from '../../packages/sim/settlement-history.ts';
-import { narratorInstructions, narratorView, residentTurnInstructions, residentView, rulingView, worldRulingInstructions, worldTurnInstructions, worldTurnView } from '../../packages/sim/settlement-views.ts';
+import { narratorInstructions, residentTurnInstructions, worldRulingInstructions, worldTurnInstructions } from '../../packages/sim/settlement-views.ts';
 import { buildMoment, erasAt, forkOptions, markerOf, momentEvents, momentTouches, peopleAt } from '../../packages/sim/settlement-read.ts';
 import { terrains } from '../../packages/sim/settlement-terrain.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
@@ -28,7 +29,7 @@ export const settlementProtocol = digest({
 /** Provider concurrency for settlement-v1 rounds (the legacy default stays 2). */
 export const settlementConcurrency = 4;
 const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
-const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema } as const;
+const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
 
 type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
@@ -53,9 +54,9 @@ export class SettlementRunner {
     }
     const models = { ...defaultModels, ...setup.models };
     return this.store.create({ ...input, engine: 'settlement-v1', settlement: setup, protocol: settlementProtocol, models, ...(spendCap === undefined ? {} : { spendCap }) },
-      [baseline(initialSettlement(input.seed, setup))]);
+      [baseline(currentEngine.initialSettlement(input.seed, setup))]);
   }
-  complete(run: Run, head: Scene): boolean { return settlementComplete(head.state) || run.head >= settlementSceneLimit; }
+  complete(run: Run, head: Scene): boolean { return engineFor(head.state).settlementComplete(head.state) || run.head >= settlementSceneLimit; }
 
   budget(run: Run, world: World) {
     const config = budgetConfig(run.settlement!.years, run.spendCap ?? defaultSettlementSpendCap(run.settlement!.years));
@@ -77,23 +78,26 @@ export class SettlementRunner {
   }
   /** Builds the provider requests a scene needs, from one frozen snapshot. */
   private requests(run: Run, world: World, plan: SettlementPlan): Request[] {
+    // Views and instructions come from the engine (and behavior profile) the run was recorded with.
+    const engine = engineFor(world), instructions = engine.instructions(world);
+    const { residentView, rulingView, narratorView, worldTurnView } = engine;
     if (plan.kind === 'round') return plan.turns.map(turn => {
       const contested = turn.reasons.map(reason => /thread ([\w:-]+)/.exec(reason)?.[1]).find(id => id && world.threads?.[id]?.tier === 'contested');
       // Succession, handovers and coming of age draw on the exempt pool.
       const category: Category = turn.reasons.some(reason => /succession|heir|hand over|came of age|now hold seat/i.test(reason)) ? { kind: 'exempt' } : contested ? { kind: 'crisis', id: contested } : { kind: 'normal' };
-      return { binding: turn.id, shape: 'resident_turn' as const, instructions: residentTurnInstructions, view: residentView(world, turn), category,
+      return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category,
         slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = result; } };
     });
-    const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: worldRulingInstructions, view: rulingView(world, request),
+    const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: instructions.ruling, view: rulingView(world, request),
       category: { kind: 'normal' as const }, slot: input => input.rulings[request.key], save: (input, result) => { input.rulings[request.key] = result; } }));
     if (plan.narration) {
       const era = plan.narration.era;
-      requests.push({ binding: plan.narration.id, shape: 'narrator', instructions: narratorInstructions, view: narratorView(world, era), category: { kind: 'exempt' },
+      requests.push({ binding: plan.narration.id, shape: 'narrator', instructions: instructions.narrator, view: narratorView(world, era), category: { kind: 'exempt' },
         slot: input => input.narration, save: (input, result) => { input.narration = result; } });
     }
     if (plan.worldTurn) {
       const threatened = Object.values(world.households ?? {}).some(house => house.unmet > 0);
-      requests.push({ binding: plan.worldTurn.id, shape: 'world_turn', instructions: worldTurnInstructions, view: worldTurnView(world),
+      requests.push({ binding: plan.worldTurn.id, shape: 'world_turn', instructions: instructions.worldTurn, view: worldTurnView(world),
         category: threatened ? { kind: 'crisis', id: 'world:' + world.settlement!.clock.year } : { kind: 'normal' },
         slot: input => input.worldTurn, save: (input, result) => { input.worldTurn = result; } });
     }
@@ -111,12 +115,13 @@ export class SettlementRunner {
     const stored = this.store.frontier(run.id);
     const { config } = this.budget(run, previous);
     const budget = stored?.settlement?.budget ?? this.note(run, previous);
-    const base = fork ? forkedWorld(previous, next, fork) : previous;
+    const engine = engineFor(previous);
+    const base = fork ? engine.forkedWorld(previous, next, fork) : previous;
     // Plan from the world as the engine will see it once the note is applied (thrift and this season's pacing allowance).
-    const governor = nextGovernor(base.settlement!.governor, budget, base.minute);
+    const governor = engine.nextGovernor(base.settlement!.governor, budget, base.minute);
     const world: World = budget.thrift === base.settlement!.thrift && governor === base.settlement!.governor ? base
       : { ...base, settlement: { ...base.settlement!, thrift: budget.thrift, governor } };
-    const plan = prepareSettlement(world, next);
+    const plan = engine.prepareSettlement(world, next);
     const frontier: Frontier = stored ?? { scene: next, minute: previous.minute, stage: 'decisions-pending', turns: [], rulings: {},
       settlement: { kind: plan.kind, turns: {}, rulings: {}, budget, ...(fork ? { fork } : {}) } };
     const input = frontier.settlement!;
@@ -235,8 +240,9 @@ export class SettlementRunner {
   fork(run: Run, at: number, label: string, mode: Run['mode'], change: ForkChange) {
     const scene = this.store.scene(run.id, at);
     if (!scene) throw new StoreError('missing_scene', 'That revision is unavailable.');
-    if (settlementComplete(scene.state)) throw new StoreError('invalid_fork', 'That scene is at the end of the run; fork from an earlier one.');
-    try { forkedWorld(scene.state, at + 1, change); }
+    const engine = engineFor(scene.state);
+    if (engine.settlementComplete(scene.state)) throw new StoreError('invalid_fork', 'That scene is at the end of the run; fork from an earlier one.');
+    try { engine.forkedWorld(scene.state, at + 1, change); }
     catch (failure) { throw new StoreError('invalid_fork', failure instanceof Error ? failure.message : 'The change does not apply at that scene.'); }
     let settlement = run.settlement!;
     if (at === run.first && change.kind === 'hazard') settlement = { ...settlement, hazard: change.hazard };

@@ -16,6 +16,8 @@
     "start": "node --env-file-if-exists=.env apps/server/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
+    "test:settlement": "node --test tests/settlement*.test.ts tests/legacy-saves.test.ts",
+    "test:settlement:fast": "node --test --test-skip-pattern=\"100-year\" tests/settlement*.test.ts tests/legacy-saves.test.ts",
     "test:e2e": "playwright test",
     "eval:replay": "node tests/evals/run.ts replay",
     "smoke:openai": "node --env-file-if-exists=.env tests/evals/run.ts smoke",

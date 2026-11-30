@@ -74,7 +74,7 @@ export function setRelationship(founder: FounderProfile, seat: SeatId, score: nu
   const others = founder.relationships.filter(relationship => relationship.seat !== seat);
   const keep = score !== 0 || !!note;
   const row = note ? { seat, score, note } : { seat, score };
-  const relationships = keep ? [...others, row].sort((a, b) => seatIds.indexOf(a.seat) - seatIds.indexOf(b.seat)) : others;
+  const relationships = keep ? [...others, row].sort((a, b) => (seatIds as readonly string[]).indexOf(a.seat) - (seatIds as readonly string[]).indexOf(b.seat)) : others;
   return { ...founder, relationships };
 }
 

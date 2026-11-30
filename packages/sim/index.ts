@@ -10,7 +10,7 @@ import { applyCollaboration, collaborationTimes, runCollaborations, shareProposa
 import { Journal, reduce, worldHash } from './journal.ts';
 import { chronicleParticipants } from '../contracts/chronicle.ts';
 import { prepareChronicle, runChronicle } from './chronicle.ts';
-import { runSettlement } from './settlement.ts';
+import { engineFor } from './settlement-engine.ts';
 
 const entries = Object.values;
 function reduction(world: World, site: string) {
@@ -339,7 +339,8 @@ export function prepareScene(previous: World, number: number, rulings: SceneInpu
 export function runScene(previous: World, number: number, input: SceneInput): { scene: Scene; trials: Map<string, Trial>; proposals: Map<string, Plan> } {
   if (previous.engine === 'settlement-v1') {
     if (!input.settlement) throw new Error('A settlement-v1 scene needs settlement input.');
-    return { scene: runSettlement(previous, number, input.settlement), trials: new Map(), proposals: new Map() };
+    // Each save replays through the engine its rules version was recorded with (rules '3': the frozen copy).
+    return { scene: engineFor(previous).runSettlement(previous, number, input.settlement), trials: new Map(), proposals: new Map() };
   }
   if (previous.chronicle) return { scene: runChronicle(previous, number, input), trials: new Map(), proposals: new Map() };
   const { journal, turns, trials } = prepareScene(previous, number, input.rulings, input.intervention);

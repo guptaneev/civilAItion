@@ -1,12 +1,13 @@
 import type { World } from '../contracts/index.ts';
-import { adultAge, seatIds } from '../contracts/settlement.ts';
-import type { Person, SeatId } from '../contracts/settlement.ts';
+import type { FounderProfile, Person, SeatId } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
-import type { Ctx } from './settlement.ts';
+import { householdEmptied, succeed } from './settlement-actions.ts';
 import {
-  ageOf, callable, householdEmptied, householdName, isAdult, line, nameOf, newPerson, placeOwnerVoices, remember, seatHolderOf, seatHolders, slug, st, succeed,
-  successionRuleId, uniqueId, w, wake,
-} from './settlement.ts';
+  ageOf, householdName, isAdult, line, nameOf, placeOwnerVoices, remember, seatHolderOf, seatHolders, seatOrder, slug, st, successionRuleId, uniqueId, w, wake,
+} from './settlement-core.ts';
+import type { Ctx } from './settlement-core.ts';
+import { adultAge, birthChance, carerMaxAge, causeAges, departure, mortality } from './settlement-laws.ts';
+import { callable } from './settlement-threads.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -20,22 +21,28 @@ export function tally(world: World, key: Tally) {
   s.demography[key]++;
 }
 const chance = (seed: string, key: string) => (seedNumber(seed + ':people:' + key) % 10000) / 10000;
+/** P1 and P2 are laws (settlement-laws.ts); re-exported here for existing callers. */
+export { birthChance, mortality };
 
-/** Yearly chance of death by age, raised by short seasons (worst for the very young and old) and by having no one to care for you. */
-export function mortality(age: number, shortSeasons: number, alone: boolean) {
-  const base = age < 1 ? .03 : age < 5 ? .01 : age < 50 ? .004 : age < 60 ? .012 : age < 70 ? .03 : age < 80 ? .08 : .2;
-  const hunger = 1 + (age < 5 || age >= 60 ? .6 : .3) * Math.min(4, shortSeasons);
-  const care = alone && (age < 10 || age >= 70) ? 1.5 : 1;
-  return Math.min(.9, base * hunger * care);
+export function newPerson(id: string, name: string, born: number, household: string, seat: SeatId | null, profile?: FounderProfile, generation = 1): Person {
+  // HARDCODED P8 -> residents: newborns and newcomers start blank (no values, temperament or skills); Stream B forms them from parents and teachers.
+  return {
+    id, name, born, household, seat, parents: [], children: [], alive: true, died: null, roles: [], generation,
+    values: profile?.values ?? [], temperament: profile?.temperament ?? '',
+    skills: Object.fromEntries((profile?.skills ?? []).map(skill => [skill.name.toLowerCase(), { level: skill.level, teacher: null, year: 0 }])),
+    memory: { relationships: {}, notes: [], openMatters: [], events: [], feedback: [], inbox: [], stances: {}, promises: [], handover: null },
+  };
 }
+
+// HARDCODED P3 -> world: 5 free camp places per household, each dwelling counted at 2 to 8 (half when damaged).
 /** Room for people: the camp shelter every household starts with (about five), plus the dwellings it owns. */
 export function housing(world: World, house: string) {
   const dwellings = Object.values(world.places ?? {}).filter(place => place.archetype === 'dwelling' && ['in_use', 'damaged'].includes(place.status) &&
     place.owners.some(owner => owner.kind === 'household' && owner.id === house));
   return 5 + dwellings.reduce((sum, place) => sum + Math.min(8, Math.max(2, place.capacity)) * (place.status === 'damaged' ? .5 : 1), 0);
 }
-export const birthChance = (shortSeasons: number, crowded: boolean) => .25 * (shortSeasons >= 2 ? .3 : shortSeasons === 1 ? .7 : 1) * (crowded ? .35 : 1);
 
+// HARDCODED P7 -> residents: children are named from 24 syllables (Stream B: parents name them on the birth wake).
 const syllables = ['ar', 'be', 'cal', 'da', 'el', 'fen', 'ga', 'hal', 'is', 'jo', 'ka', 'lin', 'ma', 'nor', 'os', 'pe', 'ra', 'sel', 'ta', 'ul', 'ver', 'wen', 'yr', 'zo'];
 function childName(world: World, key: string) {
   const a = seedNumber(world.seed + ':name:' + key), b = seedNumber(world.seed + ':name2:' + key);
@@ -43,6 +50,7 @@ function childName(world: World, key: string) {
   return name[0].toUpperCase() + name.slice(1);
 }
 const related = (world: World, a: Person, b: Person) => a.parents.includes(b.id) || b.parents.includes(a.id) || a.parents.some(id => b.parents.includes(id));
+// HARDCODED P4 -> residents: couples form automatically from unrelated adults aged 18 to 45 in one household.
 /** A pair of unrelated adults of child-bearing age sharing a household. Who lives with whom is the residents' choice. */
 function couple(world: World, house: string): [Person, Person] | null {
   const adults = (world.households![house].members.map(id => world.people![id]).filter(person => person?.alive && ageOf(world, person) >= 18 && ageOf(world, person) <= 45))
@@ -82,7 +90,7 @@ export function die(ctx: Ctx, id: string, cause: string, departure = false) {
     tally(draft, departure ? 'departures' : 'deaths');
     s.wakes = s.wakes.filter(item => item.person !== id);
     for (const thread of Object.values(draft.threads ?? {})) if (thread.awaiting.includes(id)) thread.awaiting = thread.awaiting.filter(item => item !== id);
-    for (const seat of seatIds) if (s.seats[seat].heir === id) {
+    for (const seat of seatOrder(draft)) if (s.seats[seat].heir === id) {
       s.seats[seat].heir = null;
       wake(draft, s.seats[seat].holder, 'Your named heir ' + record.name + (departure ? ' left' : ' died') + '.', seat, null, 'succession');
     }
@@ -118,7 +126,7 @@ export function closeOutDying(ctx: Ctx, called: Set<string>) {
 }
 function causeOf(world: World, person: Person) {
   const age = ageOf(world, person), short = world.households?.[person.household]?.shortSeasons ?? 0;
-  return short >= 2 ? 'hunger and illness' : age >= 60 ? 'old age' : age < 5 ? 'a childhood illness' : 'illness';
+  return short >= causeAges.hungerSeasons ? 'hunger and illness' : age >= causeAges.old ? 'old age' : age < causeAges.child ? 'a childhood illness' : 'illness';
 }
 
 /** Once a year: coming of age, deaths, births and departures. */
@@ -141,7 +149,7 @@ export function yearEnd(ctx: Ctx, year: number) {
     if (!world.people![person.id].alive) continue;
     const house = world.households![person.household];
     const age = ageOf(world, person);
-    const carers = house.members.filter(id => id !== person.id && world.people![id]?.alive && ageOf(world, world.people![id]) >= adultAge && ageOf(world, world.people![id]) < 70).length;
+    const carers = house.members.filter(id => id !== person.id && world.people![id]?.alive && ageOf(world, world.people![id]) >= adultAge && ageOf(world, world.people![id]) < carerMaxAge).length;
     if (chance(seed, 'death:' + person.id + ':' + year) >= mortality(age, house.shortSeasons ?? 0, carers === 0)) continue;
     const s = st(world);
     if (person.seat && (s.exempt?.used ?? 0) < (s.exempt?.cap ?? 0)) {
@@ -177,14 +185,14 @@ export function yearEnd(ctx: Ctx, year: number) {
   for (const house of Object.values(w(ctx).households ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
     const world = w(ctx);
     const living = house.members.filter(id => world.people![id]?.alive);
-    const crowded = living.length > housing(world, house.id) + 2;
+    const crowded = living.length > housing(world, house.id) + departure.crowdMargin;
     const short = house.shortSeasons ?? 0;
-    if (short < 3 && !crowded) continue;
+    if (short < departure.hungerSeasons && !crowded) continue;
     for (const id of living) {
       const person = w(ctx).people![id];
       const age = ageOf(w(ctx), person);
-      if (person.seat || age < adultAge || age > 40) continue;
-      if (chance(seed, 'leave:' + id + ':' + year) < (short >= 3 ? .2 : .1)) die(ctx, id, short >= 3 ? 'hunger' : 'no room at home', true);
+      if (person.seat || age < adultAge || age > departure.maxAge) continue;
+      if (chance(seed, 'leave:' + id + ':' + year) < (short >= departure.hungerSeasons ? departure.hungerChance : departure.crowdChance)) die(ctx, id, short >= departure.hungerSeasons ? 'hunger' : 'no room at home', true);
     }
   }
   if (Object.values(w(ctx).households ?? {}).some(house => house.shortSeasons && house.members.some(id => w(ctx).people![id]?.alive))) {

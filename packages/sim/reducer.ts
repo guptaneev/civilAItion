@@ -1,7 +1,9 @@
 import type { World, WorldEvent } from '../contracts/index.ts';
 
 export const registers = ['actors', 'lots', 'messages', 'projects', 'agreements', 'receipts', 'decisions', 'precedents', 'collaborations',
-  'people', 'households', 'places', 'threads', 'settlementRules', 'settlementProjects', 'settlementEvents', 'rulingTemplates'] as const;
+  'people', 'households', 'places', 'threads', 'settlementRules', 'settlementProjects', 'settlementEvents', 'rulingTemplates',
+  // settlement rules '4': the world codex (Stream A). Worlds without these keys hash exactly as before.
+  'codexResources', 'codexKinds', 'codexTechniques', 'codexRevisions'] as const;
 export function reduce(world: World, event: WorldEvent): World {
   const { chronicleDelta, ...change } = event.change;
   const next: World = { ...world, ...change, actors: { ...world.actors, ...change.actors } };

@@ -17,7 +17,7 @@ import type { Trial } from '../../packages/adjudication/index.ts';
 import { settlementSceneLimit } from '../../packages/contracts/settlement.ts';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { SettlementRunner } from './settlement.ts';
-import { settlementComplete } from '../../packages/sim/settlement.ts';
+import { engineFor } from '../../packages/sim/settlement-engine.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { importSettlement } from '../../packages/store/portable.ts';
@@ -190,7 +190,7 @@ export class Simulation {
     this.publish(id);
   }
   private completionReason(run: Run, scene: Scene): CompletionReason | null {
-    if (scene.state.engine === 'settlement-v1') return settlementComplete(scene.state) ? 'horizon' : run.head >= settlementSceneLimit ? 'scene_limit' : run.mode === 'recorded' ? 'recording_end' : null;
+    if (scene.state.engine === 'settlement-v1') return engineFor(scene.state).settlementComplete(scene.state) ? 'horizon' : run.head >= settlementSceneLimit ? 'scene_limit' : run.mode === 'recorded' ? 'recording_end' : null;
     if (scene.state.chronicle?.society && scene.state.chronicle.collapseYear !== null) return 'collapse';
     if (scene.minute >= scene.state.horizon) return 'horizon';
     if (run.head >= (scene.state.attention === 'batched-v2' ? maxSceneRevision : mechanics.maxScenes)) return 'scene_limit';

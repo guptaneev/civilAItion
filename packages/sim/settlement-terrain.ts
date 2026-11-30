@@ -8,6 +8,7 @@ export type TerrainPreset = { id: string; name: string; description: string; zon
 const zone = (id: string, name: string, center: [number, number], exposure: number, slots: number, description: string): Zone =>
   ({ id, name, center, exposure, slots, description, claimedBy: [] });
 
+// HARDCODED W8 -> world: three hand-made terrains (presets stay; Stream A adds a world-described terrain).
 export const terrains: Record<string, TerrainPreset> = {
   'river-bend': {
     id: 'river-bend', name: 'River bend', description: 'A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.',
