@@ -187,6 +187,11 @@ export function yearEnd(ctx: Ctx, year: number) {
       if (chance(seed, 'leave:' + id + ':' + year) < (short >= 3 ? .2 : .1)) die(ctx, id, short >= 3 ? 'hunger' : 'no room at home', true);
     }
   }
+  if (Object.values(w(ctx).households ?? {}).some(house => house.shortSeasons && house.members.some(id => w(ctx).people![id]?.alive))) {
+    ctx.journal.emit({ category: 'world', title: 'A year with shortage', detail: 'Year ' + year + ': at least one household went short.' }, draft => {
+      st(draft).counters.shortYears = (st(draft).counters.shortYears ?? 0) + 1;
+    });
+  }
   const world = w(ctx);
   const stale = st(world).wakes.some(item => item.kind === 'coming_of_age' && !world.people![item.person]?.seat && !callable(world, item.person));
   if (stale || Object.values(world.households ?? {}).some(house => house.shortSeasons)) ctx.journal.emit({ category: 'world', title: 'Year ' + year + ' tallied', detail: 'Short seasons reset for the new year.' }, draft => {

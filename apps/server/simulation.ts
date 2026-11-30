@@ -18,6 +18,27 @@ import { settlementSceneLimit } from '../../packages/contracts/settlement.ts';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { SettlementRunner } from './settlement.ts';
 import { settlementComplete } from '../../packages/sim/settlement.ts';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { importSettlement } from '../../packages/store/portable.ts';
+
+/** Recorded starters (settlement-v1 exports in packages/scenarios/recordings), playable with no key. */
+export const recordingsDirectory = fileURLToPath(new URL('../../packages/scenarios/recordings/', import.meta.url));
+export function loadSettlementRecordings(store: Store, directory = recordingsDirectory) {
+  if (!existsSync(directory)) return [];
+  const loaded: string[] = [];
+  for (const file of readdirSync(directory).filter(name => /^[a-z0-9-]{1,60}\.json$/.test(name)).sort()) {
+    const id = 'starter-' + file.replace(/\.json$/, '');
+    if (store.run(id)) { loaded.push(id); continue; }
+    try {
+      const document = JSON.parse(readFileSync(directory + file, 'utf8')) as { run?: { label?: string } };
+      importSettlement(store, document, { id, mode: 'recorded', label: String(document.run?.label ?? id).slice(0, 80) });
+      loaded.push(id);
+    }
+    catch (failure) { console.error('Skipped recording ' + file + ': ' + (failure instanceof Error ? failure.message : failure)); }
+  }
+  return loaded;
+}
 
 export const emergentProtocol = digest({
   kernel: 'emergent-v1', ecology: 'renewable-v1', attention: 'batched-v2', collaboration: 'v2', journal: 'structured-assessment-v1', model,
@@ -49,6 +70,7 @@ export class Simulation {
     this.store = store; this.provider = provider; this.clock = clock;
     this.settlement = new SettlementRunner(store, provider);
     this.recorded = fixtures ? openRecording() : [];
+    loadSettlementRecordings(this.store);
     if (fixtures && !this.store.run(settlementDemoId)) this.store.create({ label: riverbankName, seed: demoSeed, mode: 'recorded', variant: 'riverbank', policy: 'selective', rules: [], cap: 100 },
       this.recorded.slice(0, demoCheckpoint + 1), { id: settlementDemoId });
   }

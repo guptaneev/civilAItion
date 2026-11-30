@@ -26,7 +26,9 @@
     "eval:connected": "node tests/evals/connected-study.ts",
     "import:save": "node --env-file-if-exists=.env tests/evals/import.ts",
     "rule:review-protection": "node tests/evals/review-protection.ts",
-    "scenario:grain-store": "node tests/evals/grain-store.ts"
+    "scenario:grain-store": "node tests/evals/grain-store.ts",
+    "eval:settlement": "node --env-file-if-exists=.env tests/evals/settlement-study.ts",
+    "record:settlement": "node tests/evals/settlement-record.ts"
   },
   "dependencies": {
     "fastify": "5.12.8",

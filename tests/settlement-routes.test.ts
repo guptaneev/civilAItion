@@ -130,3 +130,33 @@ test('starter scenarios are served as starting conditions', async () => {
     assert.equal(bad.statusCode, 409);
   } finally { await app.close(); }
 });
+
+test('a settlement export imports after replay, and recorded starters load for players with no key', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { importSettlement } = await import('../packages/store/portable.ts');
+  const { loadSettlementRecordings } = await import('../apps/server/simulation.ts');
+  const { app, post, finish, simulation, store } = await harness();
+  try {
+    const run = (await post('/saves', settings)).json().result;
+    await finish(run.id);
+    const exported = simulation.export(run.id) as { run: Record<string, unknown>; scenes: { input: { settlement?: { turns: Record<string, { value?: { note: unknown } }> } } }[] };
+    const imported = importSettlement(store, exported);
+    assert.equal(imported.mode, 'recorded');
+    assert.equal(store.scene(imported.id, imported.head)!.hash, store.scene(run.id, store.run(run.id)!.head)!.hash);
+    const tampered = structuredClone(exported);
+    const turn = Object.values(tampered.scenes[1].input.settlement!.turns)[0];
+    turn.value!.note = { kind: 'hope', text: 'forged', about: null };
+    assert.throws(() => importSettlement(store, tampered), /Replay does not reproduce|Recorded input differs/);
+    const directory = mkdtempSync(join(tmpdir(), 'civil-recordings-'));
+    writeFileSync(join(directory, 'riverbank.json'), JSON.stringify({ ...exported, run: { ...exported.run, label: 'Riverbank (recorded)' } }));
+    const fresh = buildServer({ database: ':memory:', fixtures: false });
+    try {
+      assert.deepEqual(loadSettlementRecordings(fresh.store, directory + '/'), ['starter-riverbank']);
+      const listed = fresh.store.run('starter-riverbank')!;
+      assert.equal(listed.label, 'Riverbank (recorded)');
+      assert.equal(fresh.simulation.status('starter-riverbank').complete, true);
+    } finally { await fresh.app.close(); }
+  } finally { await app.close(); }
+});

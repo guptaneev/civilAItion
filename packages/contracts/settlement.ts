@@ -283,7 +283,9 @@ export type SettlementState = {
   thrift: boolean;
   counters: { rounds: number; seasons: number; residentTurns: number; rulingsRequested: number; rulingsFromTemplate: number; worldTurns: number; tooSmall: number; rejectedRulings: number;
     /** Season scenes (one scene may batch several quiet seasons). */
-    batches?: number; autoAccepted?: number };
+    batches?: number; autoAccepted?: number;
+    /** Years in which at least one household went short. */
+    shortYears?: number };
   /** Trigger-usefulness tally: how often each wake kind called a resident, and how often that turn changed state. */
   triggers?: Record<string, { wakes: number; changed: number }>;
   /** Phase 4: extra-voice turns (capped at 100 a century) and exempt turns for coming of age and handovers (50 a century). */

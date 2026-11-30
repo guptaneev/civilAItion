@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { maxSceneRevision, requestLimits, decisionSchema, emergentSetupSchema, interventionSchema, residentSchema, rulingSchema, variants, worldInterpretationRecordSchema } from '../contracts/index.ts';
 import type { Scene } from '../contracts/index.ts';
+import { forkChangeSchema, narratorSchema, residentTurnSchema, settlementSceneLimit, settlementSetupSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
+import type { SettlementInput } from '../contracts/settlement.ts';
+import { initialSettlement } from '../sim/settlement.ts';
 import { validateReviewedProtection } from '../adjudication/protection-rules.ts';
 import { validateRule } from '../adjudication/index.ts';
 import { digest, initialWorld } from '../scenarios/index.ts';
@@ -55,4 +58,47 @@ export function importRecording(store: Store, document: unknown) {
     scenes.push(scene);
   }
   return store.create({ ...file.run, label: (file.run.label + ' (imported)').slice(0, 80), rules, mode: 'scripted' }, scenes);
+}
+
+// ---------------------------------------------------------------- settlement-v1 exports
+
+const call = <T extends z.ZodType>(value: T) => z.strictObject({ value: value.optional(), error: z.string().max(2000).optional(), attempts: z.array(z.number().int().positive()).max(16), source: z.enum(['provider', 'scripted']) });
+const settlementInput = z.strictObject({
+  kind: z.enum(['round', 'season']),
+  turns: z.record(z.string().max(120), call(residentTurnSchema)),
+  rulings: z.record(z.string().max(200), call(worldRulingSchema)),
+  worldTurn: call(worldTurnSchema).optional(),
+  narration: call(narratorSchema).optional(),
+  budget: z.strictObject({ thrift: z.boolean(), era: z.number().int().min(0).max(20) }).optional(),
+  fork: forkChangeSchema.optional(),
+});
+const settlementManifest = z.object({
+  format: z.literal('civilAItion/1'),
+  run: z.object({
+    engine: z.literal('settlement-v1'), settlement: settlementSetupSchema, label: z.string().min(1).max(80), seed: z.string().min(1).max(64), variant: z.enum(variants),
+    policy: z.enum(['selective', 'rules-only']), cap: z.number().int().min(1).max(requestLimits.run), head: z.number().int().min(0).max(settlementSceneLimit),
+    models: z.object({ resident: z.string(), world: z.string(), narrator: z.string() }).optional(), protocol: z.string().max(80).optional(),
+  }),
+  scenes: z.array(z.object({
+    number: z.number().int().min(0).max(settlementSceneLimit), minute: z.number().int().nonnegative(), hash: z.string().regex(/^[a-f0-9]{64}$/),
+    input: z.object({ decisions: z.array(z.never()).max(0), rulings: z.object({}).strict(), routines: z.boolean(), settlement: settlementInput.optional() }),
+    inputHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), journalHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  })).min(1).max(settlementSceneLimit + 1),
+});
+/** Imports a settlement-v1 export (a recorded starter or a shared run) after replaying every scene and checking its hashes. */
+export function importSettlement(store: Store, document: unknown, options: { id?: string; label?: string; mode?: 'recorded' | 'scripted' } = {}) {
+  const file = settlementManifest.parse(document);
+  if (file.run.head !== file.scenes.length - 1) throw new Error('The export does not include its stated final scene.');
+  const scenes: Scene[] = [];
+  for (const [index, record] of file.scenes.entries()) {
+    if (record.number !== index) throw new Error('The export has a missing or unordered scene.');
+    const input = record.input as unknown as Scene['input'] & { settlement?: SettlementInput };
+    const scene = index === 0 ? baseline(initialSettlement(file.run.seed, file.run.settlement)) : runScene(scenes[index - 1].state, index, input).scene;
+    if (scene.hash !== record.hash || scene.minute !== record.minute) throw new Error('Replay does not reproduce scene ' + index + '.');
+    if (record.inputHash && index > 0 && record.inputHash !== digest(record.input)) throw new Error('Recorded input differs at scene ' + index + '.');
+    if (record.journalHash && record.journalHash !== digest(scene.events)) throw new Error('Replay does not reproduce journal evidence at scene ' + index + '.');
+    scenes.push(scene);
+  }
+  const { head: _head, ...run } = file.run;
+  return store.create({ ...run, rules: [], label: options.label ?? (file.run.label + ' (imported)').slice(0, 80), mode: options.mode ?? 'recorded' }, scenes, options.id ? { id: options.id } : {});
 }

@@ -22,6 +22,7 @@ export function settlementTransport(agents: ScriptedAgents = scripts['grain-stor
     else if (name === 'civil_resident_turn_v1') value = agents.resident(view);
     else if (name === 'civil_world_ruling_v1') value = agents.ruling(view);
     else if (name === 'civil_world_turn_v1') value = agents.worldTurn(view);
+    else if (name === 'civil_narrator_v1' && agents.narrator) value = agents.narrator(view);
     else throw new Error('Unexpected inference schema ' + name);
     if (options.mutate) value = options.mutate(name, value);
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }], usage: settlementUsage },

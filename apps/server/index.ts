@@ -90,7 +90,7 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
   }
 
   app.get(api + '/session', async () => ({ token, demo: fixtures ? 'riverbank-demo' : null, fixtures, societyVersion: 'v3', emergentProtocol }));
-  app.get(api + '/saves', async () => ({ saves: store.list().filter(run => fixtures || (run.mode === 'live' && run.label !== 'OpenAI smoke test')) }));
+  app.get(api + '/saves', async () => ({ saves: store.list().filter(run => fixtures || (run.mode === 'live' && run.label !== 'OpenAI smoke test') || (run.mode === 'recorded' && run.engine === 'settlement-v1')) }));
   post('/saves', command.extend({
     label: z.string().trim().min(1).max(80), seed: z.string().trim().min(1).max(64),
     mode: z.enum(['scripted', 'live']), variant: z.enum(variants), policy: z.enum(['selective', 'rules-only']),
