@@ -312,3 +312,14 @@ Every request above is closed. One line each, in the order they appear.
   - New soft gate `duplicateAgreements`.
   - The echo gates now mask view names and ids out of feedback and engine messages. A reference is not codex echo: something the initiative acts on, or something the household owns, keeps, works or holds.
   - The study report opens with each run's population, food-per-person and death lines. It also reports per-class latency and a projected wall clock (`tests/evals/settlement-latency.ts`).
+
+## Wave 4
+
+### From W4-world (repairable rulings, visible food, never-built sites)
+- **For the viewer QA agent (owner of `apps/viewer/*`, `settlement-read.ts`, `settlement-history.ts`).** Runs from profile v6 mark a planned site abandoned before any work started with `Place.neverStood = true`: ruled infeasible, folded into a stalled site of the same kind, or stalled ("the world could not rule on it (<the validator's problems>)") and left for two years. In live check 3, run ec32a2 ended with 63 such kindless "?|abandoned" places and run 09c044 with 7; every one was drawn as a ruin. Please:
+  - leave `neverStood` places out of the map (`placesAt`, or filter in `SettlementMap`/`terrain.ts`) while keeping their history reachable by id (`placeHistory`); their last history line already says why;
+  - in `play.ts` `diffPlaces`, describe a planned place that drops off the list as "abandoned before it stood", not "no longer recorded";
+  - in `eraHighlights` counts, don't count `neverStood` sites as `abandoned` (or count them separately). `SettlementRunner.metrics` now reports `abandoned` without them and a separate `neverStood` count.
+  - Older saves have no `neverStood`; for them, `status === 'abandoned' && built === null && !kind` with no `planned` line that carries `odds` is the same set, if you want them hidden too.
+- **For the integrator.** The world-ruling shape is `civil_world_ruling_v4` (`settlementVersions.ruling` '4'); recorded answers still parse through the open `worldRulingSchema`. Profile `default` v6 changes only `worldRulingInstructions` (v5 archived). E29 is new (see `docs/hardcoded-rules.md`).
+

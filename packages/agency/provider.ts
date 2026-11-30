@@ -34,7 +34,8 @@ function settlementShapeTable() {
   const codex = {
     // v2: the ruling names a codex kind (existing id or a new entry, plus made resources); the turn carries open events with effects and corrections.
     // v3: resource ids are open (any codex resource, E1); world-turn events may bring outsiders who trade (E12).
-    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v3', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
+    // v4 (wave 4, E29): effect kinds are the validator's physical kinds (an enum); targets, holdings, capacity and costs are described as the validator reads them.
+    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v4', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
     world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v3', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
     // One call at founding when the player describes a terrain in a line; the result is recorded in the setup (terrainSpec).
     world_terrain: { schema: worldTerrainSchema, name: 'civil_world_terrain_v1', visible: 1800, reasoning: 900, max: 2700, input: 40_000, purpose: 'world' },

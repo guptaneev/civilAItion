@@ -114,12 +114,21 @@ test('the validator only allows physical effects and rejects a ruling that edits
   const project = Object.values(current().settlementProjects!)[0];
   assert.equal(project.status, 'awaiting_ruling');
   play({}, { ruling: () => editsAgreement });
+  // E29 (wave 4): the first validator rejection is a repair ask, counted, that does not count toward the stall.
+  const repairing = current().settlementProjects![project.id];
+  assert.equal(repairing.status, 'awaiting_ruling');
+  assert.equal(repairing.rejections, 0);
+  assert.equal(repairing.repairs, 1);
+  assert.equal(current().settlement!.counters.rulingRepairs, 1);
+  assert.match(repairing.rejected!.problems.join(' '), /would change an agreement/);
+  play({}, { ruling: () => editsAgreement });
   const rejected = current().settlementProjects![project.id];
   assert.equal(rejected.status, 'awaiting_ruling');
   assert.equal(rejected.rejections, 1);
   assert.deepEqual(current().rulingTemplates, {}, 'a rejected ruling is never cached');
   play({}, { ruling: () => editsAgreement });
   assert.equal(current().settlementProjects![project.id].status, 'stalled');
+  assert.match(current().settlementProjects![project.id].stall!.reason, /could not rule on it \(Effect "agreement" would change an agreement/);
   assert.ok(current().settlement!.wakes.some(item => item.person === 'ari' && /could not rule/.test(item.reason)));
 });
 

@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -71,6 +71,10 @@ export function baselineYield(world: World) {
 
 // ---------------------------------------------------------------- validation
 
+/** Wave 4 (E29): runs recorded from profile v6 on get the wave-4 ruling rules and the repair-ready problem wording. */
+export const wave4Rulings = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave4ProfileVersion;
+/** Wave 4: a problem line with the exact fix the validator accepts, for runs from profile v6 (older runs keep the old line). */
+const hinted = (world: World, text: string, hint: string) => wave4Rulings(world) ? text.slice(0, -1) + '; ' + hint : text;
 const knownResource = (world: World, extra: ResourceDraft[], id: string) => !!world.codexResources?.[id] || extra.some(item => item.id === id);
 const landResource = (world: World, extra: ResourceDraft[], id: string) => (world.codexResources?.[id]?.zones.length ?? extra.find(item => item.id === id)?.zones.length ?? 0) > 0;
 const total = (items: { amount: number }[]) => items.reduce((sum, item) => sum + item.amount, 0);
@@ -95,7 +99,8 @@ export function validateKind(world: World, draft: KindDraft, extra: ResourceDraf
   const problems: string[] = [];
   const tier = techTier(world);
   for (const item of [...draft.cost, ...draft.upkeep, ...draft.inputs, ...draft.outputs]) if (!knownResource(world, extra, item.resource)) problems.push('Kind ' + draft.id + ' names unknown resource ' + item.resource + '.');
-  for (const id of draft.holds) if (!knownResource(world, extra, id)) problems.push('Kind ' + draft.id + ' holds unknown resource ' + id + '.');
+  for (const id of draft.holds) if (!knownResource(world, extra, id)) problems.push(hinted(world, 'Kind ' + draft.id + ' holds unknown resource ' + id + '.',
+    'holds names codex resource ids only; people it shelters are its capacity, with relieves including shelter.'));
   if (draft.outputs.length && !draft.inputs.length && draft.operators === 0) problems.push('Kind ' + draft.id + ' makes something from nothing: outputs need inputs or workers.');
   const made = draft.outputs.filter(item => !landResource(world, extra, item.resource));
   if (made.length && !draft.inputs.length) problems.push('Kind ' + draft.id + ' makes ' + made.map(item => item.resource).join(', ') + ' with no inputs; only land resources come from work alone.');
@@ -104,7 +109,8 @@ export function validateKind(world: World, draft: KindDraft, extra: ResourceDraf
   if (perSeason > bound + tolerance) problems.push('Kind ' + draft.id + ' would produce ' + round2(perSeason) + ' a season; at tier ' + tier + ' the most is ' + round2(bound) + ' (its inputs plus ' + kindBounds.outputMultiple[tier] + 'x the wild yield per worker).');
   if (draft.capacity > kindBounds.capacityCap[tier]) problems.push('Kind ' + draft.id + ' capacity ' + draft.capacity + ' is over the tier ' + tier + ' cap of ' + kindBounds.capacityCap[tier] + '.');
   if (draft.operators > kindBounds.maxOperators) problems.push('Kind ' + draft.id + ' needs too many workers.');
-  if (draft.relieves.includes('shelter') && draft.capacity <= 0) problems.push('Kind ' + draft.id + ' relieves shelter but shelters no one.');
+  if (draft.relieves.includes('shelter') && draft.capacity <= 0) problems.push(hinted(world, 'Kind ' + draft.id + ' relieves shelter but shelters no one.',
+    'set capacity to the people it shelters, or drop shelter from relieves.'));
   if (draft.relieves.includes(foodShortfall) && !draft.outputs.some(item => item.resource === foodResource) && !draft.holds.includes(foodResource)) problems.push('Kind ' + draft.id + ' relieves food but neither makes nor holds it.');
   if (draft.preserves > 0 && !draft.holds.length) problems.push('Kind ' + draft.id + ' preserves but holds nothing.');
   return problems;
@@ -122,8 +128,10 @@ export function rulingKind(world: World, ruling: WorldRuling): { id: string; dra
  * or new, validated); a one-off stock effect is bounded by the baseline. `context` is optional for callers that only
  * check the effects.
  */
-export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[] } } = {}): string[] {
+export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[] }; household?: string } = {}): string[] {
   const problems: string[] = [];
+  const wave4 = wave4Rulings(world);
+  const effectKinds = physicalEffectKinds.join(', ');
   const sum = ruling.odds.success + ruling.odds.partial + ruling.odds.failure;
   if (Math.abs(sum - percentScale) > 1) problems.push('Odds must sum to ' + percentScale + ', not ' + sum + '.');
   const people = new Set(Object.keys(world.people ?? {})), households = new Set(Object.keys(world.households ?? {}));
@@ -133,15 +141,23 @@ export function validateRuling(world: World, ruling: WorldRuling, context: { ver
     const words = [effect.kind, effect.target ?? '', effect.stock ?? ''].join(' ').toLowerCase();
     const social = forbiddenEffectWords.find(word => namesSocialThing(words, word));
     if (social) problems.push('Effect "' + effect.kind + '" would change ' + (['role', 'seat', 'heir', 'succession'].includes(social) ? 'a role' : ['rule', 'access', 'law', 'custom', 'owner', 'ownership'].includes(social) ? 'a rule' : 'an agreement') + ' (' + social + '); rulings are limited to physical effects.');
-    else if (!(physicalEffectKinds as readonly string[]).includes(effect.kind)) problems.push('Effect kind "' + effect.kind + '" is not a physical effect.');
+    else if (!(physicalEffectKinds as readonly string[]).includes(effect.kind)) problems.push(hinted(world, 'Effect kind "' + effect.kind + '" is not a physical effect.',
+      'an effect kind is one of ' + effectKinds + '; what a place makes or shelters belongs in its kind.'));
     // P9: a teaching ruling's `skill` effect names the learner it reaches; every other effect acts on places and stocks.
     // Wave 3: runs recorded before profile v5 (`wave3ProfileVersion`) refused it, and replay keeps that.
     const teachingSkill = context.verb === 'teach' && effect.kind === 'skill' && Number(world.settlement?.profile?.version ?? 0) >= wave3ProfileVersion;
-    if (!teachingSkill && effect.target && (people.has(effect.target) || households.has(effect.target))) problems.push('Effect "' + effect.kind + '" targets a person or household; rulings act on places and stocks.');
-    if (effect.target && effect.target !== 'self' && !people.has(effect.target) && !households.has(effect.target) && !world.places?.[effect.target]) problems.push('Effect "' + effect.kind + '" targets an unknown place.');
-    if (['yield', 'storage', 'stock'].includes(effect.kind) && !knownResource(world, extra, effect.stock ?? '')) problems.push('Effect "' + effect.kind + '" names an unknown stock.');
+    // E29 (wave 4): a stock effect delivers goods to the sponsor's household, and may name it (stock always goes there).
+    const sponsorStock = wave4 && effect.kind === 'stock' && !!context.household && effect.target === context.household;
+    const fix = context.household ? 'a stock effect may name the sponsor\'s household ' + context.household + ' (or null); every other effect targets null, "self" or a place id.'
+      : 'set target to null, "self" or a place id.';
+    if (!teachingSkill && !sponsorStock && effect.target && (people.has(effect.target) || households.has(effect.target))) problems.push(hinted(world, 'Effect "' + effect.kind + '" targets a person or household; rulings act on places and stocks.', fix));
+    if (effect.target && effect.target !== 'self' && !people.has(effect.target) && !households.has(effect.target) && !world.places?.[effect.target]) problems.push(hinted(world, 'Effect "' + effect.kind + '" targets an unknown place.',
+      effect.target + ' is not a place id; ' + fix));
+    if (['yield', 'storage', 'stock'].includes(effect.kind) && !knownResource(world, extra, effect.stock ?? '')) problems.push(hinted(world, 'Effect "' + effect.kind + '" names an unknown stock.',
+      'stock names a codex resource id.'));
   }
-  for (const item of ruling.cost.stocks) if (!knownResource(world, extra, item.stock)) problems.push('The cost names unknown resource ' + item.stock + '.');
+  for (const item of ruling.cost.stocks) if (!knownResource(world, extra, item.stock)) problems.push(hinted(world, 'The cost names unknown resource ' + item.stock + '.',
+    'a cost names codex resource ids; work goes in cost.labor.'));
   if (ruling.newKind) problems.push(...validateKind(world, ruling.newKind, extra));
   if (ruling.feasible && context.verb && (context.verb === 'build' || context.verb === 'repurpose') && !rulingKind(world, ruling)) problems.push('A build must name an existing kind or describe a new one.');
   // E12 (Law check; the outsiders' wants and offers are the world's): a trade with outsiders can only bring what they offer and give up what they want.

@@ -373,7 +373,9 @@ export class SettlementRunner {
     const places = Object.values(world.places ?? {});
     const threads = Object.values(world.threads ?? {});
     return { year: s.clock.year, season: s.clock.season, people: Object.values(world.people ?? {}).filter(person => person.alive).length,
-      places: places.filter(place => ['in_use', 'damaged'].includes(place.status)).length, abandoned: places.filter(place => place.status === 'abandoned').length,
+      places: places.filter(place => ['in_use', 'damaged'].includes(place.status)).length, abandoned: places.filter(place => place.status === 'abandoned' && !place.neverStood).length,
+      // Wave 4: planned sites abandoned before any work started (they never stood).
+      neverStood: places.filter(place => place.neverStood).length,
       threads: threads.length, byStatus: Object.fromEntries(['open', 'agreed', 'refused', 'parked'].map(status => [status, threads.filter(thread => thread.status === status).length])),
       rules: Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null).length, events: s.events, counters: s.counters,
       shortHouseholds: Object.values(world.households ?? {}).filter(house => house.unmet > 0).length };

@@ -61,6 +61,14 @@ export const partialRepair = .5;
 export const kindBounds = { outputMultiple: [2, 3, 4, 5], capacityCap: [40, 80, 140, 200], stockEffectMultiple: [3, 4, 5, 6], maxOperators: 12 };
 /** E17 (Law): a ruling the validator rejects this many times stalls its project. */
 export const rejectionsToStall = 2;
+/**
+ * E29 (Law, wave 4): before a validator rejection counts toward `rejectionsToStall`, the world is asked again this many
+ * times with the exact problems and its rejected answer in the ruling view (the next season scene), so it can repair the
+ * ruling. Each repair ask is counted in `settlement.counters.rulingRepairs`. Provider failures are not repairs (M5).
+ */
+export const rulingRepairs = 1;
+/** E29 (Plumbing): a stall line quotes at most this many characters of the validator's problems. */
+export const stallReasonCap = 200;
 /** E17 (Law, physics only): an effect whose words name a social thing (an agreement, a rule, a role...) is refused. */
 export const namesSocialThing = (words: string, word: string) => new RegExp('\\b' + word + 's?\\b').test(words.replace(/[_:-]/g, ' '));
 /** E19 (Law, section 4): a stalled build untouched for this many years is abandoned. */
@@ -218,6 +226,12 @@ export const thriftConsequentialRounds = 2;
 export const threadRoundsPerSeason: Record<Tier, number> = { routine: 1, consequential: 3, contested: 3 };
 /** A15 (Plumbing): runs recorded from this behavior-profile version on use the wave-3 reaffirmation, so older saves replay unchanged. */
 export const wave3ProfileVersion = 5;
+/**
+ * E29 (Plumbing): runs recorded from this behavior-profile version on use the wave-4 world-ruling rules (repair asks,
+ * stock effects that name the sponsor's household, the stall line naming the problems, never-built sites marked as
+ * such), so older saves replay unchanged.
+ */
+export const wave4ProfileVersion = 6;
 /**
  * A15 (Plumbing, wave 3): a proposed agreement or custom whose parties are the same households as one in force and whose
  * words mostly match it (at least this share of content words in common, Jaccard) is recorded as reaffirming that one,

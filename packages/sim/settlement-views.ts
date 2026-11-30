@@ -7,7 +7,7 @@ import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier } from './settlement-world.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings } from './settlement-world.ts';
 import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, shelterCapacity } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, severityCaps, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
@@ -71,6 +71,7 @@ export function residentView(world: World, request: TurnRequest) {
       traits: Object.entries(person.traits ?? {}).map(([trait, text]) => ({ trait, text })) };
   }) : [];
   const partner = me.agency?.partner ?? null;
+  const plan = allocateLabour(world, house, handsOf(world, house));
   // H4: the kinds this person knows of, most relevant first (their household's own places, then nearby), capped (V1).
   const ownKinds = new Set(places.filter(place => mine(place) || kept(place) || usable(place)).map(place => place.kind));
   const kinds = ranked(visibleKinds(world, me.id), kind => ownKinds.has(kind.id) ? 1 : 0, viewCaps.kinds);
@@ -100,7 +101,10 @@ export function residentView(world: World, request: TurnRequest) {
       feedback: cap(me.memory.feedback, 6), inbox: cap(me.memory.inbox, 6) },
     household: { id: house.id, name: house.name, zone: house.zone, members: house.members.filter(id => people[id]?.alive).slice(0, viewCaps.members).map(id => ({ id, name: people[id].name, age: s.clock.year - people[id].born,
       skills: Object.entries(people[id].skills).slice(0, viewCaps.memberSkills).map(([skill, item]) => skill + ' ' + item.level), roles: people[id].roles.slice(0, viewCaps.memberRoles) })),
-      stocks: house.stocks, shortLastSeason: house.unmet, shelter: shelterCapacity(world, house.id),
+      stocks: house.stocks,
+      /** Wave 3/4 (Stream A): the household's food for the coming season, as facts: held now, gathered and made under the plan in force (yours or the default), eaten, spoiled, the change, what is left at the season's end and how far short it falls. */
+      foodNextSeason: (({ season: _season, ...balance }) => balance)(foodBalance(world, house.id)),
+      shortLastSeason: house.unmet, shelter: shelterCapacity(world, house.id),
       /** Physical facts about your household (no suggestions). */
       shortfalls,
       /** H2: who speaks for the household (sets its labour plan), the plan in force (null: none set), and the targets a plan may name. */
@@ -108,10 +112,11 @@ export function residentView(world: World, request: TurnRequest) {
       labour: house.labour ?? null, withoutAPlan: house.labour?.length ? null : labourDefault,
       /** Wave 3 (Stream A): plan entries that are not work (their hands go to the default), and each target with what one worker there yields this season. */
       labourNotWork: house.labourDropped ?? [],
+      /** Wave 4: the household's workers this season (adults 1, the young and old less), and how many the plan in force puts on each target. */
+      hands: round2(handsOf(world, house)),
       labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name, perWorkerThisSeason: item.perWorker,
-        ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows } : { workers: item.workers, takesPerSeason: item.takes }) })),
-      /** Wave 3 (Stream A): the household's food for the coming season, as facts: gathered and made under the plan in force, eaten, spoiled, and the change. */
-      foodNextSeason: (({ season: _season, ...balance }) => balance)(foodBalance(world, house.id)) },
+        handsNow: round2((plan.resources[item.target] ?? 0) + (plan.places[item.target] ?? 0)),
+        ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows, zones: item.zones } : { workers: item.workers, takesPerSeason: item.takes }) })) },
     /** H4: the kinds of place you know of (near you or used by your household), with their numbers. */
     kinds,
     resources: codexDigest(world).resources,
@@ -173,6 +178,10 @@ export function rulingView(world: World, request: RulingRequest) {
     site: zone ? { zone: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), description: zone.description } : null,
     target: place ? { id: place.id, archetype: place.archetype, kind: place.kind ?? null, condition: Math.round(place.condition * 100), status: place.status, capacity: place.capacity } : null,
     stocks: [...new Set(project.people.map(id => world.people![id].household))].map(id => ({ household: id, stocks: world.households![id].stocks })),
+    /** E29 (wave 4): what an effect may target: "self" (or null) is this action's place; a stock effect goes to the sponsor's household. */
+    effectTargets: wave4Rulings(world) ? { self: place?.id ?? null, household: world.people![project.sponsor]?.household ?? null, places: place ? [place.id] : [] } : undefined,
+    /** E29 (wave 4): the world's previous answer for this action was rejected; these are the validator's exact problems with it. Repair them. */
+    rejected: wave4Rulings(world) && project.rejected ? { problems: project.rejected.problems, yourAnswer: project.rejected.answer } : undefined,
     hazard: s.settings.hazard, techTier: tier, year: s.clock.year,
     codex: codexForWorld(world, { kinds: place?.kind ? [place.kind] : [], zones: zone ? [zone.id] : [], households: [...new Set(project.people.map(id => world.people![id].household))], object: project.object }),
     bounds: { outputPerWorker: round2(kindBounds.outputMultiple[tier] * baselineYield(world)), capacity: kindBounds.capacityCap[tier], maxWorkers: kindBounds.maxOperators,

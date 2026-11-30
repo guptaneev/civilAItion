@@ -9,8 +9,8 @@ export const settlementEngine = 'settlement-v1' as const;
  * replay through the frozen copy in packages/sim/settlement-r3/, rules '4' through the live engine
  * (packages/sim/settlement-engine.ts dispatches). Bump `rules` only with a new frozen copy of the engine it replaces.
  */
-/** `turn`, `ruling` and `worldTurn` move with their provider shapes (resident turn v2, world ruling v3, world turn v3 at rules '4'). */
-export const settlementVersions = { engine: settlementEngine, rules: '4', turn: '4', ruling: '3', worldTurn: '3', narrator: '1' } as const;
+/** `turn`, `ruling` and `worldTurn` move with their provider shapes (resident turn v3, world ruling v4 from wave 4, world turn v3 at rules '4'). */
+export const settlementVersions = { engine: settlementEngine, rules: '4', turn: '4', ruling: '4', worldTurn: '3', narrator: '1' } as const;
 export type SettlementVersions = { engine: typeof settlementEngine; rules: string; turn: string; ruling: string; worldTurn: string; narrator: string };
 /** settlement-v1 runs may hold far more scenes than legacy runs (one scene is one season batch or one round). */
 export const settlementSceneLimit = 9000;
@@ -349,8 +349,31 @@ const worldRulingBase = z.strictObject({
 const rulingKindFields = { kind: codexId.nullable(), newKind: kindDraftSchema.nullable(), newResources: z.array(resourceDraftSchema).max(3).nullable() };
 /** What the engine accepts (rules recorded before the kind fields simply lack them). */
 export const worldRulingSchema = worldRulingBase.extend({ kind: rulingKindFields.kind.optional(), newKind: rulingKindFields.newKind.optional(), newResources: rulingKindFields.newResources.optional() });
-/** What the provider is asked for: every field required (nullable), as strict structured output needs. */
-export const worldRulingProviderSchema = worldRulingBase.extend(rulingKindFields);
+/**
+ * Wave 4 (E29): what the provider is asked for. Every field is required (nullable), as strict structured output needs.
+ * Effect kinds are the physical kinds the validator accepts (an enum), and targets, holdings, capacity and costs are
+ * described exactly as the validator reads them, so a valid ruling is the easy one to write. The engine still parses
+ * recorded answers with the open `worldRulingSchema` (older shapes wrote any effect kind).
+ */
+export const effectProviderSchema = effectSchema.extend({
+  kind: z.enum(physicalEffectKinds).describe('capacity: people or goods a place holds; condition: percent of condition gained or lost; yield, storage: of a resource at the place; stock: goods gained (+) or given up (-) by the sponsor\'s household; duration: seasons; risk; skill: in a teaching ruling only, the level a learner reaches.'),
+  target: z.string().max(90).nullable().describe('null or "self": the place this action builds or works on. A place id from the view: that place. For a stock effect: null, or the sponsor\'s household id (the view\'s effectTargets.household); stock always goes to that household. For a skill effect: the learner\'s id. Never any other person or household.'),
+  stock: z.string().max(40).nullable().describe('For stock, yield and storage effects: a resource id from the view\'s codex resources; else null.'),
+});
+const kindDraftProviderSchema = kindDraftSchema.extend({
+  cost: kindDraftSchema.shape.cost.describe('Resources (codex resource ids) used up to build it. Work is `labor`, never a resource.'),
+  capacity: kindDraftSchema.shape.capacity.describe('How many people it shelters (with relieves including "shelter") or how many units of goods it holds (with holds). A kind that relieves shelter needs capacity above 0.'),
+  holds: kindDraftSchema.shape.holds.describe('Resource ids from the view\'s codex resources that it stores. Never people: people sheltered are `capacity` with relieves "shelter".'),
+  operators: kindDraftSchema.shape.operators.describe('Workers it needs each season to run. A place people work to make something needs workers; one that only holds or shelters needs none.'),
+  outputs: kindDraftSchema.shape.outputs.describe('What a season of running it makes (resource ids), food included. Outputs need workers or inputs, within the view\'s bounds.outputPerWorker per worker.'),
+  inputs: kindDraftSchema.shape.inputs.describe('What a season of running it uses up (resource ids). Made resources need inputs; land resources can come from work alone.'),
+  relieves: kindDraftSchema.shape.relieves.describe('Physical shortfalls it relieves: shelter needs capacity above 0; food needs food in outputs or holds.'),
+});
+export const worldRulingProviderSchema = worldRulingBase.extend({
+  cost: z.strictObject({ stocks: z.array(z.strictObject({ stock: stockSchema.describe('A codex resource id. Work is `labor`, never a stock.'), amount: z.number().int().min(0).max(60) })).max(6), labor: z.number().int().min(0).max(40) }),
+  effects: z.array(effectProviderSchema).max(6),
+  kind: rulingKindFields.kind, newKind: kindDraftProviderSchema.nullable(), newResources: rulingKindFields.newResources,
+});
 export type WorldRuling = z.infer<typeof worldRulingSchema>;
 export const worldTurnSchema = z.strictObject({
   events: z.array(eventSchema).max(2),
@@ -442,6 +465,11 @@ export type Place = {
   shares?: Record<string, number> | null;
   /** Stream A: what the place actually produced, by era index (land regrowth and gathering are never recorded here). */
   produced?: Record<string, Partial<Stocks>>;
+  /**
+   * Wave 4: set when a planned site is abandoned before any work started (never ruled, ruled infeasible, folded into
+   * another site, or left stalled). Its history says why; the map need not draw it.
+   */
+  neverStood?: boolean;
 };
 export type ThreadMessage = { id: string; from: PersonId; kind: Reply['kind'] | 'open' | 'message' | 'engine'; text: string; year: number; season: number; revision: number };
 export type ReopenCondition = { kind: 'withdrawal_denied'; place: string } | { kind: 'damage'; place: string } | { kind: 'shortage'; household: string } | { kind: 'raised' };
@@ -497,6 +525,12 @@ export type SettlementProject = {
   stall?: ProjectStall | null;
   /** Stream A: the stalled project this one resumed (status 'merged'). */
   resumes?: string | null;
+  /**
+   * E29 (wave 4): the validator's problems with the world's last answer for this project and that answer, shown in the
+   * next ruling view so the world can repair it; `repairs` counts the repair asks made (Law `rulingRepairs`).
+   */
+  rejected?: { problems: string[]; answer: WorldRuling; scene: number } | null;
+  repairs?: number;
 };
 export type SettlementEventRecord = {
   /** Open-ended event kind (Stream A, W1): the world names it. */
@@ -531,7 +565,9 @@ export type SettlementState = {
     /** Season scenes (one scene may batch several quiet seasons). */
     batches?: number; autoAccepted?: number;
     /** Years in which at least one household went short. */
-    shortYears?: number };
+    shortYears?: number;
+    /** E29 (wave 4): rulings re-asked with the validator's problems before the rejection counted toward a stall. */
+    rulingRepairs?: number };
   /** Trigger-usefulness tally: how often each wake kind called a resident, and how often that turn changed state. */
   triggers?: Record<string, { wakes: number; changed: number }>;
   /** Phase 4: extra-voice turns (capped at 100 a century) and exempt turns for coming of age and handovers (50 a century). */
@@ -815,7 +851,9 @@ export type LabourOption = { target: string; kind: 'resource' | 'place'; name: s
  * Wave 3: a household's food for the coming season as a plain fact: what its labour (plan or day-0 default) gathers and
  * its places make, what its members eat, what it holds, and what spoils, so `net` is the change in its food stock.
  */
-export type FoodBalance = { season: number; held: number; gathered: number; produced: number; eaten: number; spoiled: number; net: number };
+export type FoodBalance = { season: number; held: number; gathered: number; produced: number; eaten: number; spoiled: number; net: number;
+  /** Wave 4: the food held when the season ends, what its members will go short by, and whose plan this is (theirs, or the day-0 default). */
+  endsWith: number; shortBy: number; plan: 'yours' | 'default' };
 /** The resources of a terrain, as codex entries. */
 export const initialResources = (resources: ResourceDraft[]): Resource[] => resources.map(item => ({ id: item.id, name: item.name, zones: [...item.zones],
   regrowth: item.regrowth, spoilage: item.spoilage, pool: item.pool, wild: [...item.wild], createdBy: 'founding', version: 1, description: item.description }));

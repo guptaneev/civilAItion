@@ -152,13 +152,14 @@ export function labourOptions(world: World, householdId: string): LabourOption[]
   if (!house) return [];
   const season = world.settlement?.clock.season ?? 0;
   const places = workplaces(world, householdId);
-  const owned = Object.values(world.places ?? {}).filter(place => isStanding(place) && owns(world, place.owners, householdId));
-  const zones = new Set([house.zone, ...owned.map(place => place.zone), ...places.map(place => place.zone)]);
-  const resources = Object.values(world.codexResources ?? {}).filter(item => item.zones.some(zone => zones.has(zone))).sort((a, b) => a.id.localeCompare(b.id));
+  // Wave 4: every land resource is listed, wherever it grows: the engine gathers from every zone (home first, then the
+  // season's rotation), so a household living away from a resource can still put hands on it (live wave-3 data: households
+  // on ground without food saw no food target at all and starved beside a full food pool).
+  const resources = Object.values(world.codexResources ?? {}).filter(item => item.zones.length > 0).sort((a, b) => a.id.localeCompare(b.id));
   return [
     ...resources.map(item => {
       const left = round2(item.zones.reduce((sum, zone) => sum + regrown(world, item, zone), 0));
-      return { target: item.id, kind: 'resource' as const, name: item.name, zones: item.zones.filter(zone => zones.has(zone)), season,
+      return { target: item.id, kind: 'resource' as const, name: item.name, zones: [...item.zones], season,
         perWorker: [{ resource: item.id, amount: gatherYield(world, householdId, item.id, 1) }], left, regrows: round2(item.regrowth * item.zones.length) };
     }),
     ...places.map(place => {
@@ -178,7 +179,7 @@ export function labourOptions(world: World, householdId: string): LabourOption[]
 export function foodBalance(world: World, householdId: string): FoodBalance {
   const house = world.households?.[householdId];
   const season = world.settlement?.clock.season ?? 0;
-  if (!house) return { season, held: 0, gathered: 0, produced: 0, eaten: 0, spoiled: 0, net: 0 };
+  if (!house) return { season, held: 0, gathered: 0, produced: 0, eaten: 0, spoiled: 0, net: 0, endsWith: 0, shortBy: 0, plan: 'default' };
   const houses = Object.values(world.households ?? {}).filter(item => item.members.some(id => world.people?.[id]?.alive));
   const plans = new Map(houses.map(item => [item.id, allocateLabour(world, item, handsOf(world, item))]));
   const mine = plans.get(householdId) ?? allocateLabour(world, house, handsOf(world, house));
@@ -201,7 +202,8 @@ export function foodBalance(world: World, householdId: string): FoodBalance {
   const eaten = house.members.filter(id => world.people?.[id]?.alive).length * foodPerPerson;
   const after = held + gathered + produced - eaten;
   const spoiled = after > 0 ? after * (world.codexResources?.[foodResource]?.spoilage ?? 0) : 0;
-  return { season, held, gathered: round2(gathered), produced: round2(produced), eaten, spoiled: round2(spoiled), net: round2(gathered + produced - eaten - spoiled) };
+  return { season, held, gathered: round2(gathered), produced: round2(produced), eaten, spoiled: round2(spoiled), net: round2(gathered + produced - eaten - spoiled),
+    endsWith: round2(Math.max(0, after - spoiled)), shortBy: round2(Math.max(0, -after)), plan: mine.planned ? 'yours' : 'default' };
 }
 
 /**

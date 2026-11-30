@@ -10,14 +10,14 @@ import type { Ctx } from './settlement-core.ts';
 import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
-  labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
+  labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
   workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -217,6 +217,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       record.ruling = { source, ruling: compact(ruling, kindId), adjusted: odds };
       if (record.place && draft.places![record.place].status === 'planned') {
         draft.places![record.place].status = 'abandoned';
+        if (wave4Rulings(draft)) draft.places![record.place].neverStood = true;
         line(draft, record.place, { kind: 'failed', text: 'Ruled infeasible: ' + ruling.reason, threads: record.thread ? [record.thread] : [], project: projectId });
       }
       for (const id of record.people) wake(draft, id, 'The world ruled "' + record.object + '" infeasible: ' + ruling.reason, projectId, null, 'infeasible');
@@ -239,6 +240,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       old.stall = { ...old.stall!, touched: when(draft) };
       if (record.place && draft.places![record.place].status === 'planned') {
         draft.places![record.place].status = 'abandoned';
+        if (wave4Rulings(draft)) draft.places![record.place].neverStood = true;
         line(draft, record.place, { kind: 'abandoned', text: 'Folded into the stalled site ' + (old.place ? draft.places![old.place].name : old.object), threads: record.thread ? [record.thread] : [], project: projectId });
       }
       if (record.thread && old.place) draft.threads![record.thread].produced = { ...draft.threads![record.thread].produced, project: stalled.id, place: old.place };
@@ -253,18 +255,30 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
   });
   startProject(ctx, projectId, links);
 }
-/** E17 / M5: a ruling that was refused, failed or rejected; projects on its key stall at `rejectionsToStall` (a line on the site and a wake). */
-function rejectRuling(ctx: Ctx, project: { id: string; key: string }, title: string, detail: string) {
-  ctx.journal.emit({ category: 'failure', title, detail, subject: project.id, links: [project.id] }, draft => {
+/**
+ * E17 / M5: a ruling that was refused, failed or rejected; projects on its key stall at `rejectionsToStall` (a line on the
+ * site and a wake). E29 (wave 4, runs from profile v6): a validator rejection (`rejected`: its problems and the answer)
+ * is first re-asked `rulingRepairs` times with those problems in the ruling view, counted, before it counts toward the
+ * stall; the stall line then names the last problems, so the site's history says why.
+ */
+function rejectRuling(ctx: Ctx, project: { id: string; key: string }, title: string, detail: string, rejected?: { problems: string[]; answer: WorldRuling }) {
+  const wave4 = wave4Rulings(w(ctx));
+  const first = w(ctx).settlementProjects![project.id];
+  const repair = wave4 && !!rejected && (first.repairs ?? 0) < rulingRepairs;
+  ctx.journal.emit({ category: 'failure', title: repair ? title + '; asking the world to repair it' : title, detail, subject: project.id, links: [project.id] }, draft => {
     for (const item of Object.values(draft.settlementProjects!).filter(other => other.key === project.key && other.status === 'awaiting_ruling').sort((a, b) => a.id.localeCompare(b.id))) {
+      if (wave4) item.rejected = rejected ? { problems: [...rejected.problems], answer: rejected.answer, scene: ctx.number } : null;
+      if (repair) { item.repairs = (item.repairs ?? 0) + 1; continue; }
       item.rejections++;
       if (item.rejections < rejectionsToStall) continue;
       item.status = 'stalled';
-      item.stall = { reason: 'the world could not rule on it', waitingOn: [], since: when(draft), touched: when(draft) };
-      if (item.place && draft.places![item.place].status === 'planned') line(draft, item.place, { kind: 'stalled', text: 'Stalled: the world could not rule on it', threads: item.thread ? [item.thread] : [], project: item.id });
+      const why = wave4 && rejected ? ' (' + rejected.problems.join(' ').slice(0, stallReasonCap) + ')' : wave4 ? ' (' + detail.slice(0, stallReasonCap) + ')' : '';
+      item.stall = { reason: 'the world could not rule on it' + why, waitingOn: [], since: when(draft), touched: when(draft) };
+      if (item.place && draft.places![item.place].status === 'planned') line(draft, item.place, { kind: 'stalled', text: 'Stalled: the world could not rule on it' + why, threads: item.thread ? [item.thread] : [], project: item.id });
       wake(draft, item.sponsor, 'The world could not rule on "' + item.object + '".', item.id, null, 'ruling');
     }
     st(draft).counters.rejectedRulings++;
+    if (repair) st(draft).counters.rulingRepairs = (st(draft).counters.rulingRepairs ?? 0) + 1;
   });
 }
 function resolveRulings(ctx: Ctx) {
@@ -292,9 +306,10 @@ function resolveRulings(ctx: Ctx) {
     // E12: a trade with outsiders is checked against what the outsiders here want and offer.
     const visitors = project.verb === 'open_trade' ? outsidersHere(w(ctx), project.terms.zone) : [];
     const trade = visitors.length ? { wants: [...new Set(visitors.flatMap(item => item.wants))], offers: [...new Set(visitors.flatMap(item => item.offers))] } : undefined;
-    const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length, ...(trade ? { trade } : {}) });
+    const household = w(ctx).people![project.sponsor]?.household;
+    const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length, ...(trade ? { trade } : {}), ...(household ? { household } : {}) });
     if (problems.length) {
-      rejectRuling(ctx, project, 'Ruling rejected by the validator', problems.join(' '));
+      rejectRuling(ctx, project, 'Ruling rejected by the validator', problems.join(' '), { problems, answer: result.value });
       continue;
     }
     fresh.set(project.key, { result, ruling: result.value });
@@ -436,6 +451,7 @@ function abandonStale(ctx: Ctx) {
       const record = draft.settlementProjects![project.id];
       record.status = 'abandoned';
       if (record.place && ['planned', 'building'].includes(draft.places![record.place].status)) {
+        if (wave4Rulings(draft) && draft.places![record.place].status === 'planned') draft.places![record.place].neverStood = true;
         draft.places![record.place].status = 'abandoned';
         line(draft, record.place, { kind: 'abandoned', text: 'Abandoned: untouched for ' + stallAbandonYears + ' years while ' + (record.stall?.reason ?? 'stalled'), threads: record.thread ? [record.thread] : [], project: project.id });
       }

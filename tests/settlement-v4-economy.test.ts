@@ -167,7 +167,8 @@ test('a ruling the world fails or refuses counts toward the stall, writes a line
   assert.equal(calls, rejectionsToStall, 'asked only until the stall');
   const project = Object.values(world().settlementProjects!).find(item => item.sponsor === 'ari')!;
   assert.equal(project.status, 'stalled');
-  assert.equal(project.stall?.reason, 'the world could not rule on it');
+  // E29 (wave 4): the stall reason names what went wrong (here the provider's refusal); provider failures get no repair ask.
+  assert.equal(project.stall?.reason, 'the world could not rule on it (refusal)');
   assert.equal(world().places![project.place!].history.at(-1)?.kind, 'stalled');
   assert.ok(Object.values(world().people!).some(() => true));
   const plan = prepareSettlement(world(), 999);
