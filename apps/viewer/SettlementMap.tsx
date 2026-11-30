@@ -1,0 +1,115 @@
+import { Crosshair, Map as MapIcon, Minus, Plus } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { World } from '../../packages/contracts/index.ts';
+import type { PlaceSummary } from './api.ts';
+import { CanvasTerrain } from './CanvasTerrain.ts';
+import { label } from './display.ts';
+import { clearGroup, ground, placeObjects, terrain } from './terrain.ts';
+
+/** The settlement-v1 map: the legacy terrain with one low-poly marker per Place, at its position, by archetype. */
+export default function SettlementMap({ world, places, subtitle, selected, select }: {
+  world: World; places: PlaceSummary[]; subtitle: string; selected: string | null; select: (id: string) => void;
+}) {
+  const mount = useRef<HTMLDivElement>(null);
+  const labels = useRef(new Map<string, HTMLButtonElement>());
+  const display = useRef({ places, select });
+  display.current = { places, select };
+  const commands = useRef({ zoom: (_direction: number) => {}, reset: () => {} });
+  useEffect(() => {
+    const container = mount.current!;
+    const canvas = document.createElement('canvas');
+    const attributes = { antialias: true, alpha: true, powerPreference: 'low-power' } as const;
+    const context = canvas.getContext('webgl2', attributes) as WebGL2RenderingContext | null;
+    let renderer: THREE.WebGLRenderer | CanvasTerrain = new CanvasTerrain();
+    if (context) {
+      try { renderer = new THREE.WebGLRenderer({ canvas, context, ...attributes }); } catch { /* Use the canvas fallback. */ }
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.7));
+    renderer.domElement.className = 'terrain-canvas';
+    renderer.domElement.setAttribute('aria-hidden', 'true');
+    container.prepend(renderer.domElement);
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-32, 32, 18, -18, .1, 300);
+    camera.position.set(29, 55, 62);
+    const directional = new THREE.DirectionalLight(0xffefd3, 1.05);
+    directional.position.set(-15, 28, 22);
+    scene.add(new THREE.AmbientLight(0xffffff, 2.1), directional);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, -.5, 2.5);
+    controls.enableRotate = false; controls.enableDamping = true; controls.minZoom = .85; controls.maxZoom = 3.5;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.update(); controls.saveState();
+    commands.current = {
+      zoom: direction => { camera.zoom = Math.max(.85, Math.min(3.5, camera.zoom * direction)); camera.updateProjectionMatrix(); },
+      reset: () => controls.reset(),
+    };
+    // settlement-v1 worlds may leave the legacy site and path registers empty.
+    const island = terrain({ ...world, sites: world.sites ?? {}, paths: world.paths ?? [] });
+    let shown = display.current.places, props = placeObjects(shown);
+    scene.add(island, props);
+    let width = 1, height = 1, dirty = true;
+    const observer = new ResizeObserver(() => {
+      width = Math.max(1, container.clientWidth); height = Math.max(1, container.clientHeight);
+      const aspect = width / height, halfWidth = Math.max(34, 19.5 * aspect);
+      camera.left = -halfWidth; camera.right = halfWidth; camera.top = halfWidth / aspect; camera.bottom = -halfWidth / aspect;
+      camera.updateProjectionMatrix(); renderer.setSize(width, height); dirty = true;
+    });
+    observer.observe(container);
+    const cursor = new THREE.Vector2(), ray = new THREE.Raycaster();
+    let startX = 0, startY = 0;
+    const pointerStart = (event: PointerEvent) => { startX = event.clientX; startY = event.clientY; };
+    const pointerEnd = (event: PointerEvent) => {
+      if (Math.hypot(event.clientX - startX, event.clientY - startY) > 6) return;
+      const bounds = renderer.domElement.getBoundingClientRect();
+      cursor.set((event.clientX - bounds.x) / bounds.width * 2 - 1, -(event.clientY - bounds.y) / bounds.height * 2 + 1);
+      ray.setFromCamera(cursor, camera);
+      const hit = ray.intersectObjects(props.children, true)[0]?.object;
+      if (hit?.userData.place) display.current.select(hit.userData.place);
+    };
+    renderer.domElement.addEventListener('pointerdown', pointerStart);
+    renderer.domElement.addEventListener('pointerup', pointerEnd);
+    const lastCamera = new THREE.Matrix4(), lastProjection = new THREE.Matrix4(), projected = new THREE.Vector3();
+    let frame = 0;
+    const render = () => {
+      if (display.current.places !== shown) {
+        shown = display.current.places;
+        clearGroup(props); props = placeObjects(shown); scene.add(props); dirty = true;
+      }
+      controls.update(); camera.updateMatrixWorld();
+      const moved = !lastCamera.equals(camera.matrixWorld) || !lastProjection.equals(camera.projectionMatrix);
+      if (dirty || moved) {
+        dirty = false;
+        lastCamera.copy(camera.matrixWorld); lastProjection.copy(camera.projectionMatrix);
+        for (const place of shown) {
+          const button = labels.current.get(place.id);
+          if (!button) continue;
+          const [x, z] = place.position;
+          projected.set(x, Math.max(ground(x, z), -.2) + 1.6, z).project(camera);
+          button.style.left = (projected.x + 1) * width / 2 + 'px';
+          button.style.top = (1 - projected.y) * height / 2 + 'px';
+          button.style.visibility = Math.abs(projected.x) < .95 && Math.abs(projected.y) < .93 ? 'visible' : 'hidden';
+        }
+        renderer.render(scene, camera);
+      }
+      frame = requestAnimationFrame(render);
+    };
+    frame = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(frame); observer.disconnect(); controls.dispose();
+      clearGroup(island); clearGroup(props); renderer.dispose(); renderer.domElement.remove();
+    };
+  }, []);
+  return <section className="panel terrain-panel chronicle-map" aria-label="Settlement map">
+    <div className="panel-heading"><div className="panel-title"><MapIcon size={17}/><div><h2>Settlement map</h2><p>{subtitle}</p></div></div></div>
+    <div ref={mount} className="terrain-body">
+      {places.map(place => <button type="button" className="map-label" key={place.id} data-place={place.id} aria-pressed={place.id === selected}
+        ref={element => { if (element) labels.current.set(place.id, element); else labels.current.delete(place.id); }}
+        data-closed={place.status === 'damaged' || place.status === 'abandoned'} title={'History of ' + place.name + ' (' + label(place.archetype) + ')'}
+        onClick={() => select(place.id)}>{place.name}</button>)}
+      <div className="map-controls"><button title="Zoom in" aria-label="Zoom in" onClick={() => commands.current.zoom(1.2)}><Plus size={15}/></button><button title="Zoom out" aria-label="Zoom out" onClick={() => commands.current.zoom(1 / 1.2)}><Minus size={15}/></button><button title="Reset camera" aria-label="Reset camera" onClick={() => commands.current.reset()}><Crosshair size={14}/></button></div>
+    </div>
+    <div className="panel-footer map-key"><span>{places.length} places · click a place for its history</span></div>
+  </section>;
+}
