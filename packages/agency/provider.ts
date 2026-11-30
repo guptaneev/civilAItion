@@ -1,11 +1,18 @@
 import { z } from 'zod';
 import { chronicleDecisionSchema, collaborativeDecisionSchema, decisionSchema, emergentDecisionSchema, interpretationSchema, interventionSchema, model, operationSchema, probeSchema, ruleSchema, rulingSchema, societyDecisionSchema } from '../contracts/index.ts';
 import type { Connector } from '../contracts/index.ts';
+import { narratorSchema, residentTurnSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
 import { Store, StoreError } from '../store/index.ts';
 import type { Purpose } from '../store/index.ts';
 
 const endpoint = 'https://api.openai.com/v1';
-const rates = { input: 0.75, cached: 0.075, output: 4.5 };
+/** Microdollars per token, by pinned model snapshot. A model without a rate cannot be reserved for. */
+export const rateTable: Record<string, { input: number; cached: number; output: number }> = {
+  [model]: { input: 0.75, cached: 0.075, output: 4.5 },
+};
+const rates = rateTable[model];
+/** Byte cap on the serialized view for the legacy shapes. */
+const legacyInputCap = 16_000;
 const legacyDecisionSchema = decisionSchema.omit({ proposal: true, collaboration: true, chronicle: true });
 const shapes = {
   probe: { schema: probeSchema, name: 'civil_probe_v1', max: 160 },
@@ -25,8 +32,20 @@ const shapes = {
   event: { schema: interventionSchema, name: 'civil_event_v1', max: 1200 },
   rule: { schema: ruleSchema, name: 'civil_rule_v1', max: 2000 },
   audit: { schema: rulingSchema, name: 'civil_audit_v1', max: 1200 },
+  // settlement-v1 shapes: a 40 KB input cap, and max output = visible budget + reasoning budget,
+  // because reasoning tokens count against max_output_tokens and are billed as output.
+  resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v1', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
+  world_ruling: { schema: worldRulingSchema, name: 'civil_world_ruling_v1', visible: 1300, reasoning: 1100, max: 2400, input: 40_000, purpose: 'world' },
+  world_turn: { schema: worldTurnSchema, name: 'civil_world_turn_v1', visible: 500, reasoning: 900, max: 1400, input: 40_000, purpose: 'world' },
+  narrator: { schema: narratorSchema, name: 'civil_narrator_v1', visible: 900, reasoning: 500, max: 1400, input: 40_000, purpose: 'narrator' },
 } as const;
-type Inference = keyof typeof shapes;
+export const settlementShapes = ['resident_turn', 'world_ruling', 'world_turn', 'narrator'] as const;
+export type SettlementShape = typeof settlementShapes[number];
+type ShapeInfo = { schema: z.ZodType; name: string; max: number; input?: number; purpose?: Purpose; visible?: number; reasoning?: number };
+const shapeInfo = (kind: Inference) => shapes[kind] as ShapeInfo;
+export const shapeLimits = (kind: Inference) => ({ input: shapeInfo(kind).input ?? legacyInputCap, output: shapes[kind].max,
+  visible: shapeInfo(kind).visible ?? shapes[kind].max, reasoning: shapeInfo(kind).reasoning ?? 0 });
+export type Inference = keyof typeof shapes;
 type Shape<T extends Inference> = z.output<typeof shapes[T]['schema']>;
 type Result<T> = { ok: true; value: T; attempts: number[]; requestId?: string } | { ok: false; code: string; detail: string; attempts: number[]; requestId?: string; retryMs?: number };
 
@@ -51,15 +70,23 @@ const messages: Record<string, string> = {
 const error = (code: string, attempts: number[] = [], requestId?: string, retryMs?: number, detail?: string): Result<never> =>
   ({ ok: false, code, detail: detail ?? messages[code] ?? 'The request could not be completed.', attempts, requestId, retryMs });
 
-function parseUsage(data: unknown) {
+type UsageRow = { input?: number; cached?: number; output?: number; reasoning?: number; cost?: number };
+function parseUsage(data: unknown, rate = rates): UsageRow {
   const values = z.object({
     input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative(),
     input_tokens_details: z.object({ cached_tokens: z.number().int().nonnegative() }).optional(),
+    output_tokens_details: z.object({ reasoning_tokens: z.number().int().nonnegative() }).optional(),
   }).safeParse(data);
   if (!values.success) return {};
   const input = values.data.input_tokens, output = values.data.output_tokens;
   const cached = Math.min(input, values.data.input_tokens_details?.cached_tokens ?? 0);
-  return { input, cached, output, cost: Math.ceil((input - cached) * rates.input + cached * rates.cached + output * rates.output) };
+  const reasoning = values.data.output_tokens_details?.reasoning_tokens;
+  return { input, cached, output, ...(reasoning === undefined ? {} : { reasoning }),
+    cost: Math.ceil((input - cached) * rate.input + cached * rate.cached + output * rate.output) };
+}
+/** Reservation for settlement-v1 shapes: tokens estimated at request bytes / 3.5 plus the full output cap. */
+export function settlementReserve(bodyBytes: number, max: number, rate = rates) {
+  return Math.ceil((bodyBytes / 3.5 + 256) * rate.input + max * rate.output);
 }
 const responseShape = z.object({
   status: z.string().optional(), usage: z.unknown().optional(), error: z.object({ code: z.string().optional(), type: z.string().optional() }).nullable().optional(),
@@ -136,23 +163,31 @@ export class Provider {
       : this.failureStatus(result);
     return this.status();
   }
-  async infer<T extends Inference>(kind: T, run: string | null, binding: string, instructions: string, view: unknown, permit: () => boolean, retry = true): Promise<Result<Shape<T>>> {
+  /** Concurrency is fixed per provider; settlement-v1 servers construct theirs with 4 (see apps/server). */
+  get parallel() { return this.concurrency; }
+  async infer<T extends Inference>(kind: T, run: string | null, binding: string, instructions: string, view: unknown, permit: () => boolean, retry = true,
+    options: { model?: string; bucket?: string } = {}): Promise<Result<Shape<T>>> {
     const generation = this.generation;
-    const shape = shapes[kind];
+    const shape = shapeInfo(kind);
+    const chosen = options.model ?? model;
+    const rate = rateTable[chosen];
+    if (!rate) return error('bad_request', [], undefined, undefined, 'No rate is pinned for the selected model, so its spend cannot be reserved.');
     const input = JSON.stringify(view);
-    if (Buffer.byteLength(input) > 16_000) return error('bad_request', [], undefined, undefined, 'The bounded provider input is too large.');
-    const body = JSON.stringify({ model, store: false, instructions, input, reasoning: { effort: kind === 'probe' ? 'none' : 'low' },
+    if (Buffer.byteLength(input) > (shape.input ?? legacyInputCap)) return error('bad_request', [], undefined, undefined, 'The bounded provider input is too large.');
+    const body = JSON.stringify({ model: chosen, store: false, instructions, input, reasoning: { effort: kind === 'probe' ? 'none' : 'low' },
       max_output_tokens: shape.max, text: { format: { type: 'json_schema', name: shape.name, strict: true, schema: providerSchema(kind) } } });
     const authorized = () => generation === this.generation && permit();
-    const reserve = Math.ceil((Buffer.byteLength(body) + 1024) * rates.input + shape.max * rates.output);
-    const first = await this.attempt(kind, run, binding, body, authorized, reserve);
+    const reserve = shape.purpose ? settlementReserve(Buffer.byteLength(body), shape.max, rate)
+      : Math.ceil((Buffer.byteLength(body) + 1024) * rates.input + shape.max * rates.output);
+    const meta = { model: chosen, bucket: options.bucket };
+    const first = await this.attempt(kind, run, binding, body, authorized, reserve, meta);
     let result = first;
     if (!first.ok && retry && ['rate_limit', 'provider_unavailable'].includes(first.code)) {
       const delay = first.retryMs ?? 400 + Math.floor(Math.random() * 300);
       if (delay <= 4000 && authorized()) {
         await new Promise(resolve => setTimeout(resolve, delay));
         if (authorized()) {
-          const second = await this.attempt(kind, run, binding, body, authorized, reserve);
+          const second = await this.attempt(kind, run, binding, body, authorized, reserve, meta);
           result = { ...second, attempts: [...first.attempts, ...second.attempts] };
         }
       }
@@ -169,9 +204,12 @@ export class Provider {
     const next = this.queue.shift();
     if (next) next(); else this.active--;
   }
-  private async attempt(kind: Inference | 'metadata', run: string | null, binding: string, body: string | undefined, permit: () => boolean, reserve = 0): Promise<Result<unknown>> {
-    const purpose: Purpose = kind === 'smoke_inbox' || kind === 'emergent_resident' || kind === 'collaborative_resident' || kind === 'chronicle_resident' || kind === 'society_resident'
-      ? 'resident' : kind === 'interpretation' ? 'referee' : kind;
+  private async attempt(kind: Inference | 'metadata', run: string | null, binding: string, body: string | undefined, permit: () => boolean, reserve = 0,
+    meta: { model?: string; bucket?: string } = {}): Promise<Result<unknown>> {
+    const declared = kind === 'metadata' ? undefined : shapeInfo(kind).purpose;
+    const purpose: Purpose = declared ?? (kind === 'smoke_inbox' || kind === 'emergent_resident' || kind === 'collaborative_resident' || kind === 'chronicle_resident' || kind === 'society_resident'
+      ? 'resident' : kind === 'interpretation' ? 'referee' : kind as Purpose);
+    const chosen = meta.model ?? model;
     await this.slot();
     try {
       if (!permit()) return error('revoked');
@@ -179,7 +217,7 @@ export class Provider {
       const key = this.key;
       if (!key) return error('disconnected');
       let id: number;
-      try { id = this.store.reserve(run, purpose, binding, reserve); }
+      try { id = this.store.reserve(run, purpose, binding, reserve, { model: chosen, bucket: meta.bucket }); }
       catch (failure) {
         return failure instanceof StoreError ? error(failure.code, [], undefined, undefined, failure.message) : error('storage');
       }
@@ -187,7 +225,7 @@ export class Provider {
       const started = Date.now();
       let requestId: string | undefined;
       let outcome: Result<unknown>;
-      let usage: ReturnType<typeof parseUsage> = {};
+      let usage: UsageRow = {};
       let knownCost: number | undefined;
       try {
         const response = await this.transport(endpoint + (purpose === 'metadata' ? '/models/' + model : '/responses'), {
@@ -200,7 +238,7 @@ export class Provider {
         let data: unknown;
         try { if (raw.length <= 160_000 && !raw.includes(key)) data = JSON.parse(raw); } catch { /* Invalid provider payload. */ }
         const parsed = responseShape.safeParse(data);
-        usage = parseUsage(parsed.success ? parsed.data.usage : undefined);
+        usage = parseUsage(parsed.success ? parsed.data.usage : undefined, rateTable[chosen] ?? rates);
         const invalid = () => error('invalid_response', [id], requestId);
         if (!response.ok) {
           const reason = parsed.success ? parsed.data.error?.code ?? parsed.data.error?.type : undefined;

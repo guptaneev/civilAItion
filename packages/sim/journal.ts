@@ -4,7 +4,7 @@ import { digest } from '../scenarios/index.ts';
 import { reduce, registers } from './reducer.ts';
 export { reduce } from './reducer.ts';
 
-const scalars = ['minute', 'schedule', 'weather', 'blocked', 'opportunities', 'totals', 'unavailable', 'chronicle'] as const;
+const scalars = ['minute', 'schedule', 'weather', 'blocked', 'opportunities', 'totals', 'unavailable', 'chronicle', 'settlement'] as const;
 function difference(before: World, after: World): Change {
   const change: Change = {};
   for (const key of scalars) {
@@ -31,7 +31,7 @@ function difference(before: World, after: World): Change {
   }
   return change;
 }
-type Meta = { category: Category; title: string; detail: string; actor?: Resident; audience?: Resident[]; subject?: string; causes?: string[]; assessment?: WorldInterpretationRecord; snapshot?: WorldEvent['snapshot'] };
+type Meta = { category: Category; title: string; detail: string; person?: string; links?: string[]; actor?: Resident; audience?: Resident[]; subject?: string; causes?: string[]; assessment?: WorldInterpretationRecord; snapshot?: WorldEvent['snapshot'] };
 export class Journal {
   world: World;
   events: WorldEvent[] = [];

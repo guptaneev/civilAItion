@@ -1,0 +1,263 @@
+import { z } from 'zod';
+
+// Contracts for the settlement-v1 engine. Legacy engines keep using `Resident` and the
+// schemas in index.ts; nothing here is imported by them.
+
+export const settlementEngine = 'settlement-v1' as const;
+export const settlementVersions = { engine: settlementEngine, rules: '1', turn: '1', ruling: '1', worldTurn: '1', narrator: '1' } as const;
+/** settlement-v1 runs may hold far more scenes than legacy runs (one scene is one season batch or one round). */
+export const settlementSceneLimit = 9000;
+export const seasonsPerYear = 4;
+export const eraYears = 25;
+
+const idPattern = /^[a-zA-Z0-9_:-]+$/;
+export const recordId = z.string().min(1).max(90).regex(idPattern).refine(value => !Object.hasOwn(Object.prototype, value));
+/** Open-ended person id. Founders get ids from their names; births and arrivals get fresh ids. */
+export const personIdSchema = recordId;
+export type PersonId = string;
+export const seatIds = ['seat-1', 'seat-2', 'seat-3', 'seat-4'] as const;
+export const seatSchema = z.enum(seatIds);
+export type SeatId = typeof seatIds[number];
+
+export const stocks = ['food', 'timber', 'stone', 'reeds', 'clay', 'tools'] as const;
+export const stockSchema = z.enum(stocks);
+export type Stock = typeof stocks[number];
+export type Stocks = Record<Stock, number>;
+/** The only granularity a resident may use. */
+export const shares = ['some', 'most', 'all'] as const;
+export const shareSchema = z.enum(shares);
+export type Share = typeof shares[number];
+export const shareFraction: Record<Share, number> = { some: .25, most: .6, all: 1 };
+
+export const archetypes = ['dwelling', 'store', 'water', 'field', 'workshop', 'hall', 'shrine', 'wall', 'dock', 'path'] as const;
+export const archetypeSchema = z.enum(archetypes);
+export type Archetype = typeof archetypes[number];
+export const placeStatuses = ['planned', 'building', 'in_use', 'damaged', 'abandoned', 'repurposed'] as const;
+export type PlaceStatus = typeof placeStatuses[number];
+
+export const verbs = ['build', 'repair', 'abandon', 'repurpose', 'set_rule', 'change_rule', 'form_agreement', 'amend_agreement', 'end_agreement',
+  'take_role', 'hand_over_role', 'refuse_role', 'teach', 'move_household', 'explore', 'claim', 'open_trade', 'found_custom', 'other'] as const;
+export const verbSchema = z.enum(verbs);
+export type Verb = typeof verbs[number];
+/** Verbs whose physical outcome the world agent rules on. Everything else is a social act the engine records. */
+export const physicalVerbs: readonly Verb[] = ['build', 'repair', 'repurpose', 'explore', 'open_trade', 'other'];
+
+export const hazardLevels = ['calm', 'normal', 'harsh'] as const;
+export type HazardLevel = typeof hazardLevels[number];
+/** World events per century, scaled to the horizon. */
+export const eventBudgets: Record<HazardLevel, number> = { calm: 5, normal: 12, harsh: 25 };
+export const hazards = ['flood', 'blight', 'fire', 'drought', 'storm'] as const;
+export const opportunities = ['rich_seam', 'trader', 'newcomers'] as const;
+export const eventKinds = [...hazards, ...opportunities] as const;
+export const eventKindSchema = z.enum(eventKinds);
+export type EventKind = typeof eventKinds[number];
+
+export const tiers = ['routine', 'consequential', 'contested'] as const;
+export type Tier = typeof tiers[number];
+export const roundCaps: Record<Tier, number> = { routine: 1, consequential: 3, contested: 5 };
+export const reopenLimitPerEra = 4;
+
+// ---------------------------------------------------------------- founder profile
+
+const shortText = (max: number) => z.string().trim().min(1).max(max);
+export const founderProfileSchema = z.strictObject({
+  name: shortText(40),
+  age: z.number().int().min(16).max(80),
+  values: z.array(shortText(80)).max(4),
+  temperament: z.string().trim().max(120),
+  skills: z.array(z.strictObject({ name: shortText(40), level: z.number().int().min(1).max(5) })).max(6),
+  relationships: z.array(z.strictObject({ seat: seatSchema, score: z.number().int().min(-5).max(5), note: z.string().max(120).optional() })).max(3),
+  household: z.strictObject({
+    name: shortText(60),
+    members: z.array(z.strictObject({ name: shortText(40), age: z.number().int().min(0).max(80) })).max(6),
+  }),
+  stocks: z.partialRecord(stockSchema, z.number().int().min(0).max(80)),
+});
+export type FounderProfile = z.infer<typeof founderProfileSchema>;
+
+export const settlementModelsSchema = z.strictObject({
+  resident: z.string().min(1).max(80), world: z.string().min(1).max(80), narrator: z.string().min(1).max(80),
+});
+export type SettlementModels = z.infer<typeof settlementModelsSchema>;
+
+export const settlementSetupSchema = z.strictObject({
+  years: z.number().int().min(1).max(300),
+  hazard: z.enum(hazardLevels),
+  founders: z.array(founderProfileSchema).length(4),
+  /** Fixture script for scripted (no-key) runs. Ignored by live runs. */
+  script: z.enum(['grain-store', 'quiet']).optional(),
+  /** Per-run dollar cap in microdollars (hard stop). */
+  spendCap: z.number().int().min(10_000).max(100_000_000).optional(),
+  models: settlementModelsSchema.partial().optional(),
+  voices: z.boolean().optional(),
+});
+export type SettlementSetup = z.infer<typeof settlementSetupSchema>;
+
+// ---------------------------------------------------------------- resident turn contract
+
+export const ruleTermsSchema = z.strictObject({
+  kind: z.enum(['access', 'ownership', 'sharing']),
+  who: z.enum(['everyone', 'owners', 'named']),
+  households: z.array(recordId).max(8),
+  share: shareSchema,
+});
+export type RuleTerms = z.infer<typeof ruleTermsSchema>;
+export const actionTermsSchema = z.strictObject({
+  verb: verbSchema,
+  object: z.string().trim().min(1).max(160),
+  people: z.array(personIdSchema).min(1).max(8),
+  zone: recordId.nullable(),
+  place: recordId.nullable(),
+  offer: z.strictObject({ stock: stockSchema, share: shareSchema }).nullable(),
+  rule: ruleTermsSchema.nullable(),
+});
+export type ActionTerms = z.infer<typeof actionTermsSchema>;
+export const replySchema = z.strictObject({
+  thread: recordId,
+  kind: z.enum(['accept', 'decline', 'counter', 'say']),
+  text: z.string().max(300),
+  terms: actionTermsSchema.nullable(),
+});
+export type Reply = z.infer<typeof replySchema>;
+export const residentTurnSchema = z.strictObject({
+  replies: z.array(replySchema).max(8),
+  initiative: actionTermsSchema.nullable(),
+  messages: z.array(z.strictObject({ to: z.array(personIdSchema).min(1).max(4), text: z.string().trim().min(1).max(300), topic: z.string().max(80).nullable() })).max(3),
+  social: z.strictObject({ to: personIdSchema, text: z.string().trim().min(1).max(300), tone: z.enum(['warm', 'neutral', 'cold']) }).nullable(),
+  note: z.strictObject({ kind: z.enum(['hope', 'grudge', 'promise']), text: z.string().trim().min(1).max(200), about: personIdSchema.nullable() }).nullable(),
+});
+export type ResidentTurn = z.infer<typeof residentTurnSchema>;
+
+// ---------------------------------------------------------------- world agent
+
+/**
+ * The provider schema keeps effect kinds open on purpose: the engine validator, not the
+ * JSON schema, is what guarantees the world agent only changes physical state.
+ */
+export const effectSchema = z.strictObject({
+  kind: z.string().min(1).max(40),
+  target: z.string().max(90).nullable(),
+  stock: z.string().max(40).nullable(),
+  amount: z.number().min(-200).max(200).nullable(),
+  seasons: z.number().int().min(0).max(40).nullable(),
+});
+export type Effect = z.infer<typeof effectSchema>;
+export const physicalEffectKinds = ['capacity', 'condition', 'yield', 'storage', 'stock', 'duration', 'risk'] as const;
+export const forbiddenEffectWords = ['agreement', 'rule', 'role', 'access', 'owner', 'ownership', 'maintainer', 'succession', 'heir', 'thread',
+  'consent', 'relationship', 'trust', 'promise', 'law', 'custom', 'seat', 'term', 'vote'];
+export const worldRulingSchema = z.strictObject({
+  feasible: z.boolean(),
+  reason: z.string().max(300),
+  objectClass: z.string().trim().min(1).max(40),
+  archetype: archetypeSchema,
+  seasons: z.number().int().min(1).max(16),
+  cost: z.strictObject({ stocks: z.array(z.strictObject({ stock: stockSchema, amount: z.number().int().min(0).max(60) })).max(6), labor: z.number().int().min(0).max(40) }),
+  odds: z.strictObject({ success: z.number().int().min(0).max(100), partial: z.number().int().min(0).max(100), failure: z.number().int().min(0).max(100) }),
+  capacity: z.number().int().min(0).max(200),
+  effects: z.array(effectSchema).max(6),
+  risks: z.array(z.strictObject({ hazard: z.enum(hazards), note: z.string().max(160) })).max(4),
+});
+export type WorldRuling = z.infer<typeof worldRulingSchema>;
+export const worldTurnSchema = z.strictObject({
+  events: z.array(z.strictObject({ kind: eventKindSchema, zone: recordId.nullable(), severity: z.number().int().min(1).max(3), text: z.string().trim().min(1).max(240) })).max(2),
+  note: z.string().max(200),
+});
+export type WorldTurn = z.infer<typeof worldTurnSchema>;
+export const narratorSchema = z.strictObject({
+  title: z.string().trim().min(1).max(80),
+  summary: z.string().trim().min(1).max(1400),
+  cites: z.array(recordId).max(12),
+});
+export type Narration = z.infer<typeof narratorSchema>;
+
+// ---------------------------------------------------------------- state records
+
+export type Owner = { kind: 'person' | 'household'; id: string };
+export type When = { year: number; season: number };
+export type Skill = { level: number; teacher: PersonId | null; year: number };
+export type Person = {
+  id: PersonId; name: string; born: number; household: string; seat: SeatId | null; parents: PersonId[]; children: PersonId[];
+  alive: boolean; died: number | null; roles: string[]; values: string[]; temperament: string;
+  skills: Record<string, Skill>;
+  memory: {
+    relationships: Record<PersonId, number>;
+    notes: { kind: 'hope' | 'grudge' | 'promise'; text: string; about: PersonId | null; year: number }[];
+    openMatters: string[];
+    events: string[];
+    feedback: { year: number; season: number; text: string }[];
+    inbox: { from: PersonId; text: string; tone: 'warm' | 'neutral' | 'cold'; year: number; season: number }[];
+    stances: Partial<Record<Verb, 'agree' | 'oppose'>>;
+  };
+};
+export type Seat = { id: SeatId; holder: PersonId; history: { holder: PersonId; from: number; to: number | null; reason: string }[] };
+export type Household = { id: string; name: string; members: PersonId[]; stocks: Stocks; home: string | null; zone: string; unmet: number };
+export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
+export type HistoryLine = {
+  year: number; season: number;
+  kind: 'planned' | 'built' | 'partial' | 'failed' | 'rule' | 'maintained' | 'lapsed' | 'damaged' | 'survived' | 'repaired' | 'denied' | 'abandoned' | 'repurposed' | 'claimed' | 'event';
+  text: string; threads: string[]; project?: string; rule?: string; event?: string;
+  odds?: { success: number; partial: number; failure: number }; rolled?: 'success' | 'partial' | 'failure'; roll?: number;
+};
+export type Place = {
+  id: string; name: string; purpose: string; archetype: Archetype; zone: string; position: [number, number];
+  capacity: number; condition: number; status: PlaceStatus; exposure: number;
+  owners: Owner[]; builders: PersonId[];
+  maintainers: { by: Owner; agreement: string | null; from: number; to: number | null }[];
+  access: string | null; holdings: Partial<Stocks>; yield: Partial<Stocks>;
+  built: number | null; project: string | null; history: HistoryLine[];
+};
+export type ThreadMessage = { id: string; from: PersonId; kind: Reply['kind'] | 'open' | 'message' | 'engine'; text: string; year: number; season: number; revision: number };
+export type ReopenCondition = { kind: 'withdrawal_denied'; place: string } | { kind: 'damage'; place: string } | { kind: 'shortage'; household: string } | { kind: 'raised' };
+export type Thread = {
+  id: string; topic: string; kind: 'action' | 'claim' | 'talk'; tier: Tier;
+  status: 'open' | 'agreed' | 'refused' | 'parked';
+  proposer: PersonId; parties: PersonId[]; awaiting: PersonId[];
+  responses: Record<PersonId, Reply['kind']>;
+  revisions: { n: number; by: PersonId; terms: ActionTerms | null; year: number; season: number }[];
+  rounds: number; reopenings: { era: number; count: number }; reopen: ReopenCondition[];
+  places: string[]; opened: When; closed: When | null; charge: number;
+  recent: ThreadMessage[]; messageCount: number;
+  produced: { project?: string; rule?: string; place?: string } ;
+  claimants?: PersonId[];
+};
+export type SettlementRule = {
+  id: string; kind: 'access' | 'ownership' | 'sharing' | 'agreement' | 'custom' | 'role'; text: string;
+  terms: RuleTerms | null; parties: PersonId[]; places: string[]; zone: string | null; start: number; end: number | null; thread: string | null;
+  revisions: { year: number; season: number; thread: string | null; text: string }[];
+};
+export type SettlementProject = {
+  id: string; verb: Verb; object: string; sponsor: PersonId; people: PersonId[]; terms: ActionTerms; thread: string | null;
+  status: 'awaiting_ruling' | 'infeasible' | 'stalled' | 'building' | 'succeeded' | 'partial' | 'failed';
+  key: string; ruling: { source: 'provider' | 'scripted' | 'template'; ruling: WorldRuling; adjusted: WorldRuling['odds'] } | null;
+  rejections: number; place: string | null; remaining: number; started: When | null; finished: When | null;
+  roll: number | null; outcome: 'success' | 'partial' | 'failure' | null;
+};
+export type SettlementEventRecord = {
+  id: string; kind: EventKind; zone: string | null; severity: number; text: string; year: number; season: number;
+  places: { place: string; result: 'damaged' | 'survived' | 'destroyed'; roll: number; chance: number }[]; people: PersonId[];
+};
+export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provider' | 'scripted'; year: number; uses: number };
+export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null };
+export type SettlementClock = { year: number; season: number };
+export type SettlementState = {
+  setup: SettlementSetup; versions: typeof settlementVersions;
+  clock: SettlementClock; seats: Record<SeatId, Seat>; zones: Record<string, Zone>;
+  wakes: Wake[]; lastReview: number; lastWorldTurn: number;
+  events: { budget: number; used: number };
+  roundsThisSeason: number;
+  thrift: boolean;
+  counters: { rounds: number; seasons: number; residentTurns: number; rulingsRequested: number; rulingsFromTemplate: number; worldTurns: number; tooSmall: number; rejectedRulings: number };
+};
+
+// ---------------------------------------------------------------- scene input
+
+export type CallResult<T> = { value?: T; error?: string; attempts: number[]; source: 'provider' | 'scripted' };
+export type BudgetNote = { thrift: boolean; era: number };
+export type SettlementInput = {
+  kind: 'round' | 'season';
+  turns: Record<string, CallResult<ResidentTurn>>;
+  rulings: Record<string, CallResult<WorldRuling>>;
+  worldTurn?: CallResult<WorldTurn>;
+  narration?: CallResult<Narration>;
+  budget?: BudgetNote;
+};

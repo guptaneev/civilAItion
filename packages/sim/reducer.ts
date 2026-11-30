@@ -1,6 +1,7 @@
 import type { World, WorldEvent } from '../contracts/index.ts';
 
-export const registers = ['actors', 'lots', 'messages', 'projects', 'agreements', 'receipts', 'decisions', 'precedents', 'collaborations'] as const;
+export const registers = ['actors', 'lots', 'messages', 'projects', 'agreements', 'receipts', 'decisions', 'precedents', 'collaborations',
+  'people', 'households', 'places', 'threads', 'settlementRules', 'settlementProjects', 'settlementEvents', 'rulingTemplates'] as const;
 export function reduce(world: World, event: WorldEvent): World {
   const { chronicleDelta, ...change } = event.change;
   const next: World = { ...world, ...change, actors: { ...world.actors, ...change.actors } };

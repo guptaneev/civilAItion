@@ -5,11 +5,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import type { Frontier, Run, Scene, Usage, WorldEvent } from '../contracts/index.ts';
 import { model, requestLimits } from '../contracts/index.ts';
+import { nonResidentPurposes } from '../contracts/limits.ts';
 
 type Sql = string | number | null;
 type Row = Record<string, Sql>;
-export type Purpose = 'metadata' | 'probe' | 'resident' | 'referee' | 'event' | 'rule' | 'audit';
-export type AttemptResult = { status: string; requestId?: string; input?: number; cached?: number; output?: number; cost?: number; elapsed?: number; result?: unknown };
+export type Purpose = 'metadata' | 'probe' | 'resident' | 'referee' | 'event' | 'rule' | 'audit' | 'world' | 'narrator';
+export type AttemptResult = { status: string; requestId?: string; input?: number; cached?: number; output?: number; reasoning?: number; cost?: number; elapsed?: number; result?: unknown };
 export type StoredAttempt = { id: number; status: string; result: unknown };
 type CommandReceipt = { value: unknown; binding: string };
 
@@ -49,6 +50,11 @@ export class Store {
       `);
     });
     else if (version !== 1) throw new Error('Unsupported civilAItion database version.');
+    // settlement-v1 ledger columns. Added without bumping user_version so the database still opens in older builds,
+    // which name their attempt columns explicitly.
+    const columns = new Set(this.all('PRAGMA table_info(attempts)').map(row => String(row.name)));
+    if (!columns.has('reasoning')) this.db.exec('ALTER TABLE attempts ADD COLUMN reasoning INTEGER');
+    if (!columns.has('bucket')) this.db.exec('ALTER TABLE attempts ADD COLUMN bucket TEXT');
     if (version === 1) this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
       requestLimits.installation, requestLimits.spend);
   }
@@ -104,7 +110,7 @@ export class Store {
     this.write('INSERT INTO scenes(run,number,minute,hash,data) VALUES (?,?,?,?,?)', id, scene.number, scene.minute, scene.hash, JSON.stringify(record));
     for (const [index, event] of scene.events.entries()) this.write('INSERT INTO journal VALUES (?,?,?,?)', id, scene.number, index, JSON.stringify(event));
   }
-  create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup' | 'protocol'>, scenes: Scene[], options: { id?: string; lineage?: string } = {}): Run {
+  create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup' | 'protocol' | 'settlement' | 'spendCap' | 'models'>, scenes: Scene[], options: { id?: string; lineage?: string } = {}): Run {
     const id = options.id ?? randomUUID();
     const run: Run = { ...input, id, model, lineage: options.lineage ?? id, created: new Date().toISOString(), head: scenes.at(-1)!.number, first: scenes[0].number };
     this.transaction(() => {
@@ -156,13 +162,36 @@ export class Store {
     this.write('INSERT INTO budgets(request_limit,spend_limit,created) VALUES (?,?,datetime(\'now\'))', limit, spendLimit);
     return this.usage(null);
   }
-  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number) {
+  raiseRunSpendCap(id: string, spendCap: number) {
+    const run = this.run(id);
+    if (!run || run.mode !== 'live' || run.engine !== 'settlement-v1') throw new StoreError('missing_save', 'This live settlement is unavailable.');
+    if (spendCap <= (run.spendCap ?? 0)) throw new StoreError('invalid_setup', 'Choose a higher dollar cap.');
+    this.write("UPDATE runs SET data=json_set(data,'$.spendCap',?) WHERE json_extract(data,'$.lineage')=?", spendCap, run.lineage);
+    return this.usage(id);
+  }
+  /** Estimated spend of a run lineage: confirmed costs plus open reservations. */
+  runSpend(lineage: string) {
+    const row = this.get("SELECT COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=?", lineage);
+    return Number(row?.spend ?? 0);
+  }
+  /** Spend of a run lineage grouped by attempt bucket (settlement-v1 era envelopes, reserve and exempt pool). */
+  bucketSpend(lineage: string) {
+    return Object.fromEntries(this.all("SELECT COALESCE(bucket,'') AS bucket, COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend, count(*) AS calls FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=? GROUP BY bucket", lineage)
+      .map(row => [String(row.bucket), { spend: Number(row.spend), calls: Number(row.calls) }]));
+  }
+  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string } = {}) {
     return this.transaction(() => {
       const budget = this.usage(run);
       if (!budget.remaining || (budget.run && budget.run.attempted >= budget.run.limit)) throw new StoreError('request_budget', 'The request allowance is exhausted.');
       if (budget.confirmed + budget.reserved + reserve > budget.spendLimit) throw new StoreError('spend_budget', 'This attempt would exceed the estimated-spend allowance.');
       if (run) {
-        const group = purpose === 'resident' ? ['resident'] : ['referee', 'event', 'rule', 'audit'];
+        const saved = this.run(run)!;
+        if (saved.spendCap !== undefined && this.runSpend(saved.lineage) + reserve > saved.spendCap) {
+          throw new StoreError('run_spend_budget', 'This attempt would exceed the run’s dollar cap.');
+        }
+      }
+      if (run) {
+        const group: readonly string[] = purpose === 'resident' ? ['resident'] : nonResidentPurposes;
         const saved = this.run(run)!;
         const used = Number(this.get("SELECT count(*) AS count FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=? AND purpose IN (" +
           group.map(() => '?').join(',') + ')', saved.lineage, ...group)?.count ?? 0);
@@ -170,14 +199,14 @@ export class Store {
           : (purpose === 'resident' ? Math.max(82, Math.ceil(saved.cap * .82)) : Math.max(10, Math.ceil(saved.cap / 10)));
         if (used >= limit) throw new StoreError('purpose_budget', 'The run’s allowance for this request purpose is exhausted.');
       }
-      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status) VALUES (?,?,?,?,?,?,?)',
-        budget.period, run, purpose, binding, model, reserve, 'started').lastInsertRowid);
+      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket) VALUES (?,?,?,?,?,?,?,?)',
+        budget.period, run, purpose, binding, options.model ?? model, reserve, 'started', options.bucket ?? null).lastInsertRowid);
     });
   }
   cancelUnsent(id: number) { this.write("DELETE FROM attempts WHERE id=? AND status='started'", id); }
   settle(id: number, result: AttemptResult) {
-    this.write("UPDATE attempts SET status=?,request_id=?,input=?,cached=?,output=?,cost=?,elapsed=?,result=? WHERE id=? AND status='started'",
-      result.status, result.requestId ?? null, result.input ?? null, result.cached ?? null, result.output ?? null, result.cost ?? null,
+    this.write("UPDATE attempts SET status=?,request_id=?,input=?,cached=?,output=?,reasoning=?,cost=?,elapsed=?,result=? WHERE id=? AND status='started'",
+      result.status, result.requestId ?? null, result.input ?? null, result.cached ?? null, result.output ?? null, result.reasoning ?? null, result.cost ?? null,
       result.elapsed ?? null, result.result === undefined ? null : JSON.stringify(result.result), id);
   }
   priorAttempts(run: string, binding: string): StoredAttempt[] {
@@ -197,12 +226,13 @@ export class Store {
       if (item.cost === null) reserved += Number(item.reserve);
     }
     const active = run ? this.run(run) : null;
-    const runUsage = active ? { attempted: Number(this.get("SELECT count(*) AS count FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=?", active.lineage)?.count ?? 0), limit: active.cap } : null;
+    const runUsage = active ? { attempted: Number(this.get("SELECT count(*) AS count FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=?", active.lineage)?.count ?? 0), limit: active.cap,
+      ...(active.spendCap === undefined ? {} : { spend: this.runSpend(active.lineage), spendCap: active.spendCap }) } : null;
     return { period, limit, attempted: rows.length, remaining: Math.max(0, limit - rows.length), inference: rows.length - (purposes.metadata ?? 0),
       metadata: purposes.metadata ?? 0, confirmed, reserved, spendLimit, tokens, purposes, run: runUsage };
   }
   attemptsForRun(run: string) {
-    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,cost,elapsed FROM attempts WHERE run=? ORDER BY id', run);
+    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket FROM attempts WHERE run=? ORDER BY id', run);
   }
   attempts(through = Number(this.budget().id)) {
     return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,cost,elapsed FROM attempts WHERE period=? ORDER BY id', through);

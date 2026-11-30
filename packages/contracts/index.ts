@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { residents } from './residents.ts';
+import type { HistoryLine as _HistoryLine, Household, Person, Place, RulingTemplate, SettlementEventRecord, SettlementInput, SettlementModels, SettlementProject, SettlementRule, SettlementSetup, SettlementState, Thread } from './settlement.ts';
 export { residents } from './residents.ts';
 export const materials = ['food', 'water', 'wood', 'reeds', 'clay'] as const;
 export const operations = ['observe', 'move', 'transfer', 'work', 'remove', 'communicate', 'commit', 'propose'] as const;
@@ -197,7 +198,7 @@ export const emergentSetupSchema = z.strictObject({
   reviewedProtection: z.array(reviewedProtectionRuleSchema).max(12).optional(),
 });
 export type EmergentSetup = z.infer<typeof emergentSetupSchema>;
-export type EngineProfile = 'emergent-v1';
+export type EngineProfile = 'emergent-v1' | 'settlement-v1';
 export type Proposal = z.infer<typeof proposalSchema>;
 export type WorldEffect = z.infer<typeof worldEffectSchema>;
 export type WorldInterpretationRecord = z.infer<typeof worldInterpretationRecordSchema>;
@@ -298,7 +299,14 @@ export type Plan = { id: string; actor: Resident; envelope: Decision; digest: st
 export type Opportunity = { actor: Resident; reasons: string[]; state: 'eligible' | 'accepted' | 'deferred' | 'failed' | 'routine'; detail?: string; decision?: string };
 export type Scheduled = { minute: number; kind: 'warning' | 'rain' | 'clear' | 'needs' | 'review' | 'followup' | 'absence' | 'return' | 'close_site' | 'open_site'; site?: string; actor?: Resident; text: string; condition?: 'always' | 'cache_exposed'; source?: string; sources?: string[] };
 export type Precedent = Ruling & { id: string; key: string; effect: number; source: 'provider' | 'scripted' | 'reviewed' };
-export type World = {
+/** settlement-v1 registers. Legacy worlds never carry them, so their hashes are unchanged. */
+export type SettlementRegisters = {
+  people?: Record<string, Person>; households?: Record<string, Household>; places?: Record<string, Place>; threads?: Record<string, Thread>;
+  settlementRules?: Record<string, SettlementRule>; settlementProjects?: Record<string, SettlementProject>;
+  settlementEvents?: Record<string, SettlementEventRecord>; rulingTemplates?: Record<string, RulingTemplate>;
+};
+export type World = SettlementRegisters & {
+  settlement?: SettlementState;
   chronicle?: Chronicle;
   engine?: EngineProfile;
   attention?: EmergentSetup['attention'];
@@ -316,8 +324,9 @@ export type World = {
   totals: { initial: Record<Material, number>; recovered?: Partial<Record<Material, number>>; consumed: Record<Material, number>; lost: Record<Material, number>; built: Record<Material, number>; unmet: number; labor: number; travel: number };
 };
 export type Category = 'world' | 'decision' | 'message' | 'work' | 'agreement' | 'ruling' | 'failure';
+export type HistoryLine = _HistoryLine;
 type Register<T> = Record<string, T>;
-export type Change = Partial<Pick<World, 'minute' | 'schedule' | 'weather' | 'blocked' | 'opportunities' | 'totals' | 'unavailable'>> & {
+export type Change = Partial<Pick<World, 'minute' | 'schedule' | 'weather' | 'blocked' | 'opportunities' | 'totals' | 'unavailable' | 'settlement'>> & SettlementRegisters & {
   chronicle?: Chronicle;
   chronicleDelta?: Partial<Omit<Chronicle, 'correspondence'>> & { correspondence?: Chronicle['correspondence'] };
   actors?: Partial<Record<Resident, Actor>>; lots?: Register<Lot>; messages?: Register<Message>;
@@ -327,6 +336,8 @@ export type Change = Partial<Pick<World, 'minute' | 'schedule' | 'weather' | 'bl
 };
 export type WorldEvent = {
   id: string; scene: number; minute: number; category: Category; title: string; detail: string;
+  /** settlement-v1: the person (open-ended id) behind the event, and linked record ids. */
+  person?: string; links?: string[];
   actor?: Resident; audience?: Resident[]; subject?: string; causes: string[]; change: Change;
   assessment?: WorldInterpretationRecord;
   snapshot?: { kind: 'build' | 'work' | 'exchange' | 'archive'; year: number; practice: string; to?: Resident; quantity?: number };
@@ -336,6 +347,7 @@ export type Turn = {
   result?: { envelope?: Decision; error?: string; attempts: number[]; deferred?: boolean; routine?: string };
 };
 export type SceneInput = {
+  settlement?: SettlementInput;
   structuredAssessments?: true;
   interpretations?: Record<string, WorldInterpretationRecord>;
   decisions: Turn[]; rulings: Record<string, RulingResult>; routines: boolean;
@@ -349,12 +361,19 @@ export type Scene = {
 };
 export type Run = {
   engine?: EngineProfile;
+  /** settlement-v1 setup (founders, hazard, horizon). Legacy runs use `setup`. */
+  settlement?: SettlementSetup;
+  /** Per-run dollar cap in microdollars, checked in Store.reserve(). */
+  spendCap?: number;
+  /** Model per purpose, recorded on the run. */
+  models?: SettlementModels;
   setup?: EmergentSetup;
   protocol?: string;
   id: string; label: string; mode: Mode; seed: string; variant: Variant; policy: WorldPolicy; rules: Rule[];
   lineage: string; model: string; cap: number; created: string; head: number; first: number;
 };
 export type Frontier = {
+  settlement?: SettlementInput;
   interpretations?: Record<string, WorldInterpretationRecord>;
   scene: number; stage: 'world-applied' | 'decisions-pending' | 'decisions-accepted' | 'effects-committed';
   minute: number; turns: Turn[]; rulings: Record<string, RulingResult>; deferred?: string;
@@ -376,5 +395,5 @@ export type Connector = {
 export type Usage = {
   period: number; attempted: number; limit: number; remaining: number; inference: number; metadata: number;
   confirmed: number; reserved: number; spendLimit: number; tokens: { input: number; cached: number; output: number };
-  purposes: Record<string, number>; run: { attempted: number; limit: number } | null;
+  purposes: Record<string, number>; run: { attempted: number; limit: number; spend?: number; spendCap?: number } | null;
 };

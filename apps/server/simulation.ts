@@ -26,7 +26,7 @@ export const emergentProtocol = digest({
 
 type Lease = { viewer: string; generation: number; expires: number; repeat: boolean; pace: number };
 const settlementDemoId = 'riverbank-demo';
-const blockedCodes = ['request_budget', 'spend_budget', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
+const blockedCodes = ['request_budget', 'spend_budget', 'run_spend_budget', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
 export const riverbankName = 'Riverbank settlement';
 
 export class Simulation {
