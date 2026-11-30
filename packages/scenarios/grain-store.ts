@@ -22,7 +22,7 @@ export const grainStoreFounders: FounderProfile[] = [
     relationships: [{ seat: 'seat-3', score: -1 }], household: { name: "Ilse's household", members: [{ name: 'Ren', age: 17 }] }, stocks: { food: 8 } },
 ];
 /** The seed the scripted scenario is recorded on (store rolls success, the flood damages Cato's field). */
-export const grainStoreSeed = 'grain-2';
+export const grainStoreSeed = 'grain-3';
 export const grainStoreSetup: SettlementSetup = { years: 8, hazard: 'normal', founders: grainStoreFounders, script: 'grain-store' };
 
 type View = ReturnType<typeof residentView>;

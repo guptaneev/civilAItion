@@ -95,7 +95,7 @@ export function initialSettlement(seed: string, setup: SettlementSetup): World {
     settings: { years: setup.years, hazard: setup.hazard, voices: setup.voices ?? true, script: setup.script ?? null },
     versions: settlementVersions, modifiers: [],
     clock: { year: 0, season: 0 }, seats, zones: Object.fromEntries(defaultZones.map(zone => [zone.id, structuredClone(zone)])),
-    wakes: founders.map(founder => ({ person: founder.id, reason: 'The settlement is founded. Decide what your household will do first.', subject: null, cause: null })),
+    wakes: founders.map(founder => ({ person: founder.id, reason: 'The settlement is founded. Decide what your household will do first.', subject: null, cause: null, kind: 'founding' as const })),
     lastReview: 0, lastWorldTurn: -1, events: { budget: eventBudget(setup.hazard, setup.years), used: 0 }, roundsThisSeason: 0, thrift: false,
     counters: { rounds: 0, seasons: 0, residentTurns: 0, rulingsRequested: 0, rulingsFromTemplate: 0, worldTurns: 0, tooSmall: 0, rejectedRulings: 0 },
   };
@@ -172,6 +172,17 @@ export function worldTurnDue(world: World) {
   const s = st(world), { year, season } = s.clock;
   return season === 0 && s.lastWorldTurn !== year && (year > 0 && year % 2 === 0 || year % eraYears === 0);
 }
+/**
+ * Thrift mode: a routine thread closes on the proposer's terms with no call when a party's standing
+ * stance on that kind of action already agrees.
+ */
+export function standingAccepts(world: World) {
+  if (!st(world).thrift) return [];
+  return Object.values(world.threads ?? {}).filter(thread => thread.status === 'open' && thread.tier === 'routine').flatMap(thread => {
+    const verb = thread.revisions.at(-1)!.terms?.verb;
+    return verb ? thread.awaiting.filter(person => world.people?.[person]?.memory.stances[verb] === 'agree').map(person => ({ thread: thread.id, person })) : [];
+  });
+}
 /** Who has business this round: parties awaited by an open thread, woken people, and seats at a strategic review. */
 export function pendingBusiness(world: World) {
   const reasons = new Map<string, string[]>();
@@ -180,7 +191,10 @@ export function pendingBusiness(world: World) {
     if (!reasons.has(person)) reasons.set(person, []);
     if (!reasons.get(person)!.includes(reason)) reasons.get(person)!.push(reason);
   };
-  for (const thread of Object.values(world.threads ?? {})) if (thread.status === 'open') for (const person of thread.awaiting) add(person, 'Reply in thread ' + thread.id + ': ' + thread.topic);
+  const auto = new Set(standingAccepts(world).map(item => item.thread + '|' + item.person));
+  for (const thread of Object.values(world.threads ?? {})) if (thread.status === 'open') for (const person of thread.awaiting) {
+    if (!auto.has(thread.id + '|' + person)) add(person, 'Reply in thread ' + thread.id + ': ' + thread.topic);
+  }
   for (const wake of st(world).wakes) add(wake.person, wake.reason);
   if (reviewDue(world)) for (const person of seatHolders(world)) add(person, 'Strategic review for year ' + st(world).clock.year + '.');
   return reasons;
@@ -191,7 +205,7 @@ export function prepareSettlement(world: World, number: number): SettlementPlan 
   // Only seat holders get turns until extra voices (phase 4); a household's seat answers for its members.
   const turns = order(world, [...business.keys()].filter(person => world.people![person].seat))
     .map(person => ({ id: 's' + number + ':turn:' + person, person, seat: world.people![person].seat, reasons: business.get(person)! }));
-  if (turns.length && s.roundsThisSeason < maxRoundsPerSeason) return { kind: 'round', turns, worldTurn: null, rulings: [] };
+  if ((turns.length || standingAccepts(world).length) && s.roundsThisSeason < maxRoundsPerSeason) return { kind: 'round', turns, worldTurn: null, rulings: [] };
   const keys = new Map<string, string[]>();
   for (const project of Object.values(world.settlementProjects ?? {})) {
     if (project.status !== 'awaiting_ruling' || world.rulingTemplates?.[project.key]) continue;
@@ -215,13 +229,13 @@ function feedback(ctx: Ctx, person: string, text: string, links: string[] = []) 
     memory.feedback = [...memory.feedback, { ...when(draft), text }].slice(-6);
   });
 }
-function wake(draft: World, person: string | null, reason: string, subject: string | null, cause: string | null) {
+function wake(draft: World, person: string | null, reason: string, subject: string | null, cause: string | null, kind?: Wake['kind']) {
   if (!person || !draft.people?.[person]?.alive) return;
   const voice = voiceOf(draft, person);
   if (!voice) return;
   const s = st(draft);
   if (s.wakes.some(item => item.person === voice && item.reason === reason)) return;
-  s.wakes = [...s.wakes, { person: voice, reason, subject, cause }];
+  s.wakes = [...s.wakes, { person: voice, reason, subject, cause, ...(kind ? { kind } : {}) }];
 }
 function remember(person: Person, text: string) {
   person.memory.events = [...person.memory.events, text].slice(-10);
@@ -307,6 +321,7 @@ function openThread(ctx: Ctx, proposer: string, terms: ActionTerms | null, parti
       reopenings: { era: eraOf(st(draft).clock.year), count: 0 }, reopen: [], places, opened: when(draft), closed: null, charge: 0,
       recent: [], messageCount: 0, produced: {}, ...(claimants ? { claimants } : {}),
     };
+    if (terms) draft.people![proposer].memory.stances[terms.verb] = 'agree';
   });
   threadMessage(ctx, id, proposer, 'open', text || describeTerms(world, terms));
   return id;
@@ -659,8 +674,28 @@ function runRound(ctx: Ctx) {
     const called = new Set(plan.turns.map(turn => turn.person));
     s.wakes = s.wakes.filter(item => !called.has(item.person));
   });
+  for (const item of standingAccepts(ctx.frozen)) {
+    ctx.journal.emit({ category: 'agreement', title: nameOf(ctx.frozen, item.person) + ' accepts by standing stance', detail: 'Thrift mode: a routine thread closed on the proposer’s terms without a call.', person: item.person, subject: item.thread, links: [item.thread] }, draft => {
+      draft.threads![item.thread].responses[item.person] = 'accept';
+      st(draft).counters.autoAccepted = (st(draft).counters.autoAccepted ?? 0) + 1;
+    });
+  }
+  const kindsFor = (person: string) => {
+    const kinds = new Set<string>(st(ctx.frozen).wakes.filter(item => item.person === person).map(item => item.kind ?? 'other'));
+    if (reviewDue(ctx.frozen)) kinds.add('review');
+    if (Object.values(ctx.frozen.threads ?? {}).some(thread => thread.status === 'open' && thread.awaiting.includes(person))) kinds.add('thread');
+    return [...kinds];
+  };
   for (const turn of plan.turns) {
     const result = ctx.input.turns[turn.id];
+    const value = result?.value;
+    const changed = !!value && (value.initiative !== null || value.messages.length > 0 || value.replies.some(reply => reply.kind !== 'say'));
+    const kinds = kindsFor(turn.person);
+    ctx.journal.emit({ category: 'world', title: 'Trigger tally', detail: kinds.join(', ') + (changed ? ' (changed state)' : ' (no change)'), person: turn.person }, draft => {
+      const tally = { ...(st(draft).triggers ?? {}) };
+      for (const kind of kinds) tally[kind] = { wakes: (tally[kind]?.wakes ?? 0) + 1, changed: (tally[kind]?.changed ?? 0) + (changed ? 1 : 0) };
+      st(draft).triggers = tally;
+    });
     if (!result?.value) {
       ctx.journal.emit({ category: 'failure', title: 'No decision from ' + nameOf(ctx.frozen, turn.person), detail: result?.error ?? 'The turn has no recorded result.', person: turn.person }, () => undefined);
       continue;
@@ -697,7 +732,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
         draft.places![record.place].status = 'abandoned';
         line(draft, record.place, { kind: 'failed', text: 'Ruled infeasible: ' + ruling.reason, threads: record.thread ? [record.thread] : [], project: projectId });
       }
-      for (const id of record.people) wake(draft, id, 'The world ruled "' + record.object + '" infeasible: ' + ruling.reason, projectId, null);
+      for (const id of record.people) wake(draft, id, 'The world ruled "' + record.object + '" infeasible: ' + ruling.reason, projectId, null, 'infeasible');
     });
     return;
   }
@@ -715,7 +750,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       const record = draft.settlementProjects![projectId];
       record.status = 'stalled';
       record.ruling = { source, ruling, adjusted: odds };
-      for (const id of record.people) wake(draft, id, 'Not enough ' + short.map(item => item.stock).join(' and ') + ' for "' + record.object + '".', projectId, null);
+      for (const id of record.people) wake(draft, id, 'Not enough ' + short.map(item => item.stock).join(' and ') + ' for "' + record.object + '".', projectId, null, 'stalled');
     });
     return;
   }
@@ -768,7 +803,7 @@ function resolveRulings(ctx: Ctx) {
         st(draft).counters.rejectedRulings++;
         if (record.rejections >= 2) {
           record.status = 'stalled';
-          wake(draft, record.sponsor, 'The world could not rule on "' + record.object + '". Try a different version.', record.id, null);
+          wake(draft, record.sponsor, 'The world could not rule on "' + record.object + '". Try a different version.', record.id, null, 'ruling');
         }
       });
       continue;
@@ -847,7 +882,7 @@ function finishProject(ctx: Ctx, projectId: string) {
       }
     }
     for (const id of record.people) {
-      wake(draft, id, (outcome === 'failure' ? 'Failed: ' : 'Finished: ') + record.object + ' (' + outcome + ').', projectId, null);
+      wake(draft, id, (outcome === 'failure' ? 'Failed: ' : 'Finished: ') + record.object + ' (' + outcome + ').', projectId, null, outcome === 'failure' ? 'failure' : 'completion');
       remember(draft.people![id], record.object + ': ' + outcome + ' in year ' + st(draft).clock.year);
     }
   });
@@ -898,7 +933,7 @@ function applyEvent(ctx: Ctx, event: WorldTurn['events'][number]) {
       place.status = item.result === 'destroyed' ? 'abandoned' : 'damaged';
       for (const stock of Object.keys(place.holdings) as Stock[]) place.holdings[stock] = round2((place.holdings[stock] ?? 0) * (item.result === 'destroyed' ? 0 : .5));
       line(draft, item.place, { kind: 'damaged', text: (item.result === 'destroyed' ? 'Destroyed' : 'Damaged') + ' by the ' + event.kind + ' (' + item.chance + '% damage chance, rolled ' + item.roll + ')', threads: [], event: id });
-      for (const voice of placeOwnerVoices(draft, place)) wake(draft, voice, place.name + ' was ' + item.result + ' by the ' + event.kind + '.', item.place, id);
+      for (const voice of placeOwnerVoices(draft, place)) wake(draft, voice, place.name + ' was ' + item.result + ' by the ' + event.kind + '.', item.place, id, 'damage');
       // A flooded field takes the harvest stored beside it.
       if (event.kind === 'flood' && place.archetype === 'field') for (const house of ownersHouseholds(place)) if (draft.households![house]) draft.households![house].stocks.food = 0;
     }
@@ -1014,8 +1049,8 @@ function advanceSeason(ctx: Ctx) {
     const parked = Object.values(w(ctx).threads ?? {}).filter(thread => thread.status === 'parked' && thread.reopen.some(item => item.kind === 'withdrawal_denied' && item.place === denial.place)).map(thread => thread.id);
     const event = ctx.journal.emit({ category: 'failure', title: 'Withdrawal denied at ' + place.name, detail: house.name + ' needed ' + denial.amount + ' more food than the rule allows.', subject: denial.place, links: [denial.place, ...parked] }, draft => {
       line(draft, denial.place, { kind: 'denied', text: 'Withdrawal denied: ' + house.name + ' was short ' + denial.amount + ' food' + (parked.length ? '; the open matter reopens' : ''), threads: parked });
-      wake(draft, seatHolderOf(draft, denial.house), 'Your household was denied ' + denial.amount + ' food at ' + place.name + '.', denial.place, null);
-      for (const voice of placeOwnerVoices(draft, draft.places![denial.place])) wake(draft, voice, house.name + ' was denied a withdrawal at ' + place.name + '.', denial.place, null);
+      wake(draft, seatHolderOf(draft, denial.house), 'Your household was denied ' + denial.amount + ' food at ' + place.name + '.', denial.place, null, 'denied');
+      for (const voice of placeOwnerVoices(draft, draft.places![denial.place])) wake(draft, voice, house.name + ' was denied a withdrawal at ' + place.name + '.', denial.place, null, 'denied');
     });
     for (const thread of Object.values(w(ctx).threads ?? {})) {
       if (thread.status === 'parked' && thread.reopen.some(item => item.kind === 'withdrawal_denied' && item.place === denial.place)) reopen(ctx, thread.id, 'A withdrawal was denied at ' + place.name + '.', event.id);
@@ -1023,7 +1058,7 @@ function advanceSeason(ctx: Ctx) {
   }
   for (const house of shortages) {
     const event = ctx.journal.emit({ category: 'failure', title: 'Shortage: ' + householdName(w(ctx), house), detail: 'Short ' + w(ctx).households![house].unmet + ' food this season.', subject: house }, draft => {
-      wake(draft, seatHolderOf(draft, house), 'Your household went short of food this season.', house, null);
+      wake(draft, seatHolderOf(draft, house), 'Your household went short of food this season.', house, null, 'shortage');
     });
     for (const thread of Object.values(w(ctx).threads ?? {})) {
       if (thread.status === 'parked' && thread.reopen.some(item => item.kind === 'shortage' && item.household === house) && !thread.reopen.some(item => item.kind === 'withdrawal_denied')) reopen(ctx, thread.id, householdName(w(ctx), house) + ' went short.', event.id);
@@ -1043,10 +1078,25 @@ function advanceSeason(ctx: Ctx) {
     draft.minute = s.clock.year * seasonsPerYear + s.clock.season;
   });
 }
+/** Seasons advance in batches: quiet seasons run on until someone has business or a model call is needed. */
+export const maxBatchSeasons = 8;
+function needsCall(world: World) {
+  return Object.values(world.settlementProjects ?? {}).some(project => project.status === 'awaiting_ruling' && !world.rulingTemplates?.[project.key]);
+}
 function runSeason(ctx: Ctx) {
+  ctx.journal.emit({ category: 'world', title: 'Season batch', detail: 'Routine seasons run without model calls until something needs a decision.' }, draft => {
+    st(draft).counters.batches = (st(draft).counters.batches ?? 0) + 1;
+  });
   resolveRulings(ctx);
   if (worldTurnDue(ctx.frozen)) worldTurn(ctx, ctx.input.worldTurn);
   advanceSeason(ctx);
+  for (let batch = 1; batch < maxBatchSeasons; batch++) {
+    const world = w(ctx);
+    if (world.minute >= world.horizon || worldTurnDue(world) || needsCall(world)) break;
+    if ([...pendingBusiness(world).keys()].some(person => world.people![person].seat) || standingAccepts(world).length) break;
+    resolveRulings(ctx);
+    advanceSeason(ctx);
+  }
 }
 
 export function runSettlement(previous: World, number: number, input: SettlementInput): Scene {

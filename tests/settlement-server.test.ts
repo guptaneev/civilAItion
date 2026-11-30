@@ -44,7 +44,7 @@ test('the server runs the scripted grain-store scenario and exposes place histor
     const store = places.places.find(place => place.archetype === 'store')!;
     assert.ok(store.threads >= 2);
     const early = await get<PlacesResponse>('/saves/' + run.id + '/places?year=1');
-    assert.equal(early.year, 1);
+    assert.ok(early.year <= 1, 'a year resolves to the last scene at or before it');
     assert.equal(early.places.filter(place => place.archetype === 'field').length, 0, 'the fields are not there yet in year 1');
     const detail = await get<PlaceDetail>('/saves/' + run.id + '/places/' + encodeURIComponent(store.id));
     const built = detail.history.find(line => line.kind === 'built')!;

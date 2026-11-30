@@ -237,7 +237,10 @@ export type SettlementEventRecord = {
   places: { place: string; result: 'damaged' | 'survived' | 'destroyed'; roll: number; chance: number }[]; people: PersonId[];
 };
 export type RulingTemplate = { key: string; ruling: WorldRuling; source: 'provider' | 'scripted'; year: number; uses: number };
-export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null };
+/** Trigger kinds that bring residents back. Each wake records its kind for the trigger-usefulness report. */
+export const triggerKinds = ['founding', 'completion', 'failure', 'damage', 'denied', 'shortage', 'infeasible', 'stalled', 'ruling', 'broken_promise', 'maintainer_death', 'succession'] as const;
+export type TriggerKind = typeof triggerKinds[number];
+export type Wake = { person: PersonId; reason: string; subject: string | null; cause: string | null; kind?: TriggerKind };
 export type SettlementClock = { year: number; season: number };
 export type SettlementSettings = { years: number; hazard: HazardLevel; voices: boolean; script: SettlementSetup['script'] | null };
 export type Modifier = { kind: EventKind; zone: string | null; factor: number; until: number; event: string };
@@ -248,7 +251,11 @@ export type SettlementState = {
   events: { budget: number; used: number };
   roundsThisSeason: number;
   thrift: boolean;
-  counters: { rounds: number; seasons: number; residentTurns: number; rulingsRequested: number; rulingsFromTemplate: number; worldTurns: number; tooSmall: number; rejectedRulings: number };
+  counters: { rounds: number; seasons: number; residentTurns: number; rulingsRequested: number; rulingsFromTemplate: number; worldTurns: number; tooSmall: number; rejectedRulings: number;
+    /** Season scenes (one scene may batch several quiet seasons). */
+    batches?: number; autoAccepted?: number };
+  /** Trigger-usefulness tally: how often each wake kind called a resident, and how often that turn changed state. */
+  triggers?: Record<string, { wakes: number; changed: number }>;
 };
 
 // ---------------------------------------------------------------- scene input
