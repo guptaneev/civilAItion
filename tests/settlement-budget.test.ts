@@ -134,12 +134,16 @@ test('the server turns thrift on from the ledger when an era has spent 80% of it
   const log: Recorded[] = [];
   const { app, store, run, step } = await liveHarness(25_000_000, log);
   try {
-    const id = store.reserve(run.id, 'resident', 'earlier-spend', 2_850_000, { bucket: 'era-0' });
-    store.settle(id, { status: 'accepted', cost: 2_850_000 });
+    for (let index = 0; index < 300; index++) {
+      const id = store.reserve(run.id, 'resident', 'earlier-spend-' + index, 9_500, { bucket: 'era-0' });
+      store.settle(id, { status: 'accepted', cost: 9_500 });
+    }
     const result = await step();
     assert.equal(result.blocked, false);
     const scene = store.scene(run.id, 1)!;
-    assert.deepEqual(scene.input.settlement!.budget, { thrift: true, era: 0 });
+    const note = scene.input.settlement!.budget!;
+    assert.deepEqual([note.thrift, note.era, note.exhausted], [true, 0, false]);
+    assert.ok(note.allowance! >= 0, 'the note carries the pacing allowance for the season');
     assert.equal(scene.state.settlement!.thrift, true);
     assert.ok(store.sceneEvents(run.id, 1).some(event => event.title === 'Thrift mode on'));
     assert.ok(log.some(entry => (entry.input as { thrift?: boolean }).thrift === true), 'residents see that the settlement is in thrift mode');

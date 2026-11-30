@@ -3,7 +3,8 @@
 `settlement-v1` is the new long-run engine from `plan-v2.md`. In this engine residents choose society-scale actions,
 a world agent rules on the physics of each action, and conversations run in tiered threads apart from the season
 clock. The first pass covered phase 1, phase 2 and the offline parts of phase 3; the second covers phase 4, the phase 5 and 6
-backends, the study runner and the narrator call path, all offline. It made no live model calls and spent
+backends, the study runner and the narrator call path, all offline. The third pass (after the live phase 3 runs) adds the
+pacing governor, converging conversation rounds and the lease and resume fix; see "Pacing and convergence" below. It made no live model calls and spent
 nothing. Every test uses scripted agents or a fake OpenAI transport.
 
 Legacy engines (emergent, chronicle, founders `society: 'v3'`) are unchanged. `tests/legacy-saves.test.ts` replays a
@@ -17,7 +18,7 @@ npm run scenario:grain-store          # readable report
 npm run scenario:grain-store -- --json
 ```
 
-The scenario uses seed `grain-3` and runs for 8 years. Its founders are edited: Ari, Bryn, Cato, and Ilse, who replaces
+The scenario uses seed `grain-14` and runs for 8 years. Its founders are edited: Ari, Bryn, Cato, and Ilse, who replaces
 the default fourth founder Dara and has different values and skills. It plays offline in under half a second and
 verifies its replay. The report walks back from the raised grain store:
 
@@ -25,11 +26,11 @@ verifies its replay. The report walks back from the raised grain store:
   access rule. The world ruling gives 70% success; the roll is a success.
 - year 0: Cato and Ilse both claim the river meadow. The conflicting claims become one consequential claim thread,
   Ilse counters with a split, and Cato accepts.
-- year 2: Cato asks for access to the store. Ari counters and Bryn declines over three rounds, so the thread parks with
-  reopen conditions.
+- year 2: Cato asks for access to the store. Ari counters and Bryn declines over three rounds (one a season, summer to
+  winter), so the thread parks with reopen conditions.
 - year 4: a flood (a world turn within the event budget) damages Cato's low field, while the store on high ground is
-  untouched. Cato's withdrawal from the store is denied, which reopens the parked thread. Ari and Bryn accept, and the
-  access rule changes "after a shortage".
+  untouched. Cato's withdrawal from the store is denied, which reopens the parked thread. Cato counters with new terms
+  (repaid from the next harvest); the next season Ari and Bryn accept, and the access rule changes "after a shortage".
 - year 6: Cato repairs the field.
 
 To play the same scenario in the app, create a save with `engine: 'settlement-v1'`, `mode: 'scripted'` and
@@ -98,13 +99,13 @@ To play the same scenario in the app, create a save with `engine: 'settlement-v1
 - **Dollar envelopes** (`packages/sim/settlement-budget.ts`): $3.50 per 25-year era, flat; carry forward; borrowing up
   to 25% of the next era; a $3 crisis reserve capped at $0.75 per crisis; a $1 exempt pool; the hard stop at the run's
   dollar cap.
-- **Thrift mode.** It starts when an era has spent 80% of what it has.
+- **Thrift mode.** It starts when an era has spent 80% of what it has (or the pacing governor finds the envelope spent).
   - Routine threads close with no call when a party's standing stance already agrees.
   - Consequential threads cap at 2 rounds.
   - Strategic reviews move to every 4 years.
   - The server reads thrift from the ledger and records it in the scene input, so replay is exact.
-- **Pause and resume.** A live run pauses at a budget boundary, keeping already-paid results in the frontier, and
-  resumes after the cap is raised.
+- **Pause and resume.** A live run pauses only at its hard dollar stop, keeping already-paid results in the frontier,
+  and resumes after the cap is raised. (Since the third pass a spent envelope no longer pauses; see below.)
 
 **Tests (first pass):** 55 before that work, 76 after (on `settlement-v1`, not counting the viewer branch). The new files were
 `legacy-saves`, `settlement-foundations`, `settlement`, `settlement-server` and `settlement-budget`.
@@ -215,14 +216,147 @@ npm run eval:settlement -- --live --seeds 2 --years 50 --variant-seat 3 --max-do
 ```
 
 **Tests:** 81 before this pass, 96 after. The new files are `settlement-people`, `settlement-routes` and
-`settlement-study`.
+`settlement-study`. The third pass took the suite from 107 to 116, adding `settlement-pacing` and `settlement-century`.
+The century file takes about 6.5 minutes and runs in parallel with the rest.
+
+## Pacing and convergence (third pass)
+
+The live phase 3 runs (3 seeds × 25 years on gpt-5.4-mini, $2.67 each) showed a fine cost per call ($0.0044) but about
+64 calls a year against the plan's 13, 99.5% of it resident turns, 93% of wakes from threads, and a usefulness tally
+that scored 96% of thread wakes as useful. Envelopes paced nothing, runs hit their caps around year 9, and one stopped
+at year 8.75 on the 10-second step lease. This pass fixes both. Residents still decide what to talk about and do; the
+changes only decide *when* turns happen and when a thread has run its course.
+
+**Converging rounds** (`packages/sim/settlement.ts`, engine rules, scripted and live alike)
+- A thread earns another round only when its last round changed its terms: a counter with different terms, which may
+  add a party. A new fact (damage, a shortage, a denied withdrawal) reopens a parked thread as before.
+- Saying something, or countering with terms already proposed earlier, earns no round. A repeated counter is kept as a
+  message and the resident gets feedback. Countering with the terms currently on the table counts as accepting them.
+- After a round, parties who answered have given their position. Only parties not yet asked about the current terms
+  are still awaited. A non-author's decline no longer sends the thread back to its author; it parks (reopenable), and
+  the author can raise it again at their next turn.
+- Each thread gets at most one round a season (`thread.lastRound`). A three-round consequential thread spans three
+  seasons. Views show `awaitingYou` only for threads due this season.
+- Conversation threads (a message with a topic, no terms) and social messages wake no one. Their recipients answer at
+  their next call for any other reason, which costs nothing extra. One call still handles all of a resident's
+  business: deferred items and conversations ride along with any call that happens anyway.
+- **Usefulness tally.** A wake counts as useful only if the turn changed state beyond messages. For thread wakes, that
+  means the resident's counter became a new revision or their accept completed an agreement. For other wakes, it can
+  also be an initiative taken up, or an heir named.
+
+**Pacing governor** (`seasonAllowance` and `nextGovernor` in `packages/sim/settlement-budget.ts`, `governBusiness` in
+`packages/sim/settlement.ts`)
+- Each season the server computes an allowance of resident calls. It spreads the era's remaining dollars over the
+  era's remaining seasons, at the measured cost per resident call (all of the run's spend divided by its resident
+  calls, so world calls are paid for too; $0.006 before the first call).
+  - The allowance never exceeds twice the era's even pace, so dollars left late in an era cannot all go to one season.
+  - When the run's hard stop is below its allocation (small study caps), it also paces against 95% of what is left
+    under the stop, over the run's remaining seasons.
+  - Unused allowance carries one season forward, capped at one season's allowance, so a busy season can borrow from a
+    quiet one.
+- The allowance is recorded in the scene's budget note (`input.budget.allowance`, `exhausted`) and fixed for the
+  season, so replay is exact. Scripted runs carry no note and are unpaced; the convergence rules still apply to them.
+- Priority business always gets its call: contested threads, succession, handovers, the dying holder's last turn,
+  coming of age, the founding turns, and crisis wakes (shortage, denied withdrawal, damage caused by an event).
+- When the season's business needs more calls than are left, the governor sheds in this order:
+  1. Routine thread rounds wait for the next season.
+  2. Consequential thread rounds are capped at 2 a season.
+  3. Strategic reviews off the four-year cadence are skipped.
+  4. The remaining trigger wakes are deferred. Wakes persist, so they come up at the resident's next call.
+- An exhausted era envelope means very thrifty: only priority business is called, and reviews are skipped. A call the
+  envelope (with borrowing, reserve, exempt pool and headroom) still cannot pay for is recorded as skipped, and the
+  scene goes ahead without it. **Only the hard dollar stop pauses a run.**
+- Counters live in `settlement.governor`: allowance (mean, min, max), deferrals (counted once per thread or wake per
+  season), thrift seasons, rationed seasons, very thrifty seasons, and reviews moved to the four-year cadence.
+
+**The stall**
+- `Simulation` renews a settlement step's lease every second while its calls are in flight, so a slow scene no longer
+  pauses at 10 seconds. A viewer's pause or disconnect still removes the lease and stops the scene.
+- A queued call refused because the lease was lost is reported as a `viewer` pause, not a provider fault.
+- The study runner resumes a run paused for `viewer` reasons at once, and resumes `provider` or `request_cap` pauses
+  with backoff (up to 12 tries). The frontier and the ledger's prior attempts keep every received result, so no paid
+  call is resent; the report counts duplicate bindings to prove it. A study run ends only at its horizon or its hard
+  dollar stop. Settlement runs have no collapse state.
+
+**Study runner**
+- `--database` defaults to `.data/settlements.sqlite`, so the threads of a study run can be opened in the viewer
+  afterwards. Programmatic callers (tests) still default to memory.
+- The report adds the per-year call rate (all calls and resident calls), the governor's numbers, each era's spend
+  against what it could spend (`envelopes`), spend by pool, and a century projection at $0.0044 a call
+  (`--project-at` changes the rate). It also adds a call-rate gate (15 to 25 resident calls a year).
+- The generation and late-cost gates print NOT MEASURED when a run did not reach the eras they compare, instead of PASS.
+- `--chatty` runs offline with the live-like fake residents (`chattyResident` in
+  `tests/fixtures/settlement-study-agents.ts`), charged about $0.0044 a call.
+
+**Offline measurements** (chatty fake residents, which reproduce the phase 3 pathologies: they restate positions,
+repeat counters, open conversation threads and send social messages every turn, and propose shared undertakings on
+two turns in three)
+- **Before this pass** (old engine, 25 years): 91 calls a year. Thread wakes were scored useful 773 out of 773 times.
+- **After, 100 years** (`tests/settlement-century.test.ts`):
+  - 2,553 calls, which is 25.5 a year (24.9 resident). That is $11.23 at $0.0044 a call.
+  - Every era stayed within its envelope, nothing came from headroom, and there were no pauses.
+  - The governor averaged 13.5 calls a season of allowance. It made 30 deferrals and rationed 14 seasons out of 294
+    paced, so the cut came from convergence, not starvation.
+  - Thread wakes were scored useful 526 out of 2,298 times (23%).
+- **After, 50 years with $5 hard stops** (the variant study's caps, 2 baselines + 2 variants): every run reached year
+  50 for $3.20 to $3.54. Here the hard-stop pacing binds: 76 to 99 deferrals, and 13.7 to 15.3 resident calls a year.
+  A $5 cap for 50 years leaves less than the envelopes would allow.
+- The engine's own wall clock offline is about 6.4 minutes a century (full-state scenes). Live time is dominated by
+  call latency. Phase 3 took 6 to 11 minutes for about 1,600 calls, so about 2,500 calls a century projects to roughly
+  10 to 17 minutes plus engine time.
+
+**Journal performance.** `Journal.emit` used to deep-clone the whole world and diff every register entry for each
+event, which made a century of chatty play take tens of minutes and run out of memory. Drafts now copy registers
+lazily: an entry is cloned the first time a draft reads it, and untouched entries are skipped by identity in the diff.
+The recorded changes, hashes and replays are byte-identical, and the legacy save replay still matches. Closed threads
+keep only their last message in snapshots (parked ones keep 6), because transcripts are rebuilt from the journal.
+
+## Live results (2026-11-30, on the Mac, gpt-5.4-mini)
+
+Both studies ran with the pacing pass applied. Total live spend for the whole build is about $16.56 out of the $100
+testing budget: $6.75 for phase 3 and $9.81 for these two studies.
+
+**Century, 2 seeds x 100 years, narrator on, $40 cap.** $5.58 for 1,208 calls. Both runs reached year 100 and all
+4 eras were narrated.
+
+| Run | Calls | Resident calls/yr | Cost | Min/century | Short years | Traced | Verify |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline 1 | 563 | 4.93 | $2.61 | 17.8 | 0% | 100% | 8.3 s |
+| baseline 2 | 645 | 5.76 | $2.97 | 22.2 | 5% | 100% | 14.3 s |
+
+**Change one founder, 2 baselines + 2 variants (seat 3) x 50 years, $20 cap.** $4.23 for 1,049 calls. All four
+runs reached year 50. Variants differed from baselines more than baselines differed from each other (distance 0.741
+against 0.456), so the change-one-founder gate passes.
+
+Gates, both studies: blended cost per call ($0.0040 to $0.0046), projected century ($1.62 to $2.97 against $16),
+wall clock (13 to 22 minutes a century), conversation share (95 to 97% of spend), shortage (0 to 5% of years),
+first-decade differences between seeds, late call cost, trace to decision (100% of places and rules) and verify
+(1.5 to 14.3 s) all pass.
+
+Two gates fail:
+
+- **callRate.** Residents make 3.8 to 5.8 calls a year against a 15 to 25 target. The governor never deferred,
+  thrifted or rationed, so the budget is not the limit: residents simply have less to talk about than the target
+  assumed. Runs use about $2 to $3 of a $16 century allowance, so there is room to wake residents more often (more
+  trigger kinds, or a lower bar for opening threads) if the society should feel busier.
+- **generation4.** Generation 4 makes at least 70% as many decisions as generation 1 in 3 of 6 runs. Century seed 1
+  falls to 10.7%, and two 50-year runs sit at 64.5% and 79.7% (one passes). The later generations defer to standing
+  rules and talk less. Fixing it means giving heirs their own reasons to revisit inherited rules (succession and
+  coming-of-age wakes already exist but are useful only about half the time).
+
+Trigger usefulness in the century runs: founding, ruling and damage wakes were always useful; threads 42%, reviews
+39%, stalled 56%, infeasible 21%.
+
+The two studies cannot share a database file: running both at once against `.data/settlements.sqlite` fails with
+"database is locked", so pass `--database` for the second one.
 
 ## What remains
 
-- **The live gate runs** above. None has been run; no model was called in this pass and nothing was spent. The
-  economy, demography rates and the fixture agents' behavior are untuned against real play.
+- **The two failing gates above** (call rate and generation-4 activity). Both are about how often residents choose to
+  act, not about cost or correctness.
 - **The three recorded starters.** They need live runs of the starter scenarios, exported with `record:settlement`.
 - **Viewer.** The viewer branch (`settlement-v1-viewer`) is merged separately by main.
+- **Raise a paused run's cap from the UI.** Still API only.
 
 ## Judgment calls
 
@@ -300,7 +434,7 @@ npm run eval:settlement -- --live --seeds 2 --years 50 --variant-seat 3 --max-do
     - A party's standing stance on a verb is their last accept or decline on that verb; proposing an action counts as
       agreeing to its verb.
     - Season batches stop after at most 8 seasons.
-24. **Fixture seed.** The scenario seed `grain-3` was chosen so the rolls give the intended beats. The story is
+24. **Fixture seed.** The scenario seed (`grain-3`, now `grain-14` after one-round-a-season moved scene numbers) was chosen so the rolls give the intended beats. The story is
     sensitive to rolls, and rolls follow record ids, which include scene numbers. Batching changed those, so the seed
     moved from `grain-2`.
 25. **Read routes.** `?year=` resolves to the last scene at or before that year. A place's linked threads are ranked by
@@ -335,6 +469,20 @@ npm run eval:settlement -- --live --seeds 2 --years 50 --variant-seat 3 --max-do
     edited founder. The change itself still applies in scene 1.
 36. **Study caps.** `--max-dollars` is split evenly into per-run hard stops. A run that reaches its stop pauses and is
     reported with its partial years; projections scale from the years it reached.
+
+37. **Governor classes.** Founding turns count as priority, because without them a run whose cap is below its
+    allocation would never start. Damage counts as a crisis only when an event caused it; wear-down damage is a
+    trigger wake.
+38. **Allowance unit.** The allowance counts resident calls, priced at all spend over resident calls. World rulings
+    and world turns are not rationed (they are 0.5% of spend) but are paid for inside that price.
+39. **Consequential cap.** Two consequential thread rounds a season once the allowance is short. It is a first guess,
+    like the demography numbers.
+40. **Inbox.** A turn now clears only the inbox messages it saw in the snapshot. Before, a message delivered earlier
+    in the same round was wiped before it was read.
+41. **Rule change text.** "After a shortage" now also applies when the place saw a denied withdrawal in the past year,
+    since a converged dispute can settle a season after the shortage itself.
+42. **Version.** `settlementVersions.rules` is `3`. Saves recorded with the earlier rules replay under the old
+    pacing and will not verify against this engine.
 
 ## Hardcoding kept, and why
 

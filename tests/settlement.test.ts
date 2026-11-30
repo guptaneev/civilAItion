@@ -18,9 +18,11 @@ type Turns = Record<string, Partial<ResidentTurn>>;
 function game(seed = 'unit') {
   const scenes: Scene[] = [baseline(initialSettlement(seed, setup))];
   const world = () => scenes.at(-1)!.state;
-  const play = (turns: Turns = {}, options: { ruling?: (key: string) => WorldRuling | undefined; worldTurn?: WorldTurn; budget?: SettlementInput['budget'] } = {}) => {
+  const play = (turns: Turns = {}, options: { ruling?: (key: string) => WorldRuling | undefined; worldTurn?: WorldTurn; budget?: SettlementInput['budget'] } = {}): { plan: ReturnType<typeof prepareSettlement>; scene: Scene } => {
     const previous = scenes.at(-1)!;
     const plan = prepareSettlement(previous.state, scenes.length);
+    // Turns are meant for a round: a thread gets one round a season, so quiet seasons pass until the next round.
+    if (Object.keys(turns).length && plan.kind === 'season' && scenes.length < 400) { play({}, options); return play(turns, options); }
     const input: SettlementInput = plan.kind === 'round'
       ? { kind: 'round', rulings: {}, turns: Object.fromEntries(plan.turns.map(turn => [turn.id, { value: { ...empty, ...turns[turn.person] }, attempts: [], source: 'scripted' as const }])) }
       : { kind: 'season', turns: {}, rulings: Object.fromEntries(plan.rulings.flatMap(request => { const value = (options.ruling ?? (() => fixtureRulings.store))(request.key); return value ? [[request.key, { value, attempts: [], source: 'scripted' as const }]] : []; })),
