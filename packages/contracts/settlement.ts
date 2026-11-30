@@ -263,3 +263,16 @@ export type SettlementInput = {
   narration?: CallResult<Narration>;
   budget?: BudgetNote;
 };
+
+// ---------------------------------------------------------------- server route payloads (shared with the viewer)
+
+export type PlaceSummary = Pick<Place, 'id' | 'name' | 'archetype' | 'zone' | 'position' | 'status' | 'condition' | 'capacity' | 'owners' | 'access'> & { threads: number };
+export type PlacesResponse = { revision: number; year: number; season: number; places: PlaceSummary[] };
+export type Maintenance = { text: string; by: Owner; agreement: string | null; from: number; to: number | null };
+export type PlaceThread = Pick<Thread, 'id' | 'topic' | 'status' | 'tier' | 'rounds' | 'parties'> & { significance: number; role: 'built' | 'rule' | 'claim' | 'other' };
+export type PlaceDetail = { revision: number; place: Place; history: HistoryLine[]; maintenance: Maintenance[]; threads: PlaceThread[]; rule: SettlementRule | null };
+/** A thread message as rebuilt from the journal, with the scene it was recorded in. */
+export type ThreadEntry = ThreadMessage & { scene: number };
+export type ThreadRevision = { n: number; by: PersonId; terms: ActionTerms | null; text: string; year: number; season: number };
+export type ThreadDetail = { revision: number; thread: Thread; messages: ThreadEntry[]; revisions: ThreadRevision[]; produced: Thread['produced']; people: Record<PersonId, string> };
+export type FoundersResponse = { founders: FounderProfile[] };

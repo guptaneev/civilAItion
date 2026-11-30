@@ -74,3 +74,23 @@ Stepping, playback, forks, export and replay use the existing routes (`/saves/:i
 
 `messages` is the full transcript rebuilt from the journal (the snapshot keeps only the last 12 in `thread.recent`).
 `kind` is `open`, `accept`, `decline`, `counter`, `say`, `message` or `engine`.
+
+## Shared types and settled points
+
+The response types live in `packages/contracts/settlement.ts`: `PlaceSummary`, `PlacesResponse`, `Maintenance`,
+`PlaceThread`, `PlaceDetail`, `ThreadEntry`, `ThreadRevision`, `ThreadDetail` and `FoundersResponse`. Their names
+and shapes match the ones the viewer defined in `apps/viewer/api.ts`, so the viewer can import them.
+
+1. **Messages.** `ThreadMessage` (the bounded `thread.recent` in a snapshot) has no `scene`. The transcript route
+   returns `ThreadEntry = ThreadMessage & { scene }`.
+2. **Revisions.** `Thread.revisions` in a snapshot has no `text`. `ThreadDetail.revisions` (`ThreadRevision`) adds a
+   rendered `text`. `terms` may be `null` on both; a talk thread has no terms.
+3. **Coordinates and seasons.** `Place.position` and `Zone.center` are `[x, z]` on the existing terrain ground plane.
+   They use the same coordinates as the legacy sites, roughly -20 to 20. Seasons are 0-based (0 spring, 1 summer,
+   2 autumn, 3 winter). `world.minute` counts seasons: `year * 4 + season`.
+4. **Places list.** `threads` is a count. `purpose`, `exposure` and `builders` are left out of the list; fetch the
+   place detail for them.
+5. **Spend cap.** The server reads `settlement.spendCap` (microdollars). For live runs it defaults to 20,000,000 ($20).
+   Scripted runs ignore it.
+6. **Snapshot.** For settlement-v1 worlds, legacy `sites`, `paths`, `lots`, `messages`, `projects` and `agreements` are
+   empty, and `actors` is `{}`.
