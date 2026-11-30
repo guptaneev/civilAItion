@@ -17,7 +17,7 @@ import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
 import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7 } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -88,10 +88,16 @@ const add = (stocks: Partial<Stocks>, id: string, amount: number) => { stocks[id
 const codexResourceIds = (world: World) => Object.keys(world.codexResources ?? {}).sort();
 const landResources = (world: World) => Object.values(world.codexResources ?? {}).filter(item => item.zones.length).sort((a, b) => a.id.localeCompare(b.id));
 
-/** Shelter a household has (P3): its standing places whose kind relieves shelter, at their capacity (less when damaged). */
+/**
+ * Shelter a household has (P3): its standing places whose kind relieves shelter, at their capacity (less when damaged).
+ * From profile v9 (P11) a place several households own shelters each of them its share (split evenly), so shelter that
+ * exists is counted once.
+ */
 export function shelterCapacity(world: World, house: string) {
-  return Object.values(world.places ?? {}).filter(place => isStanding(place) && ownersHouseholds(place).includes(house) && kindOf(world, place)?.relieves.includes('shelter'))
-    .reduce((sum, place) => sum + Math.floor(place.capacity * (place.status === 'damaged' ? damagedShelter : 1)), 0);
+  const places = Object.values(world.places ?? {}).filter(place => isStanding(place) && ownersHouseholds(place).includes(house) && kindOf(world, place)?.relieves.includes('shelter'));
+  // LAW P11: shared shelter is split among its owners (each owner once), the total rounded down.
+  if (wave7(world)) return Math.floor(round2(places.reduce((sum, place) => sum + place.capacity * (place.status === 'damaged' ? damagedShelter : 1) / new Set(ownersHouseholds(place)).size, 0)));
+  return places.reduce((sum, place) => sum + Math.floor(place.capacity * (place.status === 'damaged' ? damagedShelter : 1)), 0);
 }
 
 /** Adds codex entries in a fixed order (resources, then kinds, each by id), recording a revision for each. */
@@ -691,6 +697,11 @@ function applyCorrections(ctx: Ctx, corrections: Correction[], request: EconomyS
       const next: KindEntry = { ...kind, outputs: correction.outputs ?? kind.outputs, inputs: correction.inputs ?? kind.inputs, upkeep: correction.upkeep ?? kind.upkeep,
         wear: correction.wear ?? kind.wear, capacity: correction.capacity ?? kind.capacity, version: kind.version + 1 };
       if (strict && correctionFields.kind.every(field => JSON.stringify(next[field]) === JSON.stringify(kind[field]))) { decline('Correction declined: ' + kind.name, 'It changes no number.'); continue; }
+      // LAW E35 (profile v9): a repair treadmill is eased, never deepened: a correction of a kind it names must lower its wear or its upkeep and raise neither.
+      const easing = wave7(world) && request && repairTreadmill(request) && request.kinds.includes(kind.id) ? easesBurden(kind, next) : null;
+      if (easing) { decline('Correction declined: ' + kind.name, easing); continue; }
+      // PLUMBING E35 (profile v9): what a kind holds names codex resources; entries that name none (a founding camp written with zone ids) are dropped, so they never block a correction.
+      if (wave7(world)) next.holds = next.holds.filter(id => !!world.codexResources?.[id]);
       const problems = validateKind(world, draftOf(next));
       if (problems.length) { decline('Correction declined: ' + kind.name, problems.join(' ')); continue; }
       ctx.journal.emit({ category: 'world', title: 'Codex corrected: ' + kind.name, detail: correction.reason + ' ' + describeKind(next), subject: 'kind:' + kind.id }, draft => {
@@ -712,6 +723,21 @@ function applyCorrections(ctx: Ctx, corrections: Correction[], request: EconomyS
       });
     }
   }
+}
+/** E35: whether a monitor request is a repair treadmill (one verb, repair, on one kind). */
+// LAW E35: the treadmill metric names the verb first ("treadmill: repair <kind>").
+export const repairTreadmill = (request: NonNullable<EconomyState['correction']>) => request.trigger === 'treadmill' && request.metric.startsWith(treadmillBounds.metric + 'repair ');
+/**
+ * E35 (Law, profile v9): a correction eases a repair treadmill when it lowers the kind's wear or its yearly upkeep (in
+ * all, counting each resource) and raises neither (no upkeep resource rises). Null when it does; else the reason.
+ */
+export function easesBurden(before: KindEntry, after: KindEntry) {
+  const upkeep = (kind: KindEntry, id: string) => kind.upkeep.filter(item => item.resource === id).reduce((sum, item) => sum + item.amount, 0);
+  const ids = [...new Set([...before.upkeep, ...after.upkeep].map(item => item.resource))];
+  const raised = after.wear > before.wear + tolerance || ids.some(id => upkeep(after, id) > upkeep(before, id) + tolerance);
+  const lowered = after.wear < before.wear - tolerance || ids.some(id => upkeep(after, id) < upkeep(before, id) - tolerance);
+  return !raised && lowered ? null : 'The request is a repair treadmill on ' + before.name + ': a correction eases it by lowering its wear (now ' + before.wear + ' a season) or its upkeep, and raises neither'
+    + (raised ? '; this one raises ' + (after.wear > before.wear + tolerance ? 'its wear to ' + after.wear : 'its upkeep') : '; this one lowers neither') + '.';
 }
 /** The breaches of the requested metric still open when this world turn began are marked corrected, with every revision the turn made for them. */
 function markCorrected(draft: World, key: string, metric: string | null, made: string[]) {
@@ -1067,6 +1093,14 @@ function advanceSeason(ctx: Ctx) {
         if (house && !missing.length) {
           for (const item of kind.upkeep) add(house.stocks, item.resource, -item.amount);
           mended = wear * seasonsPerYear;
+        } else if (house && living(draft, house).length && wave7(draft)) {
+          // LAW E36 (profile v9): upkeep paid in part mends in part: the payer gives what it holds of each item (up to the
+          // amount), and the year's wear is mended by the average share paid; what was short is still a lapse.
+          const paid = kind.upkeep.map(item => Math.max(0, Math.min(item.amount, amountOf(house.stocks, item.resource))));
+          kind.upkeep.forEach((item, index) => add(house.stocks, item.resource, -paid[index]));
+          mended = wear * seasonsPerYear * paid.reduce((sum, amount, index) => sum + (kind.upkeep[index].amount > 0 ? amount / kind.upkeep[index].amount : 1), 0) / kind.upkeep.length;
+          line(draft, place.id, { kind: 'lapsed', text: 'Upkeep lapsed: ' + house.name + ' lacked ' + missing.join(' and ') + (mended > 0 ? '; what it held was paid and mended ' + percent(mended / (wear * seasonsPerYear)) + '% of the year’s wear' : ''), threads: place.maintainers.find(item => item.to === null)?.agreement ? [place.maintainers.find(item => item.to === null)!.agreement!] : [] });
+          lapses.push({ place: place.id, house: payer ?? '', missing });
         } else {
           line(draft, place.id, { kind: 'lapsed', text: 'Upkeep lapsed: ' + (house?.name ?? 'no one') + ' lacked ' + missing.join(' and '), threads: place.maintainers.find(item => item.to === null)?.agreement ? [place.maintainers.find(item => item.to === null)!.agreement!] : [] });
           lapses.push({ place: place.id, house: payer ?? '', missing });

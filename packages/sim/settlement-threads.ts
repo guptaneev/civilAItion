@@ -10,11 +10,11 @@ import { canInitiate, mustConsent, voiceFor } from './settlement-core.ts';
 import { claimOrder, execute, nameHeir } from './settlement-actions.ts';
 import { askPartner, closeOutDying, formPerson, nameChildren, needsFormation, residentEffort, varietyOf } from './settlement-people.ts';
 import {
-  conflictHouseholds, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, reaffirmSimilarity, seasonsPerYear, turnCaps, reopenLimitPerEra, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
+  amendMatch, conflictHouseholds, eraYears, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, reaffirmSimilarity, seasonsPerYear, turnCaps, reopenLimitPerEra, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { wave5Consistency } from './settlement-world.ts';
+import { repairProblem, wave5Consistency, wave7 } from './settlement-world.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
 // called this round. Residents decide what every turn says and does; this module only records it and decides when
@@ -204,6 +204,9 @@ function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?:
   // PLUMBING E30 (profile v7): a repair needs a place that has stood; a planned site or one that never stood has nothing to repair.
   if (terms.verb === 'repair' && terms.place && wave5Consistency(world) && (world.places![terms.place].built === null || world.places![terms.place].neverStood === true))
     return { problem: world.places![terms.place].name + ' (' + terms.place + ') has never stood, so there is nothing there to repair yet.' };
+  // PLUMBING E34 (profile v9): a repair needs wear to mend, and one repair of a place at a time.
+  const unrepairable = terms.verb === 'repair' && terms.place ? repairProblem(world, terms.place) : null;
+  if (unrepairable) return { problem: unrepairable };
   if (['set_rule', 'change_rule'].includes(terms.verb) && !terms.rule) return { problem: 'Give the rule terms (who may use it and how much: some, most or all).' };
   if (terms.verb === 'build' && !terms.zone) return { problem: 'Name a zone for the build.' };
   if (terms.verb === 'claim' && !terms.zone && !terms.place) return { problem: 'Name the zone (or the ownerless place) being claimed.' };
@@ -335,10 +338,13 @@ function applyTurn(ctx: Ctx, person: string, turn: ResidentTurn, presented: Map<
   for (const message of turn.messages.slice(0, turnCaps.messages)) {
     const to = message.to.filter(id => id !== person && w(ctx).people?.[id]?.alive);
     if (!to.length) { feedback(ctx, person, 'A message had no living recipient.'); continue; }
-    if (message.topic) {
+    const talk = message.topic ? talkThread(w(ctx), person, message.topic, order(w(ctx), to.map(id => voiceOf(w(ctx), id)).filter((id): id is string => !!id && id !== person))) : null;
+    if (talk?.join) threadMessage(ctx, talk.join, person, 'say', message.text);
+    else if (message.topic && !talk?.limited) {
       const parties = order(w(ctx), to.map(id => voiceOf(w(ctx), id)).filter((id): id is string => !!id && id !== person));
       if (parties.length) openThread(ctx, person, null, parties, 'talk', message.topic, message.text);
     } else {
+      if (talk?.limited) feedback(ctx, person, 'Talk on "' + message.topic + '" has been opened ' + reopenLimitPerEra + ' times this era; your words were delivered as a message.');
       ctx.journal.emit({ category: 'message', title: nameOf(w(ctx), person) + ' wrote to ' + to.map(id => nameOf(w(ctx), id)).join(', '), detail: message.text, person }, draft => {
         for (const id of to) draft.people![id].memory.inbox = [...draft.people![id].memory.inbox, { from: person, text: message.text, tone: 'neutral' as const, ...when(draft) }].slice(-memoryCaps.inbox);
       });
@@ -617,13 +623,59 @@ export function nearDuplicateRule(world: World, terms: ActionTerms) {
 }
 /** A15: records a restated agreement as reaffirming the one in force (plumbing: no new rule, no thread, nobody decides anything new). */
 function reaffirm(ctx: Ctx, person: string, terms: ActionTerms, rule: NonNullable<World['settlementRules']>[string], similarity: number) {
+  // PLUMBING A16: an amendment that restates its agreement is told as such (the wording differs, not the outcome).
+  const amend = terms.verb === 'amend_agreement';
   // PLUMBING A15: the similarity is shown as a percentage in the journal line only.
-  ctx.journal.emit({ category: 'agreement', title: 'Reaffirmed: ' + rule.text, detail: nameOf(w(ctx), person) + ' restated ' + rule.id + ' (' + Math.round(similarity * 100) + '% of the words in common, the same households); recorded as reaffirming it, not as a new agreement.',
+  ctx.journal.emit({ category: 'agreement', title: 'Reaffirmed: ' + rule.text, detail: nameOf(w(ctx), person) + ' restated ' + rule.id + ' (' + Math.round(similarity * 100) + '% of the words in common' + (amend ? '' : ', the same households') + '); recorded as reaffirming it, not as ' + (amend ? 'an amendment.' : 'a new agreement.'),
     person, subject: rule.id, links: [rule.id, ...rule.places] }, draft => {
     const record = draft.settlementRules![rule.id];
     record.parties = [...new Set([...record.parties, ...terms.people])];
   });
-  feedback(ctx, person, 'Your proposal restates the agreement already in force between the same households, "' + rule.text + '" (' + rule.id + '). It was recorded as reaffirming that agreement, not as a new one.', [rule.id]);
+  // PLUMBING A15: the similarity is shown as a percentage in the feedback only.
+  feedback(ctx, person, amend ? 'Your amendment says what "' + rule.text + '" (' + rule.id + ') already says (' + Math.round(similarity * 100) + '% of the words in common). It was recorded as reaffirming that agreement; it is unchanged.'
+    : 'Your proposal restates the agreement already in force between the same households, "' + rule.text + '" (' + rule.id + '). It was recorded as reaffirming that agreement, not as a new one.', [rule.id]);
+}
+/**
+ * A16 (Plumbing, profile v9): the agreement or custom in force an `amend_agreement` amends, with the share of content
+ * words its wording has in common with it (Jaccard): the closest one on the place the terms name, else the closest
+ * anywhere with at least `amendMatch` in common. Null for other verbs, when none matches, or before v9.
+ */
+export function amendTarget(world: World, terms: ActionTerms) {
+  // PLUMBING A16: only amendments, and only from profile v9.
+  if (!wave7(world) || terms.verb !== 'amend_agreement') return null;
+  const words = contentWords(terms.wording ?? terms.object);
+  if (!words.size) return null;
+  // PLUMBING A16: agreements and customs in force, written by residents.
+  const scored = Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null && !rule.engineDefault && ['agreement', 'custom'].includes(rule.kind)).map(rule => {
+    const theirs = contentWords(rule.text);
+    return { rule, similarity: [...words].filter(word => theirs.has(word)).length / new Set([...words, ...theirs]).size };
+  }).sort((a, b) => b.similarity - a.similarity || a.rule.id.localeCompare(b.rule.id));
+  return scored.find(item => !!terms.place && item.rule.places.includes(terms.place)) ?? scored.find(item => item.similarity >= amendMatch) ?? null;
+}
+/** A16 (Plumbing, profile v9): why an agreement takes no new amendment thread now (amended to the era's limit, or an amendment of it is open), else null. */
+export function amendBlocked(world: World, ruleId: string) {
+  const rule = world.settlementRules![ruleId];
+  const era = eraOf(st(world).clock.year);
+  const amended = rule.revisions.filter(item => eraOf(item.year) === era).length - (eraOf(rule.start) === era ? 1 : 0);
+  if (amended >= reopenLimitPerEra) return '"' + rule.text + '" (' + rule.id + ') has been amended ' + amended + ' times this era; it can be amended again from year ' + (era + 1) * eraYears + '.';
+  // PLUMBING A16: an open thread whose current terms amend the same agreement.
+  const open = Object.values(world.threads ?? {}).find(thread => thread.status === 'open' && (() => { const terms = thread.revisions.at(-1)?.terms; return !!terms && amendTarget(world, terms)?.rule.id === ruleId; })());
+  return open ? 'An amendment of "' + rule.text + '" (' + rule.id + ') is already open in ' + open.id + '; reply there.' : null;
+}
+/**
+ * A16 (Plumbing, profile v9): where a talk message with a topic goes. An open talk thread on the same topic (same words)
+ * whose parties include the sender and every recipient takes it as a message (`join`); a topic opened `reopenLimitPerEra`
+ * times this era opens no new thread (`limited`: delivered as a plain message). Null before v9 or when neither applies.
+ */
+function talkThread(world: World, person: string, topic: string, parties: string[]) {
+  if (!wave7(world)) return null;
+  const key = norm(topic), era = eraOf(st(world).clock.year);
+  // PLUMBING A16: talk threads on the same topic, by their normalized words.
+  const same = Object.values(world.threads ?? {}).filter(thread => thread.kind === 'talk' && norm(thread.topic) === key).sort((a, b) => a.id.localeCompare(b.id));
+  // PLUMBING A16: an open talk thread among the same people.
+  const open = same.find(thread => thread.status === 'open' && [person, ...parties].every(id => thread.parties.includes(id)));
+  if (open) return { join: open.id, limited: false };
+  return same.filter(thread => eraOf(thread.opened.year) === era).length >= reopenLimitPerEra ? { join: null, limited: true } : null;
 }
 function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: ResidentTurn['why']) {
   const cleaned = cleanTerms(w(ctx), person, raw);
@@ -642,6 +694,11 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: Resi
     record.agency = { ...record.agency, initiated: st(draft).clock.year };
   });
   if (duplicate) { reaffirm(ctx, person, terms, duplicate.rule, duplicate.similarity); return; }
+  // PLUMBING A16 (profile v9): an amendment that restates the agreement it amends reaffirms it; one already amended to the era's limit, or under amendment, waits.
+  const amending = amendTarget(w(ctx), terms);
+  if (amending && amending.similarity >= reaffirmSimilarity) { reaffirm(ctx, person, terms, amending.rule, amending.similarity); return; }
+  const blocked = amending ? amendBlocked(w(ctx), amending.rule.id) : null;
+  if (blocked) { feedback(ctx, person, blocked, [amending!.rule.id]); return; }
   const parties = affectedParties(w(ctx), person, terms);
   markUseful(ctx, person);
   if (!parties.length) {

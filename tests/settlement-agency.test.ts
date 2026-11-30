@@ -247,6 +247,9 @@ test('a youth forms values, temperament and traits from parents and teachers at 
 
 test('a household forms when two people both ask (P4), and parents name their child (P7)', () => {
   const { play, world } = game('pair', start => {
+    // Pinned to profile v8: from v9 (P10) the Law makes Ari and Tam, founders sharing a household, a couple in the first year,
+    // before Tam's turn comes; the v9 asks are covered in tests/settlement-v4-society.test.ts.
+    start.settlement!.profile = { id: 'default', version: '8' };
     start.people!.oswin = { ...newPerson('oswin', 'Oswin', -30, 'h-bryn', null), agency: { formed: 0, formedBy: 'setup' } };
     start.households!['h-bryn'].members.push('oswin');
   });

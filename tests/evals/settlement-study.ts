@@ -7,6 +7,7 @@ import type { World } from '../../packages/contracts/index.ts';
 import { requestLimits } from '../../packages/contracts/index.ts';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
 import { buildServer } from '../../apps/server/index.ts';
+import type { Store } from '../../packages/store/index.ts';
 import { changeOneFounder, scenarioById } from '../../packages/scenarios/settlement-scenarios.ts';
 import { objectClass } from '../../packages/sim/settlement-world.ts';
 import { budgetConfig, eraStatus } from '../../packages/sim/settlement-budget.ts';
@@ -114,10 +115,18 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const duplicateBindings = bindings.length - new Set(bindings).size;
   const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status),
     binding: String(row.binding), elapsed: row.elapsed === null || row.elapsed === undefined ? null : Number(row.elapsed) }));
-  // The gates read past scenes only for who people were and what they held (people, households, places, codex, projects);
-  // threads they read from the head. Past scenes drop their threads as they load, so a century's history fits in memory.
-  const scenes = store.history(run.id, head.number, scene => scene.number === head.number ? scene : { ...scene, state: { ...scene.state, threads: {} } });
+  const scenes = gateHistory(store, run.id, head.number);
   return { plan, run: store.run(run.id)!, world: head.state, scenes, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
+}
+
+/**
+ * The history the gates read, streamed from the store. The gates read past scenes only for who people were and what
+ * they held (people, households, places, codex, projects) and events only for their titles and details; threads they
+ * read from the head. Past scenes drop their threads and events their changes as they load, and consecutive states share
+ * their unchanged parts, so a century's history fits in a default heap.
+ */
+export function gateHistory(store: Store, run: string, head: number) {
+  return store.history(run, head, scene => scene.number === head ? scene : { ...scene, state: { ...scene.state, threads: {} } }, { changes: false });
 }
 
 // ---------------------------------------------------------------- metrics

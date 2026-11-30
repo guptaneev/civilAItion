@@ -6,10 +6,10 @@ import {
   tradeCounterparty, uniqueId, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { handoverPromiseCap, legacyRoleWords, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
+import { handoverPromiseCap, legacyRoleWords, reaffirmSimilarity, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
 import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
-import { threadMessage } from './settlement-threads.ts';
-import { guessArchetype, rulingKey, skillOf } from './settlement-world.ts';
+import { amendTarget, threadMessage } from './settlement-threads.ts';
+import { guessArchetype, repairProblem, rulingKey, skillOf, wave7 } from './settlement-world.ts';
 
 // Stream C (rules, institutions, governance): what happens when an action is agreed. Builds and other physical
 // verbs become projects awaiting a world ruling; rules, agreements, customs, roles, seats, claims, moves and teaching
@@ -80,6 +80,9 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
     if (counterparty) { householdTrade(ctx, sponsor, counterparty, terms, thread); return; }
     if (!outsidersHere(world, terms.zone).length) { feedback(ctx, sponsor, 'No outsiders are here to trade with any more.', links); return; }
   }
+  // PLUMBING E34 (profile v9): checked again when an agreed repair is carried out (another repair may have started meanwhile).
+  const unrepairable = terms.verb === 'repair' && placeId ? repairProblem(world, placeId) : null;
+  if (unrepairable) { feedback(ctx, sponsor, 'The agreed repair was not started: ' + unrepairable, links); return; }
   switch (terms.verb) {
     case 'build': case 'repair': case 'repurpose': case 'explore': case 'open_trade': case 'teach': {
       const project = 'project:' + ctx.number + ':' + (Object.keys(world.settlementProjects ?? {}).filter(id => id.startsWith('project:' + ctx.number + ':')).length + 1);
@@ -136,11 +139,13 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       // PLUMBING A13: customs and agreements are deduplicated by exact text.
       const wording = wordingOf(terms);
       const text = wording ?? terms.object;
-      const existing = Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (rule.text === terms.object || rule.text === text));
+      // PLUMBING A16 (profile v9): an amendment amends the agreement it concerns (amendTarget), not a new rule.
+      const target = amendTarget(world, terms);
+      const existing = target?.rule ?? Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (rule.text === terms.object || rule.text === text));
       const id = existing?.id ?? 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
       const ending = terms.verb === 'end_agreement';
-      // Item 5: the same text again is a reaffirmation, never a change.
-      if (existing && !ending && existing.text === text) {
+      // Item 5: the same text again is a reaffirmation, never a change. A16 (v9): so is an amendment whose words mostly match it.
+      if (existing && !ending && (existing.text === text || !!target && target.similarity >= reaffirmSimilarity)) {
         ctx.journal.emit({ category: 'agreement', title: 'Reaffirmed: ' + existing.text, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
           draft.settlementRules![id].parties = [...new Set([...draft.settlementRules![id].parties, ...people])];
           if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };

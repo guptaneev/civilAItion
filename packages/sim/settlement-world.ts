@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, repairNeededBelow,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -77,6 +77,23 @@ export const wave4Rulings = (world: World) => Number(world.settlement?.profile?.
 export const wave5Consistency = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave5ProfileVersion;
 /** E32 (Plumbing): runs on profile v8 and later show stall, labour and population facts and count folded builds as stalled (`wave6ProfileVersion`). */
 export const wave6Facts = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave6ProfileVersion;
+/** A16, E34 to E36, P10 to P12 (Plumbing): runs on profile v9 and later use the wave-7 rules (`wave7ProfileVersion`). */
+export const wave7 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave7ProfileVersion;
+/**
+ * E34 (Plumbing, profile v9): a repair needs wear to mend and one repair at a time: the problem with a repair of `place`
+ * (its condition is at or above `repairNeededBelow`, or a repair of it is already under way), else null. A ruin is never
+ * "sound" (E30 decides whether it may be repaired).
+ */
+export function repairProblem(world: World, placeId: string) {
+  if (!wave7(world)) return null;
+  const place = world.places?.[placeId];
+  if (!place) return null;
+  // PLUMBING E34: a standing place in good condition has nothing to repair yet.
+  if (place.status !== 'abandoned' && place.condition >= repairNeededBelow) return place.name + ' (' + place.id + ') stands at ' + Math.round(place.condition * 100) + '% condition; there is nothing to repair yet.';
+  // PLUMBING E34: an open repair (awaiting its ruling, building or stalled) of the same place is the one repair under way.
+  const open = Object.values(world.settlementProjects ?? {}).find(project => project.verb === 'repair' && project.place === placeId && ['awaiting_ruling', 'building', 'stalled'].includes(project.status));
+  return open ? 'A repair of ' + place.name + ' (' + place.id + ') is already under way (' + open.id + ', ' + open.status.replace('_', ' ') + ').' : null;
+}
 /** Wave 4: a problem line with the exact fix the validator accepts, for runs from profile v6 (older runs keep the old line). */
 const hinted = (world: World, text: string, hint: string) => wave4Rulings(world) ? text.slice(0, -1) + '; ' + hint : text;
 const knownResource = (world: World, extra: ResourceDraft[], id: string) => !!world.codexResources?.[id] || extra.some(item => item.id === id);

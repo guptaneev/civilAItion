@@ -8,7 +8,7 @@ import { nextGovernor } from './settlement-budget.ts';
 import { eraOf, nameOf, order, st, successionRuleId, uniqueId, slug, w } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { correctionDue, foundEconomy, runSeason } from './settlement-economy.ts';
-import { adultAge, eraYears, eventBudget, exemptCap, maxRoundsPerSeason, seasonsPerYear, successionDefaultText, voicesCap, worldTurnEveryYears } from './settlement-laws.ts';
+import { adultAge, eraYears, eventBudget, exemptCap, maxRoundsPerSeason, seasonsPerYear, successionDefaultText, voicesCap, wave7ProfileVersion, worldTurnEveryYears } from './settlement-laws.ts';
 import { newPerson } from './settlement-people.ts';
 import { defaultProfileRef, loadProfile } from './settlement-profiles.ts';
 import { closeThread, callable, emptyAgency, pendingBusiness, runRound, staleThreads } from './settlement-threads.ts';
@@ -81,6 +81,8 @@ export function initialSettlement(seed: string, setup: SettlementSetup): World {
   // The behavior profile must exist at the recorded version before the run starts.
   const profile = setup.profile ?? defaultProfileRef;
   loadProfile(profile.id, profile.version);
+  // P10 (profile v9): everyone present at the founding records the household they belonged to (children raised there count it as kin).
+  if (Number(profile.version) >= wave7ProfileVersion) for (const house of Object.values(households)) for (const id of house.members) people[id].origin = house.id;
   for (const { household, index } of founders) households[household].zone = terrain.homes[index];
   const settlement: SettlementState = {
     settings: { years: setup.years, hazard: setup.hazard, voices: setup.voices ?? true, script: setup.script ?? null, ...(setup.narrator ? { narrator: true } : {}) },

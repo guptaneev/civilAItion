@@ -7,11 +7,12 @@ import {
   constitutionOf, successionDefaultReason,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { adultAge, apprenticeLevel, autoCouple, namingWindowYears, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons } from './settlement-laws.ts';
+import { adultAge, apprenticeLevel, autoCouple, lawPartnering, namingWindowYears, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons } from './settlement-laws.ts';
 import { demographyFor, householdShortfalls } from './settlement-needs.ts';
 import { shelterCapacity } from './settlement-economy.ts';
 import { agencyOf, callable } from './settlement-threads.ts';
 import { loadProfile } from './settlement-profiles.ts';
+import { wave7 } from './settlement-world.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -72,12 +73,41 @@ function childName(world: World, key: string) {
 }
 const related = (world: World, a: Person, b: Person) => a.parents.includes(b.id) || b.parents.includes(a.id) || a.parents.some(id => b.parents.includes(id));
 const partnerOf = (world: World, person: Person) => { const id = person.agency?.partner; return id && world.people?.[id]?.alive ? world.people[id] : null; };
+/** P10 (wave 7): a child present at the founding has no recorded parents; the household that raised them is their kin. */
+const foundingChild = (person: Person) => !person.parents.length && (person.generation ?? 1) > 1;
 /**
- * The couple of a household for births. Residents' own choice comes first (P4: two people who both asked to make a
- * household together); the Law fallback pairs unrelated adults of child-bearing age who have chosen nobody.
+ * Close family: a parent, a child or a sibling (a shared parent). From profile v9 (P10), a child present at the founding
+ * also counts as kin of everyone who belonged to the same household at the founding (`origin`).
+ */
+// LAW P10: founding children are kin of their founding household (they have no recorded parents).
+export const kin = (world: World, a: Person, b: Person) => related(world, a, b)
+  || wave7(world) && (foundingChild(a) || foundingChild(b)) && !!a.origin && a.origin === b.origin;
+/**
+ * The couples of a household for births, oldest first. Before profile v9 at most one (P4: a chosen pair, else the Law's
+ * auto-couple of unrelated adults sharing the household). From v9 (P10) every recorded partnership whose two partners live
+ * in the household and are of child-bearing age; the Law pairs single adults beforehand (`pairSingles`).
+ */
+export function couples(world: World, house: string): [Person, Person][] {
+  if (wave7(world)) {
+    const fertile = (person: Person | undefined): person is Person => !!person?.alive && ageOf(world, person) >= autoCouple.minAge && ageOf(world, person) <= autoCouple.maxAge;
+    const adults = world.households![house].members.map(id => world.people![id]).filter(fertile).sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
+    const out: [Person, Person][] = [];
+    for (const person of adults) {
+      const partner = partnerOf(world, person);
+      // PLUMBING P10: each pair once, by its older partner.
+      if (partner && adults.includes(partner) && !out.some(pair => pair.includes(partner))) out.push([person, partner]);
+    }
+    return out;
+  }
+  const pair = coupleV8(world, house);
+  return pair ? [pair] : [];
+}
+/**
+ * The couple of a household for births before profile v9. Residents' own choice comes first (P4: two people who both asked
+ * to make a household together); the Law fallback pairs unrelated adults of child-bearing age who have chosen nobody.
  */
 // LAW P4 (fallback): when nobody has chosen, an unrelated pair aged 18 to 45 sharing a household is a couple.
-function couple(world: World, house: string): [Person, Person] | null {
+function coupleV8(world: World, house: string): [Person, Person] | null {
   const adults = (world.households![house].members.map(id => world.people![id]).filter(person => person?.alive && ageOf(world, person) >= autoCouple.minAge && ageOf(world, person) <= autoCouple.maxAge))
     .sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
   for (const person of adults) { const partner = partnerOf(world, person); if (partner && adults.includes(partner)) return [person, partner]; }
@@ -202,17 +232,24 @@ export function yearEnd(ctx: Ctx, year: number) {
   if (unnamed.length) ctx.journal.emit({ category: 'world', title: 'Provisional names kept', detail: unnamed.map(id => nameOf(w(ctx), id)).join(', ') + ' were never named by a parent.', audience: [] }, draft => {
     for (const _ of unnamed) countFallback(draft, 'P7', true);
   });
+  // P10 (profile v9): single adults who chose nobody are paired by the Law before births.
+  pairSingles(ctx, year);
   // Births: a couple sharing a household, with food and room.
-  for (const house of Object.values(w(ctx).households ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
+  for (const house of Object.values(w(ctx).households ?? {}).sort((a, b) => a.id.localeCompare(b.id))) for (const [index, pair] of couples(w(ctx), house.id).entries()) {
     const world = w(ctx);
-    const pair = couple(world, house.id);
-    if (!pair) continue;
-    const living = house.members.filter(id => world.people![id]?.alive).length;
-    if (chance(seed, 'birth:' + house.id + ':' + year) >= birthChance(house.shortSeasons ?? 0, demographyFor(world, house.id).crowded || living >= housing(world, house.id))) continue;
+    const v9 = wave7(world);
+    const living = world.households![house.id].members.filter(id => world.people![id]?.alive).length;
+    // LAW P2: crowded for a birth. Before v9 a household at its shelter's capacity (or past it) counted; from v9 (P11)
+    // only one where more people live than its standing shelter holds, the same crowding that raises P1's mortality.
+    const crowded = v9 ? demographyFor(world, house.id).crowded : demographyFor(world, house.id).crowded || living >= housing(world, house.id);
+    // PLUMBING P10: from v9 each couple of a household has its own draw; before, the household's one couple used the household key.
+    const key = 'birth:' + house.id + ':' + year + (v9 && index > 0 ? ':' + pair[0].id : '');
+    if (chance(seed, key) >= birthChance(world.households![house.id].shortSeasons ?? 0, crowded)) continue;
     const name = childName(world, house.id + ':' + year);
     const id = uniqueId(slug(name), new Set(Object.keys(world.people ?? {})));
     const generation = 1 + Math.max(...pair.map(parent => parent.generation ?? 1));
-    const chosen = partnerOf(world, pair[0])?.id === pair[1].id;
+    // P4: before v9 a pair is chosen when they asked each other; from v9 every pair is a recorded partnership, and the Law's own pairing is the fallback.
+    const chosen = partnerOf(world, pair[0])?.id === pair[1].id && (!v9 || pair[0].agency?.partnerBy !== 'law');
     ctx.journal.emit({ category: 'world', title: name + ' was born', detail: 'To ' + pair.map(parent => parent.name).join(' and ') + ', ' + house.name + '.', person: id, subject: id, links: [id, ...pair.map(parent => parent.id)],
       moment: { kind: 'birth', record: id, people: [{ id, part: 'subject' }, ...pair.map(parent => ({ id: parent.id, part: 'party' as const }))] } }, draft => {
       const s = st(draft);
@@ -298,7 +335,7 @@ export function askPartner(ctx: Ctx, person: string, ask: NonNullable<ResidentTu
   const world = w(ctx);
   const me = world.people![person], other = world.people?.[ask.with];
   if (!other?.alive || other.id === person || !isAdult(world, other)) { feedback(ctx, person, 'There is no living adult ' + ask.with + ' to make a household with.'); return; }
-  if (related(world, me, other)) { feedback(ctx, person, nameOf(world, other.id) + ' is close family.'); return; }
+  if (kin(world, me, other)) { feedback(ctx, person, nameOf(world, other.id) + ' is close family.'); return; }
   if (partnerOf(world, me) || partnerOf(world, other)) { feedback(ctx, person, (partnerOf(world, me) ? 'You already have' : nameOf(world, other.id) + ' already has') + ' a partner.'); return; }
   if (other.agency?.asked !== person) {
     ctx.journal.emit({ category: 'message', title: me.name + ' asks ' + other.name + ' to make a household together', detail: ask.text || 'No words.', person, subject: other.id, links: [other.id] }, draft => {
@@ -312,7 +349,10 @@ export function askPartner(ctx: Ctx, person: string, ask: NonNullable<ResidentTu
   const from = mover?.household ?? null;
   ctx.journal.emit({ category: 'agreement', title: me.name + ' and ' + other.name + ' make a household together', detail: mover ? mover.name + ' moves into ' + householdName(world, host!.household) + '.' : 'They stay where they live.',
     person, subject: other.id, links: [person, other.id], moment: { kind: 'gathering', record: other.id, people: [{ id: person, part: 'party' }, { id: other.id, part: 'party' }] } }, draft => {
-    for (const [a, b] of [[person, other.id], [other.id, person]]) draft.people![a].agency = { ...draft.people![a].agency, partner: b, asked: null };
+    const v9 = wave7(draft);
+    for (const [a, b] of [[person, other.id], [other.id, person]]) draft.people![a].agency = { ...draft.people![a].agency, partner: b, asked: null, ...(v9 ? { partnerBy: 'asked' as const } : {}) };
+    // P10 (fallback tally, profile v9): a pair who chose each other; the Law did not pair them.
+    if (v9) countFallback(draft, 'P10', false);
     remember(draft.people![person], 'Made a household with ' + other.name + ' in year ' + st(draft).clock.year);
     remember(draft.people![other.id], 'Made a household with ' + me.name + ' in year ' + st(draft).clock.year);
     agencyOf(draft).households++;
@@ -323,6 +363,63 @@ export function askPartner(ctx: Ctx, person: string, ask: NonNullable<ResidentTu
     }
   });
   if (from) householdEmptied(ctx, from);
+}
+
+/**
+ * P10 (Law fallback, profile v9 on): once a year, before births, single adults who have chosen nobody pair (see
+ * `lawPartnering`). Residents' own asks come first: someone who has asked, or been asked by, a living single adult is left
+ * to answer. One partner joins the other's household (a seat holder keeps theirs; else the one from the fuller household,
+ * the younger on a tie); two seat holders are never paired.
+ */
+export function pairSingles(ctx: Ctx, year: number) {
+  const world = w(ctx);
+  if (!wave7(world)) return;
+  const people = Object.values(world.people ?? {});
+  const pending = (person: Person) => {
+    const asked = person.agency?.asked ? world.people?.[person.agency.asked] : undefined;
+    return !!asked?.alive && !partnerOf(world, asked) || people.some(other => other.alive && other.agency?.asked === person.id && !partnerOf(world, other));
+  };
+  // LAW P10: single adults who have been adults unpartnered for `singleYears`, below the child-bearing limit, with no ask of their own pending.
+  const pool = people.filter(person => person.alive && !partnerOf(world, person) && ageOf(world, person) >= autoCouple.minAge + lawPartnering.singleYears
+    && ageOf(world, person) <= autoCouple.maxAge && !pending(person)).sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
+  const taken = new Set<string>();
+  const match = (a: Person, other: Person) => other.id !== a.id && !taken.has(other.id) && !kin(world, a, other) && Math.abs(a.born - other.born) <= lawPartnering.maxGap && !(a.seat && other.seat);
+  // LAW P10: within one household, unrelated adults who chose nobody are a couple at once (the P4 auto-couple, made explicit); no wait and no draw.
+  const home = people.filter(person => person.alive && !partnerOf(world, person) && ageOf(world, person) >= autoCouple.minAge && ageOf(world, person) <= autoCouple.maxAge && !pending(person))
+    .sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
+  const pairs: [Person, Person][] = [];
+  for (const a of home) {
+    if (taken.has(a.id)) continue;
+    const b = home.find(other => other.household === a.household && match(a, other));
+    if (b) { taken.add(a.id); taken.add(b.id); pairs.push([a, b]); }
+  }
+  for (const a of pool) {
+    if (taken.has(a.id) || chance(world.seed, 'pair:' + a.id + ':' + year) >= lawPartnering.yearlyChance) continue;
+    // LAW P10: not close family, at most `maxGap` years apart, not two seat holders; the nearest in age, then the most trusted, then by id.
+    const b = pool.filter(other => match(a, other))
+      .sort((x, y) => Math.abs(x.born - a.born) - Math.abs(y.born - a.born) || (a.memory.relationships[y.id] ?? 0) - (a.memory.relationships[x.id] ?? 0) || x.id.localeCompare(y.id))[0];
+    if (b) { taken.add(a.id); taken.add(b.id); pairs.push([a, b]); }
+  }
+  for (const [a, b] of pairs) {
+    const room = (person: Person) => housing(w(ctx), person.household) - w(ctx).households![person.household].members.filter(id => w(ctx).people![id]?.alive).length;
+    // LAW P10: who moves: nobody within one household; a seat holder keeps theirs; else into the household with more room to spare (shelter less people), the younger moving on a tie.
+    const mover = a.household === b.household ? null : a.seat ? b : b.seat ? a : room(a) !== room(b) ? (room(a) > room(b) ? b : a) : (a.born > b.born || a.born === b.born && a.id > b.id ? a : b);
+    const host = mover ? (mover.id === a.id ? b : a) : null;
+    const from = mover?.household ?? null;
+    ctx.journal.emit({ category: 'world', title: a.name + ' and ' + b.name + ' make a household together', detail: 'Neither had chosen a partner; the settlement’s custom pairs single adults (Law fallback).' + (mover ? ' ' + mover.name + ' moves into ' + householdName(w(ctx), host!.household) + '.' : ''),
+      person: a.id, subject: b.id, links: [a.id, b.id], moment: { kind: 'gathering', record: b.id, people: [{ id: a.id, part: 'party' }, { id: b.id, part: 'party' }] } }, draft => {
+      for (const [one, other] of [[a.id, b.id], [b.id, a.id]]) draft.people![one].agency = { ...draft.people![one].agency, partner: other, asked: null, partnerBy: 'law' };
+      remember(draft.people![a.id], 'Made a household with ' + b.name + ' in year ' + year);
+      remember(draft.people![b.id], 'Made a household with ' + a.name + ' in year ' + year);
+      countFallback(draft, 'P10', true);
+      if (mover && host) {
+        draft.households![mover.household].members = draft.households![mover.household].members.filter(id => id !== mover.id);
+        draft.households![host.household].members = [...draft.households![host.household].members, mover.id];
+        draft.people![mover.id].household = host.household;
+      }
+    });
+    if (from) householdEmptied(ctx, from);
+  }
 }
 
 /** P7: a parent names a newborn child (once, within its first year). */

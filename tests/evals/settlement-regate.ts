@@ -1,6 +1,5 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Store } from '../../packages/store/index.ts';
@@ -9,26 +8,25 @@ import { duplicateAgreements, echo, failedGates, fallbackShares, populationOf, r
 import { readableWallClock, targetResidentCalls, wallClock } from './settlement-latency.ts';
 import { settlementConcurrency } from '../../apps/server/settlement.ts';
 import type { GateRun } from './settlement-gates.ts';
+import { gateHistory } from './settlement-study.ts';
 
 // Stream G (wave 2): re-score a saved study database with the current society gates, without running anything.
-// The database is copied to a temporary file first (the store migrates what it opens), so the original is only read.
+// The database is opened read-only (no migration, no writes), so the original is only read; old (version 1) study
+// databases score as they are, a century in a default heap.
 //
 //   node tests/evals/settlement-regate.ts --database <study.sqlite> [--json]
 
 export function regate(database: string, options: { scenario?: string; label?: RegExp } = {}) {
   if (!existsSync(database)) throw new Error('No database at ' + database);
-  const dir = mkdtempSync(join(tmpdir(), 'civil-regate-'));
-  const copy = join(dir, 'copy.sqlite');
-  copyFileSync(database, copy);
-  const store = new Store(copy);
+  const store = new Store(database, { readOnly: true });
   try {
     const scenario = scenarioById(options.scenario ?? 'riverbank');
     const corpus = scenario ? [scenario.title, scenario.description] : [];
     const latency = new Map<string, ReturnType<typeof wallClock>>();
     const runs: GateRun[] = store.list().filter(run => run.engine === 'settlement-v1' && (options.label ? options.label.test(run.label) : /^Study: /.test(run.label))).reverse().map(run => {
       const head = store.scene(run.id, run.head)!;
-      // As the study runner does: past scenes drop their threads (the gates read threads from the head).
-      const scenes = store.history(run.id, head.number, scene => scene.number === head.number ? scene : { ...scene, state: { ...scene.state, threads: {} } });
+      // As the study runner reads it: streamed, past scenes without threads and events without changes.
+      const scenes = gateHistory(store, run.id, head.number);
       const label = run.label.replace(/^Study: /, '');
       // Wave 3: where the run's wall clock went (attempts ledger), as the study reports it.
       const clock = head.state.settlement!.clock, years = clock.year + clock.season / 4;
@@ -40,7 +38,7 @@ export function regate(database: string, options: { scenario?: string; label?: R
     const details = runs.map(run => ({ label: run.label, year: run.world.settlement?.clock.year, treadmill: treadmill(run), echo: echo(run), fallbacks: fallbackShares(run.world),
       duplicates: duplicateAgreements(run.world), population: populationOf(run), latency: latency.get(run.label)! }));
     return { database, runs: runs.length, gates, details, failed: failedGates(gates), soft: softFailures(gates) };
-  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+  } finally { store.close(); }
 }
 
 export function readableRegate(result: ReturnType<typeof regate>) {

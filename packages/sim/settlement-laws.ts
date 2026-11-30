@@ -248,6 +248,43 @@ export const wave5ProfileVersion = 7;
  * once its builders hold the cost. Older saves replay unchanged.
  */
 export const wave6ProfileVersion = 8;
+/**
+ * A16, E34, E35, E36, P10, P11, P12 (Plumbing, version switch): runs recorded from this behavior-profile version on use
+ * the wave-7 rules (amendments converge on the agreement they amend, a repair needs wear and joins an open repair of the
+ * same place, a repair-treadmill correction eases the burden, upkeep paid in part mends in part, single adults pair across
+ * households, shelter that several households own is split among them, and views show the people facts), so older saves
+ * replay unchanged.
+ */
+export const wave7ProfileVersion = 9;
+/**
+ * P10 (Law fallback, wave 7; profile v9 on): when adults have chosen nobody, the Law pairs them. Each year, unrelated
+ * single adults aged `autoCouple.minAge` to `autoCouple.maxAge` who have been adults without a partner for at least
+ * `singleYears` years (age at least minAge + singleYears) and have no ask of their own pending pair, at most `maxGap`
+ * years apart in age, each pair with a seeded `yearlyChance` a year; people of different households pair as readily as
+ * people of one. Children present at the founding count as kin of the household that raised them. One joins the other's
+ * household (a seat holder keeps theirs; else the one from the fuller household moves, the younger on a tie); two seat
+ * holders are never paired. Residents' own asks (`partner` in the turn) come first. Counted in `settlement.fallbacks.P10`
+ * (fired for a Law pairing, not fired for a pair who chose each other).
+ */
+export const lawPartnering = { singleYears: 3, maxGap: 12, yearlyChance: .5 };
+/**
+ * E34 (Plumbing, wave 7; profile v9 on): a repair needs wear to mend: a place at or above this condition has nothing to
+ * repair yet (the term check says so with its condition), and a repair of a place that already has a repair under way
+ * (awaiting its ruling, building or stalled) joins that one instead of opening a second (live century: 104 of 278 repairs
+ * were asked of places at 90% or more, and 157 duplicated an open repair).
+ */
+export const repairNeededBelow = .8;
+/**
+ * A16 (Plumbing, wave 7; profile v9 on): an `amend_agreement` amends the agreement or custom in force it concerns: the
+ * one on the place it names whose words are closest, else the closest anywhere with at least `amendMatch` of the content
+ * words in common (Jaccard). An amendment whose words share at least `reaffirmSimilarity` with that agreement and that
+ * changes none of its structured terms reaffirms it (no thread, no new rule); an agreement already amended
+ * `reopenLimitPerEra` (4) times this era, or with an amendment thread open, takes no new amendment thread (feedback names
+ * it). A talk message whose topic matches an open talk thread among the same people joins it; a topic opened
+ * `reopenLimitPerEra` times this era is delivered as a plain message (live century: one store's wording was amended 112
+ * times, each a new agreement).
+ */
+export const amendMatch = .3;
 /** E32 (Plumbing, view caps): how many other households a stall line names as holding a missing resource spare, and the years of births the population trend counts. */
 export const stallFacts = { spareHouseholds: 3, birthYears: 5 };
 /**
@@ -368,7 +405,7 @@ export const historyCap = 60;
 /** V1 (Plumbing; Stream B re-ranks by relevance): how many of each list a resident's view shows, so a view stays far under 40 KB. */
 export const viewCaps = { places: 24, rules: 16, households: 16, members: 12, threads: 8, openMatters: 6, projects: 6, worldTurnPlaces: 30, recentEvents: 6,
   shortfalls: 6, influences: 8, shapedBy: 6, kinds: 24, labourTargets: 16,
-  relationships: 8, knownAdults: 6, handoverPromises: 6, handoverValues: 4, handoverMatters: 6, memberSkills: 4, memberRoles: 3, householdAdults: 6 };
+  relationships: 8, knownAdults: 6, unpartnered: 8, handoverPromises: 6, handoverValues: 4, handoverMatters: 6, memberSkills: 4, memberRoles: 3, householdAdults: 6 };
 /**
  * V1 (Plumbing): relevance order for the lists a resident sees, highest first. A place the person's household owns, one
  * they inherited (built before them or by the person they took over from), one they keep, one their household may use,

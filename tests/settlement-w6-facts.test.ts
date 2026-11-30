@@ -55,10 +55,12 @@ const stalledOnReeds = (id: string, sponsor: string, reeds: number) => project(i
 
 // ---------------------------------------------------------------- the profile
 
-test('profile v8 is current and v7 is archived verbatim (the change is versioned, the text is not)', () => {
-  assert.equal(defaultProfileRef.version, String(wave6ProfileVersion));
+test('profile v8 has the same text as v7, and both are archived verbatim (the change is versioned, the text is not)', () => {
+  // Wave 7 moved the current profile to v9 (tests/settlement-v4-society.test.ts); v8 stays archived as default@8.json.
+  assert.ok(Number(defaultProfileRef.version) >= wave6ProfileVersion);
   const now = loadProfile('default', String(wave6ProfileVersion)), before = loadProfile('default', String(wave5ProfileVersion));
   assert.equal(JSON.parse(readFileSync(new URL('../packages/scenarios/profiles/default@7.json', import.meta.url), 'utf8')).version, '7');
+  assert.equal(JSON.parse(readFileSync(new URL('../packages/scenarios/profiles/default@8.json', import.meta.url), 'utf8')).version, '8');
   for (const field of ['residentInstructions', 'worldRulingInstructions', 'worldTurnInstructions'] as const) assert.equal(now[field], before[field], field);
 });
 

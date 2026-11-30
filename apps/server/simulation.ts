@@ -5,7 +5,8 @@ import { actorView, collaborativeResidentInstructions, continuityResidentInstruc
 import { digest, initialWorld, mechanics } from '../../packages/scenarios/index.ts';
 import { demoCheckpoint, demoSeed, fixtureRuling, scriptedScene } from '../../packages/scenarios/scripted.ts';
 import { openRecording } from '../../packages/scenarios/recording.ts';
-import { baseline, compareReplays, metrics, planIntervention, prepareScene, runScene } from '../../packages/sim/index.ts';
+import { baseline, metrics, planIntervention, prepareScene, runScene } from '../../packages/sim/index.ts';
+import { reduce, worldHash } from '../../packages/sim/journal.ts';
 import { validateDecision } from '../../packages/sim/actions.ts';
 import { affectedResidents } from '../../packages/sim/collaboration.ts';
 import { chronicleInstructions, chronicleView, exchangeConsentInstructions, societyInstructions } from '../../packages/sim/chronicle.ts';
@@ -24,6 +25,46 @@ import { importSettlement } from '../../packages/store/portable.ts';
 
 /** Recorded starters (settlement-v1 exports in packages/scenarios/recordings), playable with no key. */
 export const recordingsDirectory = fileURLToPath(new URL('../../packages/scenarios/recordings/', import.meta.url));
+/**
+ * `compareReplays` over a stream of scenes: the same checks and result, holding only the scene being checked and the
+ * replayed state before it, so a century verifies in a normal heap. Also returns the first and last scene numbers.
+ */
+export function compareReplayStream(scenes: Iterable<Scene>) {
+  const evidenceMatches = (scene: Scene) => !scene.evidence ||
+    scene.evidence.input === digest(scene.input) && scene.evidence.journal === digest(scene.events);
+  // worldHash differs from digest only by dropping decisions' attempts: with none recorded (every settlement world) the
+  // two are the same hash, and a century's state is serialized once instead of twice.
+  const hashes = (state: World): [string, string] => {
+    if (!state.decisions || Object.values(state.decisions).some(plan => (plan as { attempts?: unknown }).attempts !== undefined)) return [worldHash(state), digest(state)];
+    const hash = digest(state);
+    return [hash, hash];
+  };
+  type Check = { number: number; expected: string; actual: string; stored: string; journal: string; eventMatch: boolean };
+  const checks: Check[] = [];
+  let last: Scene | null = null, first: number | null = null, sequencesMatch = true;
+  for (const record of scenes) {
+    if (!last) {
+      const initial = worldHash(record.state);
+      checks.push({ number: record.number, expected: record.hash, actual: initial, stored: initial, journal: initial, eventMatch: record.events.length === 0 && evidenceMatches(record) });
+      last = record; first = record.number;
+      continue;
+    }
+    const previous: Scene = last;
+    sequencesMatch &&= record.number === previous.number + 1;
+    last = runScene(previous.state, record.number, record.input).scene;
+    const [stored, storedDigest] = hashes(record.state);
+    const journalState = record.events.reduce(reduce, previous.state);
+    const [journal, journalDigest] = hashes(journalState);
+    const replayed = digest(last.state);
+    checks.push({ number: record.number, expected: record.hash, actual: last.hash, stored, journal,
+      eventMatch: digest(record.events) === digest(last.events) && record.minute === last.minute && evidenceMatches(record) &&
+        storedDigest === replayed && journalDigest === replayed });
+  }
+  if (!last) return { valid: false, scenes: [] as Check[], manifestHash: digest([]), first: null, last: null };
+  return { valid: sequencesMatch && checks.every(check => check.expected === check.actual &&
+    check.expected === check.stored && check.expected === check.journal && check.eventMatch),
+    scenes: checks, manifestHash: digest(checks), first, last: last.number };
+}
 export function loadSettlementRecordings(store: Store, directory = recordingsDirectory) {
   if (!existsSync(directory)) return [];
   const loaded: string[] = [];
@@ -436,8 +477,9 @@ export class Simulation {
     return { revision };
   }
   replay(id: string) {
-    const run = this.run(id), history = this.store.history(id, run.head), result = compareReplays(history);
-    return { ...result, valid: result.valid && history[0]?.number === run.first && history.at(-1)?.number === run.head };
+    // Streams the history: a century of scenes is never held at once.
+    const run = this.run(id), { first, last, ...result } = compareReplayStream(this.store.scenes(id, 0, run.head));
+    return { ...result, valid: result.valid && first === run.first && last === run.head };
   }
   compare(id: string, other: string) {
     const runs = [this.run(id), this.run(other)].map(run => ({ run, head: this.store.scene(run.id, run.head)! }));

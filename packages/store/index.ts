@@ -3,11 +3,14 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import type { Frontier, Run, Scene, Usage, WorldEvent } from '../contracts/index.ts';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import type { Frontier, Run, Scene, Usage, World, WorldEvent } from '../contracts/index.ts';
 import { model, requestLimits } from '../contracts/index.ts';
 import { nonResidentPurposes } from '../contracts/limits.ts';
+import { apply, diff, share } from './delta.ts';
+import type { Patch } from './delta.ts';
 
-type Sql = string | number | null;
+type Sql = string | number | null | Uint8Array;
 type Row = Record<string, Sql>;
 export type Purpose = 'metadata' | 'probe' | 'resident' | 'referee' | 'event' | 'rule' | 'audit' | 'world' | 'narrator';
 export type AttemptResult = { status: string; requestId?: string; input?: number; cached?: number; output?: number; reasoning?: number; cost?: number; elapsed?: number; result?: unknown };
@@ -18,17 +21,81 @@ export class StoreError extends Error {
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; }
 }
-const decode = <T>(item: Sql | undefined) => JSON.parse(String(item)) as T;
+const decode = <T>(item: Sql | undefined) => JSON.parse(item instanceof Uint8Array ? inflateRawSync(item).toString() : String(item)) as T;
+/** Scene and journal rows are stored as deflated JSON (database version 2); version 1 rows are plain JSON text and still read. */
+const encode = (value: unknown) => deflateRawSync(JSON.stringify(value));
+/**
+ * Every `keyframeInterval`-th scene (and a run's first) stores its whole state; the others store a patch against the
+ * scene before. Reading a scene costs at most one full state and `keyframeInterval - 1` small patches.
+ */
+export const keyframeInterval = 32;
+/** A stored scene row: the scene without its events, with either its whole state or a patch against the scene before. */
+type SceneRecord = Omit<Scene, 'state' | 'events'> & { events: []; state?: World; patch?: Patch };
+/**
+ * A stored journal row. Within a scene, a change key an earlier event already carried (the settlement state, a person)
+ * is stored as a patch against that earlier value in `$p`, with the change's key order in `$k`.
+ */
+type EventRecord = WorldEvent & { $p?: Record<string, Patch>; $k?: string[] };
+/** Encodes one scene's events, each change key patched against its last value earlier in the scene. */
+function encodeEvents(events: WorldEvent[]) {
+  const last: Record<string, unknown> = {};
+  return events.map(event => {
+    const change: Record<string, unknown> = {}, patches: Record<string, Patch> = {};
+    const keys = Object.keys(event.change).filter(key => (event.change as Record<string, unknown>)[key] !== undefined);
+    for (const key of keys) {
+      const value = (event.change as Record<string, unknown>)[key];
+      if (Object.hasOwn(last, key)) patches[key] = diff(last[key], value) ?? { o: {} };
+      else change[key] = value;
+      last[key] = value;
+    }
+    return Object.keys(patches).length ? { ...event, change, $p: patches, $k: keys } as EventRecord : event;
+  });
+}
+/** Decodes journal rows in (scene, seq) order back into events. */
+function decodeEvents(rows: Row[]) {
+  let scene: Sql = null, last: Record<string, unknown> = {};
+  return rows.map(row => {
+    if (row.scene !== scene) { scene = row.scene; last = {}; }
+    const { $p, $k, ...event } = decode<EventRecord>(row.data);
+    if ($p && $k) {
+      const stored = event.change as Record<string, unknown>, change: Record<string, unknown> = {};
+      for (const key of $k) change[key] = Object.hasOwn($p, key) ? apply(last[key], $p[key]) : stored[key];
+      event.change = change;
+    }
+    for (const [key, value] of Object.entries(event.change)) last[key] = value;
+    return event as WorldEvent;
+  });
+}
+export type HistoryOptions = {
+  /** Drop each event's `change` (the gates and reports read only titles and details). */
+  changes?: boolean;
+};
 
 export class Store {
   db: DatabaseSync;
   private statements = new Map<string, ReturnType<DatabaseSync['prepare']>>();
 
-  constructor(path: string) {
+  /** The latest scene state this store wrote per run, for the next scene's patch. */
+  private written = new Map<string, { number: number; hash: string; state: World }>();
+  /** Whether the scene table has the keyframe column (a version 1 database opened read-only does not). */
+  private keyframes = true;
+  readonly readOnly: boolean;
+
+  /** `readOnly` opens an existing database without migrating or writing anything (for re-scoring saved studies). */
+  constructor(path: string, options: { readOnly?: boolean } = {}) {
+    this.readOnly = !!options.readOnly;
+    if (this.readOnly) {
+      this.db = new DatabaseSync(path, { readOnly: true });
+      this.db.exec('PRAGMA busy_timeout=2000;');
+      const version = this.get('PRAGMA user_version')?.user_version;
+      if (version !== 1 && version !== 2) throw new Error('Unsupported civilAItion database version.');
+      this.keyframes = this.all('PRAGMA table_info(scenes)').some(row => row.name === 'keyframe');
+      return;
+    }
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2000;');
-    const version = this.get('PRAGMA user_version')?.user_version;
+    let version = this.get('PRAGMA user_version')?.user_version;
     if (version === 0) this.transaction(() => {
       this.db.exec(`
         CREATE TABLE runs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -49,13 +116,21 @@ export class Store {
         PRAGMA user_version=1;
       `);
     });
-    else if (version !== 1) throw new Error('Unsupported civilAItion database version.');
+    version = this.get('PRAGMA user_version')?.user_version;
+    if (version !== 1 && version !== 2) throw new Error('Unsupported civilAItion database version.');
+    // Version 2: scene and journal rows may be deflated JSON, scenes between keyframes store patches, and journal rows
+    // carry their title in a column (deflated rows cannot be read with json_extract). Version 1 rows read unchanged.
+    if (version === 1) this.transaction(() => {
+      this.db.exec(`ALTER TABLE scenes ADD COLUMN keyframe INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE journal ADD COLUMN title TEXT;
+        PRAGMA user_version=2;`);
+    });
     // settlement-v1 ledger columns. Added without bumping user_version so the database still opens in older builds,
     // which name their attempt columns explicitly.
     const columns = new Set(this.all('PRAGMA table_info(attempts)').map(row => String(row.name)));
     if (!columns.has('reasoning')) this.db.exec('ALTER TABLE attempts ADD COLUMN reasoning INTEGER');
     if (!columns.has('bucket')) this.db.exec('ALTER TABLE attempts ADD COLUMN bucket TEXT');
-    if (version === 1) this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
+    this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
       requestLimits.installation, requestLimits.spend);
   }
   private statement(sql: string) {
@@ -84,49 +159,106 @@ export class Store {
     const row = this.get('SELECT data FROM runs WHERE id=?', id);
     return row ? decode<Run>(row.data) : null;
   }
+  /** One scene's record (without events), its state rebuilt from the nearest keyframe at or before it. */
   scene(id: string, number: number): Scene | null {
-    const row = this.get('SELECT data FROM scenes WHERE run=? AND number=?', id, number);
-    return row ? decode<Scene>(row.data) : null;
+    const row = this.get('SELECT number FROM scenes WHERE run=? AND number=?', id, number);
+    if (!row) return null;
+    let last: Scene | null = null;
+    for (const scene of this.walk(id, number, number, false)) last = scene;
+    return last && { ...last, events: [] };
+  }
+  /**
+   * The scenes from `from` through `through` in order, each with its events, read one at a time: a reader that keeps
+   * only what it needs never holds a whole history. Consecutive states share their unchanged parts (treat them as
+   * read-only). `map` runs on each scene as it is read.
+   */
+  *scenes(id: string, from: number, through: number, options: HistoryOptions = {}): Generator<Scene> {
+    for (const scene of this.walk(id, from, through, true)) {
+      const events = this.sceneEvents(id, scene.number);
+      yield { ...scene, events: options.changes === false ? events.map(event => ({ ...event, change: {} })) : events };
+    }
   }
   /** Every scene through `through`, with its events. `map` runs on each scene as it is read (a reader that needs less of each state can drop the rest). */
-  history(id: string, through: number, map: (scene: Scene) => Scene = scene => scene): Scene[] {
-    const events = Map.groupBy(this.events(id, through), event => event.scene);
-    return this.all('SELECT data FROM scenes WHERE run=? AND number<=? ORDER BY number', id, through).map(row => {
-      const scene = decode<Scene>(row.data);
-      return map({ ...scene, events: events.get(scene.number) ?? [] });
-    });
+  history(id: string, through: number, map: (scene: Scene) => Scene = scene => scene, options: HistoryOptions = {}): Scene[] {
+    const out: Scene[] = [];
+    for (const scene of this.scenes(id, 0, through, options)) out.push(map(scene));
+    return out;
+  }
+  /** Scene records from the keyframe at or before `from` through `through`, states rebuilt; yields those from `from` on. */
+  private *walk(id: string, from: number, through: number, shareFull: boolean): Generator<Omit<Scene, 'events'> & { events: [] }> {
+    const start = this.keyframes
+      ? this.get('SELECT max(number) AS number FROM scenes WHERE run=? AND number<=? AND keyframe=1', id, from)?.number
+      : from;
+    const first = start === null || start === undefined ? 0 : Number(start);
+    let state: World | null = null;
+    // Rows are read one at a time (an iterator, not `all`), so a century of rows is never held at once.
+    // A statement of its own: walks can nest (a reader of one walk may read another scene).
+    for (const row of this.db.prepare('SELECT number,data FROM scenes WHERE run=? AND number>=? AND number<=? ORDER BY number').iterate(id, first, through) as Iterable<Row>) {
+      const { patch, state: full, ...record } = decode<SceneRecord>(row.data);
+      if (full) state = shareFull && state ? share(state, full) : full;
+      else if (patch && state) state = apply(state, patch) as World;
+      else throw new StoreError('missing_scene', 'A stored scene patch has no earlier state to apply to.');
+      if (record.number >= from) yield { ...record, state, events: [] };
+    }
   }
   sceneIndex(id: string, through: number) {
-    return this.all("SELECT number,minute,hash,COALESCE((SELECT json_extract(data,'$.title') FROM journal WHERE run=scenes.run AND scene=scenes.number AND json_extract(data,'$.title') NOT IN ('Scene boundary','Queue reconciled','Decision window','Scene complete') ORDER BY seq DESC LIMIT 1),'Initial state') AS title FROM scenes WHERE run=? AND number<=? ORDER BY number", id, through)
+    // Version 2 journal rows are deflated and keep their title in a column; version 1 rows are JSON text.
+    const title = this.keyframes ? "COALESCE(title, CASE WHEN typeof(data)='text' THEN json_extract(data,'$.title') END)" : "json_extract(data,'$.title')";
+    return this.all("SELECT number,minute,hash,COALESCE((SELECT " + title + " AS t FROM journal WHERE run=scenes.run AND scene=scenes.number AND t NOT IN ('Scene boundary','Queue reconciled','Decision window','Scene complete') ORDER BY seq DESC LIMIT 1),'Initial state') AS title FROM scenes WHERE run=? AND number<=? ORDER BY number", id, through)
       .map(row => ({ number: Number(row.number), minute: Number(row.minute), hash: String(row.hash), title: String(row.title) }));
   }
   events(id: string, through: number): WorldEvent[] {
-    return this.all('SELECT data FROM journal WHERE run=? AND scene<=? ORDER BY scene,seq', id, through).map(row => decode<WorldEvent>(row.data));
+    return decodeEvents(this.all('SELECT scene,data FROM journal WHERE run=? AND scene<=? ORDER BY scene,seq', id, through));
   }
   sceneEvents(id: string, number: number) {
-    return this.all('SELECT data FROM journal WHERE run=? AND scene=? ORDER BY seq', id, number).map(row => decode<WorldEvent>(row.data));
+    return decodeEvents(this.all('SELECT scene,data FROM journal WHERE run=? AND scene=? ORDER BY seq', id, number));
   }
-  private writeScene(id: string, scene: Scene) {
-    const record = { ...scene, events: [], evidence: scene.evidence ?? { input: digest(scene.input), journal: digest(scene.events) } };
-    this.write('INSERT INTO scenes(run,number,minute,hash,data) VALUES (?,?,?,?,?)', id, scene.number, scene.minute, scene.hash, JSON.stringify(record));
-    for (const [index, event] of scene.events.entries()) this.write('INSERT INTO journal VALUES (?,?,?,?)', id, scene.number, index, JSON.stringify(event));
+  /** The state the next scene's patch is taken against: this store's last write, else the stored scene rebuilt. */
+  private previous(id: string, number: number) {
+    const cached = this.written.get(id);
+    const row = this.get('SELECT hash FROM scenes WHERE run=? AND number=?', id, number);
+    if (!row) return null;
+    if (cached && cached.number === number && cached.hash === row.hash) return cached.state;
+    return this.scene(id, number)?.state ?? null;
+  }
+  private writeScene(id: string, scene: Scene, previous: World | null) {
+    const { state, ...rest } = scene;
+    const keyframe = !previous || scene.number % keyframeInterval === 0;
+    const record: SceneRecord = { ...rest, events: [], evidence: scene.evidence ?? { input: digest(scene.input), journal: digest(scene.events) },
+      ...(keyframe ? { state } : { patch: diff(previous, state) ?? { o: {} } }) };
+    this.write('INSERT INTO scenes(run,number,minute,hash,data,keyframe) VALUES (?,?,?,?,?,?)', id, scene.number, scene.minute, scene.hash, encode(record), keyframe ? 1 : 0);
+    for (const [index, event] of encodeEvents(scene.events).entries()) this.write('INSERT INTO journal(run,scene,seq,data,title) VALUES (?,?,?,?,?)', id, scene.number, index, encode(event), event.title);
+  }
+  /** Remembers a committed scene's state as the base for the next patch (only after its transaction committed). */
+  private cacheWritten(id: string, scene: Scene) {
+    // A JSON copy: the patch must be taken against exactly what storage holds, whatever the caller later does to its state.
+    this.written.set(id, { number: scene.number, hash: scene.hash, state: JSON.parse(JSON.stringify(scene.state)) as World });
   }
   create(input: Pick<Run, 'label' | 'mode' | 'seed' | 'variant' | 'policy' | 'rules' | 'cap' | 'engine' | 'setup' | 'protocol' | 'settlement' | 'spendCap' | 'models'> & Partial<Pick<Run, 'fork'>>, scenes: Scene[], options: { id?: string; lineage?: string } = {}): Run {
     const id = options.id ?? randomUUID();
     const run: Run = { ...input, id, model, lineage: options.lineage ?? id, created: new Date().toISOString(), head: scenes.at(-1)!.number, first: scenes[0].number };
     this.transaction(() => {
       this.write('INSERT INTO runs VALUES (?,?)', run.id, JSON.stringify(run));
-      for (const scene of scenes) this.writeScene(run.id, scene);
+      let previous: World | null = null;
+      for (const scene of scenes) { this.writeScene(run.id, scene, previous); previous = scene.state; }
     });
+    this.cacheWritten(run.id, scenes.at(-1)!);
     return run;
   }
   fork(id: string, number: number, label: string, mode: Run['mode'], patch: Partial<Pick<Run, 'settlement' | 'fork'>> = {}): Run {
     const parent = this.run(id);
     if (!parent || !this.scene(id, number)) throw new StoreError('missing_scene', 'That revision is unavailable.');
-    const history = this.history(id, number);
-    // A plain fork copies history only; a settlement fork-from-here passes its change in the patch.
+    // A plain fork copies history only; a settlement fork-from-here passes its change in the patch. The stored rows
+    // are copied as they are (keyframes, patches and journal), so a fork of a long run never rebuilds its states.
     const { fork: _fork, ...rest } = parent;
-    return this.create({ ...rest, label, mode, ...patch }, history, { lineage: parent.lineage });
+    const first = Number(this.get('SELECT min(number) AS number FROM scenes WHERE run=?', id)!.number);
+    const run: Run = { ...rest, label, mode, ...patch, id: randomUUID(), model, lineage: parent.lineage, created: new Date().toISOString(), head: number, first };
+    this.transaction(() => {
+      this.write('INSERT INTO runs VALUES (?,?)', run.id, JSON.stringify(run));
+      this.write('INSERT INTO scenes(run,number,minute,hash,data,keyframe) SELECT ?,number,minute,hash,data,keyframe FROM scenes WHERE run=? AND number<=? ORDER BY number', run.id, id, number);
+      this.write('INSERT INTO journal(run,scene,seq,data,title) SELECT ?,scene,seq,data,title FROM journal WHERE run=? AND scene<=? ORDER BY scene,seq', run.id, id, number);
+    });
+    return run;
   }
   raiseRunLimit(id: string, cap: number) {
     const run = this.run(id);
@@ -136,15 +268,17 @@ export class Store {
     return this.usage(id);
   }
   commit(id: string, scene: Scene) {
-    return this.transaction(() => {
+    const run = this.transaction(() => {
       const run = this.run(id);
       if (!run || run.head + 1 !== scene.number) throw new StoreError('stale_revision', 'The settlement revision changed.');
       run.head = scene.number;
-      this.writeScene(id, scene);
+      this.writeScene(id, scene, this.previous(id, scene.number - 1));
       this.write('UPDATE runs SET data=? WHERE id=?', JSON.stringify(run), id);
       this.write('DELETE FROM frontiers WHERE run=?', id);
       return run;
     });
+    this.cacheWritten(id, scene);
+    return run;
   }
   frontier(run: string): Frontier | null {
     const row = this.get('SELECT data FROM frontiers WHERE run=?', run);

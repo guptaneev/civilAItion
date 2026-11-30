@@ -4,12 +4,12 @@ import type { SettlementPlan, TurnRequest, RulingRequest } from './settlement.ts
 import { describeTerms, eraOf, outsidersHere, round2, ownersHouseholds, reviewEvery, roundCap, seasonName, seatHolderOf, seatHolders, threadDue } from './settlement.ts';
 import type { Place, SettlementRule } from '../contracts/settlement.ts';
 import { mayInitiate, voiceFor } from './settlement-threads.ts';
-import { needsFormation, shapersOf } from './settlement-people.ts';
+import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts } from './settlement-world.ts';
-import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, shelterCapacity } from './settlement-economy.ts';
-import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, severityCaps, stallFacts, viewCaps } from './settlement-laws.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7 } from './settlement-world.ts';
+import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
+import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
 
@@ -144,6 +144,8 @@ export function residentView(world: World, request: TurnRequest) {
     households: ranked(Object.values(world.households ?? {}).filter(item => item.members.some(id => people[id]?.alive)),
       item => (item.id === house.id ? 2 : 0) + (seatHolderOf(world, item.id) ? 1 : 0), viewCaps.households).map(item => ({ id: item.id, name: item.name, people: item.members.filter(id => people[id]?.alive).length, zone: item.zone,
       adults: item.members.filter(id => people[id]?.alive && s.clock.year - people[id].born >= adultAge).slice(0, viewCaps.householdAdults).map(id => ({ id, name: people[id].name })) })),
+    /** P12 (wave 7, profile v9): who lives here, as facts: children, adults, elders, couples, and the single adults of child-bearing age (no advice). */
+    ...(wave7(world) ? { people: peopleFacts(world, me.id) } : {}),
     zones: Object.values(s.zones).map(zone => ({ id: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), claimedBy: zone.claimedBy,
       freeSlots: zone.slots - Object.values(world.places ?? {}).filter(place => place.zone === zone.id && place.status !== 'abandoned').length })),
     places: ranked(places, placeScore, viewCaps.places).map(place => ({ id: place.id, name: place.name, archetype: place.archetype,
@@ -211,8 +213,35 @@ export function worldTurnView(world: World) {
     ...(wave6Facts(world) ? { population: populationTrend(world) } : {}),
     // Section 3b.4: when the run monitor asks, the world may revise the numbers of a kind or resource (null: no correction asked).
     // E28 (wave 3): the request carries the facts about the breached metric's resources, and only those may be revised.
-    correction: correction ? { ...correction, resources: correctionResources(world, correction), facts: correctionFacts(world, correctionResources(world, correction)) } : null,
+    correction: correction ? { ...correction, resources: correctionResources(world, correction), facts: correctionFacts(world, correctionResources(world, correction)),
+      // E35 (profile v9): the law a repair-treadmill correction is held to, and the named kinds' places as facts (condition, upkeep paid or not).
+      ...(wave7(world) && repairTreadmill(correction) ? { rule: 'A repair treadmill is corrected by lowering the wear or the upkeep of the kinds it names; a correction that raises either is declined.', places: repairFacts(world, correction.kinds) } : {}) } : null,
   };
+}
+/**
+ * P12 (Plumbing, profile v9): the settlement's people as plain facts: how many children (under coming of age), adults and
+ * elders (from `causeAges.old`) live here, how many couples, and the single adults of child-bearing age (P10's ages),
+ * each with age, household and whether they are your close family; at most `viewCaps.unpartnered`, nearest your age first.
+ */
+export function peopleFacts(world: World, me: string) {
+  const year = world.settlement!.clock.year, self = world.people![me];
+  const living = Object.values(world.people ?? {}).filter(person => person.alive);
+  const age = (id: string) => year - world.people![id].born;
+  const partnered = (id: string) => { const partner = world.people![id].agency?.partner; return !!partner && !!world.people?.[partner]?.alive; };
+  const single = living.filter(person => person.id !== me && age(person.id) >= autoCouple.minAge && age(person.id) <= autoCouple.maxAge && !partnered(person.id))
+    .sort((a, b) => Math.abs(a.born - self.born) - Math.abs(b.born - self.born) || a.id.localeCompare(b.id));
+  // PLUMBING P12: each couple counted once (both partners are living people).
+  return { children: living.filter(person => age(person.id) < adultAge).length, adults: living.filter(person => age(person.id) >= adultAge && age(person.id) < causeAges.old).length,
+    elders: living.filter(person => age(person.id) >= causeAges.old).length, couples: living.filter(person => partnered(person.id)).length / 2,
+    youHaveAPartner: partnered(me), singleAdultsOfChildBearingAge: single.length,
+    single: single.slice(0, viewCaps.unpartnered).map(person => ({ id: person.id, name: person.name, age: age(person.id), household: world.households?.[person.household]?.name ?? person.household,
+      seat: person.seat, closeFamily: kin(world, self, person) })) };
+}
+/** E35 (profile v9): the standing places of the named kinds, with their condition and whether their last upkeep was paid, as facts. */
+function repairFacts(world: World, kinds: string[]) {
+  return Object.values(world.places ?? {}).filter(place => place.kind && kinds.includes(place.kind) && isStanding(place)).slice(0, viewCaps.worldTurnPlaces).map(place => ({
+    id: place.id, kind: place.kind, condition: Math.round(place.condition * 100), wearPerSeason: world.codexKinds?.[place.kind!]?.wear ?? 0,
+    upkeepLapsedInLastYears: place.history.filter(entry => entry.kind === 'lapsed' && entry.year > (world.settlement?.clock.year ?? 0) - treadmillBounds.years).length }));
 }
 /**
  * E32 (wave 6, profile v8): the population trend as facts: living now, the people present at the founding (founders and

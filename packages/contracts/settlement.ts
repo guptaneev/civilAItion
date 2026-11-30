@@ -414,6 +414,8 @@ export type Person = {
   left?: number | null;
   /** A seat holder whose death has been rolled gets one last turn to hand over. */
   dying?: boolean;
+  /** P10 (wave 7, profile v9 on): the household a person present at the founding belonged to then (children raised there count it as kin). */
+  origin?: string;
   /** Stream B: behavior traits as descriptions (never numbers the model obeys), and where they came from. */
   traits?: PersonTraits;
   influences?: Influence[];
@@ -896,6 +898,8 @@ export type WhyRecord = { text: string; kind: WhyKind | null; ref: string | null
 export type PersonAgency = {
   /** P4: the person they made a household with (by both asking), and whom they have asked. */
   partner?: PersonId | null; asked?: PersonId | null;
+  /** P10 (wave 7, profile v9 on): how the partnership formed: both asked, or the Law paired two single adults who had chosen nobody. */
+  partnerBy?: 'asked' | 'law';
   /** G2: the year of their last yearly review (any call in a year counts) and of their last initiative. */
   reviewed?: number; initiated?: number;
   /** P8: the year their values, temperament and traits formed (founders: 0), and how. */

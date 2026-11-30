@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,11 +10,20 @@ import { liveCallCost, readable, runSettlementStudy } from './evals/settlement-s
 // lives in its own file and runs alongside the rest of the suite.
 
 test('a 100-year live-like fake run stays inside its envelopes without pausing, in the target call band', async () => {
-  // A century of full-state scenes is too large to hold in memory: the run uses a throwaway database file.
+  // The run uses a throwaway database file. Wave 7: the century is verified by streamed replay and the gates read a
+  // streamed history, all under the test runner's default heap, and its scenes are stored as keyframes plus patches.
   const root = mkdtempSync(join(tmpdir(), 'civil-century-'));
+  const database = join(root, 'century.sqlite');
+  let bytes = 0;
   const result = await runSettlementStudy({ seeds: ['century'], years: 100, maxDollars: 20, repeats: 1, variantSeat: null, scenario: 'riverbank', live: false, parallel: false, narrator: false,
-    agents: 'chatty', verify: false, database: join(root, 'century.sqlite') }).finally(() => rmSync(root, { recursive: true, force: true }));
+    agents: 'chatty', database }).finally(() => {
+    bytes = ['', '-wal'].reduce((sum, suffix) => sum + (existsSync(database + suffix) ? statSync(database + suffix).size : 0), 0);
+    rmSync(root, { recursive: true, force: true });
+  });
   const run = result.runs[0];
+  assert.equal(run.verified, true, 'the century replays exactly');
+  console.log('century database: ' + (bytes / 1e6).toFixed(1) + ' MB, verify ' + run.verifySeconds + ' s, heap ' + (process.memoryUsage().heapUsed / 1e6).toFixed(0) + ' MB');
+  assert.ok(bytes < 120e6, 'a century stores in well under the 1.1 GB of whole-state scenes: ' + bytes + ' bytes');
   assert.equal(run.complete, true, 'reached the horizon: ' + run.paused);
   assert.equal(run.years, 100);
   assert.deepEqual(run.resumed, {});

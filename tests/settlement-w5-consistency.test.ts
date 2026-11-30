@@ -72,7 +72,8 @@ test('profile v7 has the same text as v6, and both are archived (the engine chan
 // ---------------------------------------------------------------- bug 2: agreed repairs that stall are told on the place
 
 test('a repair that stalls for materials is told on the place it concerns, and giving it up leaves the place standing (v7)', () => {
-  const { world, play, until, events, scenes } = game('repair-stall');
+  // Pinned to profile v8: from v9 (E34) a camp at full condition has nothing to repair yet, so the repair would not start.
+  const { world, play, until, events, scenes } = game('repair-stall', { id: 'default', version: '8' });
   play({ bryn: { initiative: terms({ verb: 'repair', object: 'our riverside camp', people: ['bryn'], place: camp }) } });
   until(() => latest(world(), 'bryn')?.status === 'stalled', needsStone);
   const project = latest(world(), 'bryn');
