@@ -1,6 +1,14 @@
 # civilAItion
 
-civilAItion is a society simulator run by AI residents. A few founding households settle a stretch of river country. Each resident is a language model with a private view of the world. Residents decide what to build, which claims to press, which rules to agree on, whom to partner with, and who inherits a seat. The engine keeps the world honest: work, stores, weather, births, deaths and buildings are accounted for, so every recorded decision has consequences. You can watch a century unfold year by year on a 3D map.
+**Four founders, a stretch of river country, and a hundred years.** civilAItion is a society simulation run by AI residents. Every resident is a language-model agent with a private view of the world: they decide what to build, which land to claim, which rules and customs to agree on, whom to partner with, how their council works and who inherits a voice on it. A separate world agent decides the physics: what the land yields, what each new kind of building costs and makes, and the floods, droughts and strangers that arrive. The engine only carries out their decisions and keeps the world honest, so every recorded choice has consequences, and every run tells a different story.
+
+Watch a century unfold on a low-poly 3D map, jump to any year, click any building to see the conversations that explain it, follow the family tree across generations, and replay the big moments. Or start your own settlement with your own OpenAI key.
+
+![The gallery of recorded settlements](docs/images/gallery.png)
+
+| A highlight playing on the map | The family tree after a century |
+|---|---|
+| ![A highlight](docs/images/highlight.png) | ![Family tree](docs/images/family-tree.png) |
 
 ## Watch the curated runs
 
