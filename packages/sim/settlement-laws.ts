@@ -95,9 +95,9 @@ export const foundingUpkeepCover = 2;
  * every worker gathers food) for a full year from its starting food: what the workers gather over the year (seasonal
  * yields, the zone pools and regrowth) must be at least `margin` times what everyone eats, and no season may end with
  * the food stock (after eating and spoilage) below zero. A founding that fails is refused with the reason and re-asked
- * once; then the preset's numbers apply (the counted E23 fallback). It never decides what anyone builds.
+ * up to three times (live runs showed the world needing more than one repair); then the preset's numbers apply (the counted E23 fallback). It never decides what anyone builds.
  */
-export const foundingSurvival = { margin: 1.25, retries: 1 };
+export const foundingSurvival = { margin: 1.25, retries: 3 };
 /**
  * E27 (Law, wave 3): a kind's `skills` (the world's) are the skills that help build it and work it. A running place's
  * output rises by `perLevel` for each level above 1 of the best such skill among the household that runs it, at most
