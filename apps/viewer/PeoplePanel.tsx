@@ -8,7 +8,7 @@ function Branch({ node, colors }: { node: TreeNode; colors: (household: string) 
   return <li data-person={person.id} data-alive={person.alive}>
     <div className="tree-person"><i style={{ background: colors(person.household) }}/>
       <strong>{person.name}</strong>
-      <small>b. {person.born}{person.died !== null ? ' · d. ' + person.died : ' · age ' + person.age} · gen {person.generation}</small>
+      <small>b. {person.born}{person.died !== null ? ' · d. ' + person.died : person.alive ? ' · age ' + person.age : ' · left' + (person.left != null ? ' ' + person.left : '')} · gen {person.generation}</small>
       {person.seat && <span className="seat-badge">{person.seat}</span>}
       {person.heirTo.length > 0 && <span className="seat-badge heir">heir to {person.heirTo.join(', ')}</span>}
       {person.alive && person.roles.length > 0 && <small className="tree-roles">{person.roles.join(', ')}</small>}
@@ -26,7 +26,7 @@ export function PeopleView({ data, openRecord }: { data: PeopleResponse; openRec
   const living = data.people.filter(person => person.alive);
   const names = new Map(data.people.map(person => [person.id, person.name]));
   return <div className="people-view" data-year={data.year}>
-    <p className="place-summary">{living.length} living · {data.households.length} households · year {data.year}</p>
+    <p className="place-summary">{living.length} living · {data.households.filter(house => house.living > 0).length} households{data.households.some(house => house.living === 0) ? ' (' + data.households.filter(house => house.living === 0).length + ' died out)' : ''} · year {data.year}</p>
     <section className="inspect-section"><h3>Seats</h3>
       <ul className="history-lines">{data.seats.map(seat => {
         const tenure = seatTenure(seat);
@@ -40,7 +40,7 @@ export function PeopleView({ data, openRecord }: { data: PeopleResponse; openRec
     <section className="inspect-section"><h3>Households</h3>
       <ul className="household-list">{data.households.map(household => <li key={household.id} data-household={household.id}>
         <i style={{ background: colors(household.id) }}/><strong>{household.name}</strong>
-        <small>{household.living} living{household.seat ? ' · ' + household.seat : ''}{household.short ? ' · short of food' : ''}</small>
+        <small>{household.living} living{(household.seats ?? (household.seat ? [household.seat] : [])).length ? ' · ' + (household.seats ?? [household.seat]).join(', ') : ''}{household.short ? ' · short of food' : ''}</small>
         <small>{household.members.filter(id => living.some(person => person.id === id)).map(id => names.get(id) ?? id).join(', ')}</small>
       </li>)}</ul>
     </section>

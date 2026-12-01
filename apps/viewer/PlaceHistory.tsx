@@ -69,18 +69,28 @@ export function PlaceHistoryView({ detail, openThread, momentFor, playMoment }: 
       <ol className="history-lines ranked-threads">{ranked.map((thread, index) => <li key={thread.id} className={'history-line' + (index < 3 ? ' top-thread' : '')} data-rank={index + 1}>
         <span className="thread-rank">{index + 1}</span>
         <button type="button" className="text-button" data-thread={thread.id} onClick={() => openThread(thread.id)}><MessageSquare size={12}/> {thread.topic}</button>
-        <small> {openedLabel(thread)}{label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} rounds · significance {thread.significance.toFixed(1)}</small>
+        <small> {openedLabel(thread)}{label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} {thread.rounds === 1 ? 'round' : 'rounds'} · significance {thread.significance.toFixed(1)}</small>
       </li>)}</ol>
     </section>}
     {place.owners.length > 0 && <p className="place-summary">Owners: {((detail as PlaceDetail & Partial<PlaceHistoryExtra>).ownerNames ?? place.owners.map(ownerLabel)).join(', ')}</p>}
   </div>;
 }
 
+/**
+ * How long a thread ran. Its round counter can stay at 1 for a dispute argued across many seasons (a 25-year claim
+ * read "1 rounds"): say the years it spanned and how many messages it took instead.
+ */
+function threadSpan(thread: ThreadDetail['thread'], messages: number) {
+  const from = thread.opened.year, to = thread.closed?.year ?? null;
+  const span = to === null ? 'open since year ' + from : to === from ? 'year ' + from : 'years ' + from + ' to ' + to;
+  return span + ' · ' + messages + (messages === 1 ? ' message' : ' messages');
+}
+
 export function ThreadView({ detail }: { detail: ThreadDetail }) {
   const name = (id: string) => detail.people[id] ?? id;
   const { thread } = detail;
   return <div className="thread-detail" data-thread={thread.id}>
-    <p className="place-summary">{label(thread.status)} · {thread.tier} · {thread.rounds} rounds · {thread.parties.map(name).join(', ')}</p>
+    <p className="place-summary">{label(thread.status)} · {thread.tier} · {threadSpan(thread, detail.messages.length)} · {thread.parties.map(name).join(', ')}</p>
     <section className="inspect-section"><h3>Messages</h3>
       <ol className="history-lines">{detail.messages.map(message => <li key={message.id} className={'history-line message-' + message.kind}>
         <time>{whenLabel(message.year, message.season)}</time>

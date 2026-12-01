@@ -47,11 +47,25 @@ export function mergeRepeats(beats: BeatView[]): BeatView[] {
 /** Beat kinds whose summary names no subject; the topics of the threads behind them say what happened. */
 const needsTopic = new Set(['rare_verb', 'ritual_death']);
 function named(world: World, beat: BeatView): BeatView {
+  if (beat.kind === 'custom_outlives_founders') return outlived(world, beat);
   if (!needsTopic.has(beat.kind)) return beat;
   const topics = [...new Set(beat.records.map(id => world.threads?.[id]?.topic).filter((topic): topic is string => !!topic))];
   if (!topics.length) return beat;
   const shown = topics.slice(0, 2).join('; ') + (topics.length > 2 ? '; and ' + (topics.length - 2) + ' more' : '');
   return { ...beat, summary: beat.summary.replace(/\.$/, '') + ': ' + shown + '.' };
+}
+
+/**
+ * "A agreement still stands after everyone who made it is gone." neither reads as English nor says which rule: name
+ * the rule by its wording (cut to a phrase) so the timeline line tells the player what outlived its makers.
+ */
+function outlived(world: World, beat: BeatView): BeatView {
+  const rule = beat.records.map(id => world.settlementRules?.[id]).find(item => !!item);
+  if (!rule) return { ...beat, summary: beat.summary.replace(/^A (?=[aeiou])/i, 'An ') };
+  const words = rule.text.replace(/^Rule:\s*/i, '').trim().replace(/\s+/g, ' ');
+  const phrase = words.length > 90 ? words.slice(0, 90).replace(/\s+\S*$/, '').replace(/[.,;:]$/, '') + '…' : words.replace(/\.$/, '');
+  const noun = ['custom', 'agreement', 'role'].includes(rule.kind) ? rule.kind : rule.kind + ' rule';
+  return { ...beat, summary: 'The ' + noun + ' "' + phrase + '" still stands after everyone who made it is gone.' };
 }
 
 export function beatMoment(world: World, beat: BeatView, scene: number): MomentView {

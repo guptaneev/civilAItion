@@ -30,7 +30,7 @@ export function peopleAt(world: World): { people: PersonSummary[]; seats: SeatSu
   const seatList = Object.keys(s.seats).sort(seatOrder);
   const heirTo = (id: string) => seatList.filter(seat => s.seats[seat]?.heir === id);
   const people = Object.values(world.people ?? {}).filter(person => person.born <= year).map(person => ({
-    id: person.id, name: person.name, born: person.born, age: (person.alive ? year : person.died ?? person.left ?? year) - person.born, alive: person.alive, died: person.died,
+    id: person.id, name: person.name, born: person.born, age: (person.alive ? year : person.died ?? person.left ?? year) - person.born, alive: person.alive, died: person.died, left: person.alive || person.died != null ? null : person.left ?? null,
     generation: person.generation ?? 1, household: person.household, householdName: world.households?.[person.household]?.name ?? person.household, seat: person.seat, roles: person.roles,
     values: person.values, temperament: person.temperament,
     skills: Object.entries(person.skills).map(([name, skill]) => ({ name, level: skill.level, teacher: skill.teacher, teacherName: nameOf(world, skill.teacher), year: skill.year })),
@@ -39,9 +39,10 @@ export function peopleAt(world: World): { people: PersonSummary[]; seats: SeatSu
   const seats = seatList.map(id => s.seats[id]).filter(Boolean).map(seat => ({ id: seat.id, holder: seat.holder, holderName: nameOf(world, seat.holder), heir: seat.heir ?? null,
     heirName: nameOf(world, seat.heir), history: seat.history }));
   const households = Object.values(world.households ?? {}).map(house => {
-    const seat = seatList.find(id => s.seats[id]?.holder && world.people?.[s.seats[id].holder!]?.household === house.id) ?? null;
+    const held = seatList.filter(id => s.seats[id]?.holder && world.people?.[s.seats[id].holder!]?.household === house.id);
+    const seat = held[0] ?? null;
     return { id: house.id, name: house.name, zone: house.zone, home: homeOf(world, house.id), members: house.members, living: house.members.filter(id => world.people?.[id]?.alive).length,
-      seat, food: house.stocks.food, short: house.unmet > 0 };
+      seat, seats: held, food: house.stocks.food, short: house.unmet > 0 };
   });
   const defaults = Object.values(world.settlementRules ?? {}).filter(rule => rule.engineDefault || rule.kind === 'succession');
   return { people, seats, households, defaults };

@@ -8,6 +8,9 @@ export function RecordLink({ id, open, children }: { id: string; open: (id: stri
   return <button type="button" className="text-button record-link" data-record={id} onClick={() => open(id)}>{children ?? id}</button>;
 }
 
+/** The narrator numbers eras from 0 ("Era 1" for years 25 to 49) while the slider and headings count from 1: drop its prefix. */
+export const narrationTitle = (title: string) => title.replace(/^\s*era\s+\d+\s*[:·.\-–—]\s*/i, '') || title;
+
 const countLabels: [keyof EraSummary['counts'], string][] = [['built', 'built'], ['damaged', 'damaged'], ['abandoned', 'abandoned'], ['rules', 'rules'],
   ['threads', 'threads'], ['births', 'births'], ['deaths', 'deaths'], ['successions', 'successions'], ['events', 'events']];
 
@@ -15,9 +18,9 @@ const countLabels: [keyof EraSummary['counts'], string][] = [['built', 'built'],
 export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]; current?: number; open: (id: string) => void; jump: (year: number) => void }) {
   if (!eras.length) return <p className="place-summary">No era is recorded yet.</p>;
   return <ol className="era-list">{eras.map(era => <li key={era.era} className="era-summary" data-era={era.era} aria-current={era.era === current ? 'true' : undefined}>
-    <h3><button type="button" className="text-button" onClick={() => jump(era.from)}>{era.title}</button> {!era.complete && <small>in progress</small>}</h3>
+    <h3><button type="button" className="text-button" onClick={() => jump(era.from)}>Era {era.era + 1} · {era.title}</button> {!era.complete && <small>in progress</small>}</h3>
     <p className="era-counts">{countLabels.filter(([key]) => era.counts[key]).map(([key, text]) => <span key={key}>{era.counts[key]} {text}</span>)}</p>
-    {era.narration && <div className="era-narration" data-narrated="true"><p><Feather size={12}/> <strong>{era.narration.title}</strong></p><p>{era.narration.summary}</p>
+    {era.narration && <div className="era-narration" data-narrated="true"><p><Feather size={12}/> <strong>{narrationTitle(era.narration.title)}</strong></p><p>{era.narration.summary}</p>
       {era.narration.cites.length > 0 && <p className="history-threads">Cites {era.narration.cites.map(id => <RecordLink key={id} id={id} open={open}/>)}</p>}</div>}
     <p className="era-local">{era.summary}</p>
     <ul className="history-lines">{era.highlights.map((item, index) => <li key={item.record + '@' + item.year + '#' + index} className={'history-line kind-' + item.kind}>

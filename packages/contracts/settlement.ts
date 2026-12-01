@@ -654,6 +654,8 @@ export type FoundersResponse = { founders: FounderProfile[] };
 /** One person as the people panel shows them at a year. Dead people are included (alive: false) so family trees stay whole. */
 export type PersonSummary = {
   id: PersonId; name: string; born: number; age: number; alive: boolean; died: number | null; generation: number;
+  /** Year the person left the settlement (not alive, not dead); absent on older reads. */
+  left?: number | null;
   household: string; householdName: string; seat: SeatId | null; roles: string[];
   values: string[]; temperament: string;
   skills: { name: string; level: number; teacher: PersonId | null; teacherName: string | null; year: number }[];
@@ -664,7 +666,9 @@ export type PersonSummary = {
 export type SeatSummary = { id: SeatId; holder: PersonId | null; holderName: string | null; heir: PersonId | null; heirName: string | null; history: Seat['history'] };
 export type HouseholdSummary = { id: string; name: string; zone: string;
   /** The household's home: its recorded home place, else the first standing dwelling it owns, else null. */
-  home: string | null; members: PersonId[]; living: number; seat: SeatId | null; food: number; short: boolean };
+  home: string | null; members: PersonId[]; living: number; seat: SeatId | null;
+  /** Every seat a living member holds (`seat` is the first): one household can come to hold several. Absent on older reads. */
+  seats?: SeatId[]; food: number; short: boolean };
 export type PeopleResponse = { revision: number; year: number; season: number; people: PersonSummary[]; seats: SeatSummary[]; households: HouseholdSummary[];
   /** World facts the engine applies when residents have not decided otherwise (for example who holds a seat when no heir is named). */
   defaults: SettlementRule[] };
