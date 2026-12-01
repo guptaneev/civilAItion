@@ -158,7 +158,7 @@ test('a live-shaped current-profile run (provider results, narrator calls) recor
     assert.equal(text.includes(sentinel), false);
     assert.ok(text.includes('"source":"provider"'), 'provider results are recorded inputs');
     assert.ok((recording.run.settlement as { reasoning?: unknown }).reasoning, 'the live setup (hybrid reasoning) is carried');
-    assert.equal(defaultProfileRef.version, '17');
+    assert.equal(defaultProfileRef.version, '18');
     const fresh = new Store(':memory:');
     try {
       const imported = importSettlement(fresh, JSON.parse(text), { id: 'starter-live', mode: 'recorded' });

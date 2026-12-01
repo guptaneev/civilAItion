@@ -78,6 +78,16 @@ export function placeOwnerVoices(world: World, place: Place) {
   });
 }
 export const nameOf = (world: World, person: string) => world.people?.[person]?.name ?? person;
+/**
+ * Crash guards (plumbing; decide nothing): the person, household, place or zone an id names, or undefined when it does not
+ * resolve. Ids come from the model (a name typed for an id, a household id in a person field, a place that never existed)
+ * and from records that outlive what they name; a lookup that used to throw on such an id reads it as absent instead, so
+ * recorded runs replay unchanged and no id can stop a run. Live v16/v17 centuries crashed on all of these.
+ */
+export const personOr = (world: World, id: string | null | undefined) => id ? world.people?.[id] : undefined;
+export const householdOr = (world: World, id: string | null | undefined) => id ? world.households?.[id] : undefined;
+export const placeOr = (world: World, id: string | null | undefined) => id ? world.places?.[id] : undefined;
+export const zoneOr = (world: World, id: string | null | undefined) => id ? world.settlement?.zones[id] : undefined;
 export const householdName = (world: World, id: string) => world.households?.[id]?.name ?? id;
 export function describeTerms(world: World, terms: ActionTerms | null) {
   if (!terms) return 'conversation';
@@ -113,10 +123,14 @@ export type Ctx = { journal: Journal; frozen: World; number: number; input: Sett
 export const markUseful = (ctx: Ctx, person: string, where: 'thread' | 'other' = 'other') => { ctx.useful?.[where].add(person); };
 export const w = (ctx: Ctx) => ctx.journal.world;
 export function line(draft: World, place: string, entry: Omit<HistoryLine, 'year' | 'season'>) {
-  const target = draft.places![place];
+  const target = placeOr(draft, place);
+  // Crash guard: a place that does not resolve has no history to write.
+  if (!target) return;
   target.history = [...target.history, { ...when(draft), ...entry }].slice(-historyCap);
 }
 export function feedback(ctx: Ctx, person: string, text: string, links: string[] = []) {
+  // Crash guard: nobody to tell when the person does not resolve.
+  if (!personOr(w(ctx), person)) return;
   ctx.journal.emit({ category: 'failure', title: 'Feedback to ' + nameOf(w(ctx), person), detail: text, person, links }, draft => {
     const memory = draft.people![person].memory;
     // PLUMBING V5 (wave 13, profile v15): a repeated feedback text moves to the end instead of filling the short list twice
@@ -133,7 +147,9 @@ export function wake(draft: World, person: string | null, reason: string, subjec
   if (s.wakes.some(item => item.person === voice && item.reason === reason)) return;
   s.wakes = [...s.wakes, { person: voice, reason, subject, cause, ...(kind ? { kind } : {}) }];
 }
-export function remember(person: Person, text: string) {
+export function remember(person: Person | undefined, text: string) {
+  // A record can name someone who no longer resolves (gone since the thread opened); there is no memory to keep then.
+  if (!person) return;
   person.memory.events = [...person.memory.events, text].slice(-10);
 }
 

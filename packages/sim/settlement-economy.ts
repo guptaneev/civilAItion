@@ -55,10 +55,10 @@ export const isStanding = (place: Place) => place.status === 'in_use' || place.s
 /** E30: the stall line a site carries: a planned site's own build says "Stalled", any other project names its verb. */
 const stallText = (draft: World, project: SettlementProject, reason: string) =>
   // PLUMBING E30: a planned site is waiting on its own build; a standing place or ruin is waiting on the work named.
-  draft.places![project.place!].status === 'planned' ? 'Stalled: ' + reason : project.verb.charAt(0).toUpperCase() + project.verb.slice(1).replace(/_/g, ' ') + ' stalled: ' + reason;
+  draft.places?.[project.place!]?.status === 'planned' ? 'Stalled: ' + reason : project.verb.charAt(0).toUpperCase() + project.verb.slice(1).replace(/_/g, ' ') + ' stalled: ' + reason;
 /** E30: whether a site's stall gets a history line (planned sites always; every site from profile v7). */
 // PLUMBING E30: older saves wrote stall lines on planned sites only.
-const linesStall = (draft: World, project: SettlementProject) => !!project.place && (draft.places![project.place].status === 'planned' || wave5Consistency(draft));
+const linesStall = (draft: World, project: SettlementProject) => !!project.place && (draft.places?.[project.place]?.status === 'planned' || wave5Consistency(draft));
 /**
  * E30: an open project that can no longer go ahead because its site was abandoned: one stalled (stalled work never resumes
  * on an abandoned site), or one still awaiting its ruling on a site that never stood. A repair awaiting its ruling on a
@@ -201,7 +201,7 @@ function available(world: World, projectId: string, stock: string) {
   const pooled = jointAvailable(world, projectId, stock);
   if (pooled !== null) return pooled;
   const project = world.settlementProjects![projectId];
-  const sponsorHouse = world.people![project.sponsor].household;
+  const sponsorHouse = world.people?.[project.sponsor]?.household;
   return housesOf(world, project.people).reduce((sum, house) => {
     const own = amountOf(world.households![house].stocks, stock);
     const offer = project.terms.offer;
@@ -253,7 +253,8 @@ function startProject(ctx: Ctx, projectId: string, links: string[], resumedBecau
     record.remaining = seasons;
     record.started = when(draft);
     record.stall = null;
-    if (record.place) {
+    // Crash guard: a site that does not resolve gets no status or line.
+    if (record.place && draft.places?.[record.place]) {
       const target = draft.places![record.place];
       if (target.status === 'planned') {
         target.status = 'building';
@@ -296,7 +297,7 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
   const world = w(ctx);
   const project = world.settlementProjects![projectId];
   const people = project.people.map(id => world.people![id]).filter(Boolean) as Person[];
-  const place = project.place ? world.places![project.place] : undefined;
+  const place = project.place ? world.places?.[project.place] : undefined;
   const kind = kindId ? world.codexKinds?.[kindId] : place ? kindOf(world, place) : undefined;
   const odds = adjustOdds(ruling, people, project.terms, place, kind);
   const links = [projectId, ...(project.place ? [project.place] : []), ...(project.thread ? [project.thread] : [])];
@@ -306,8 +307,8 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       record.status = 'infeasible';
       record.ruling = { source, ruling: compact(ruling, kindId), adjusted: odds };
       // PLUMBING E30 (profile v7): only the site's own build abandons a planned site; any other infeasible project leaves the site as it is, with a line.
-      const own = !wave5Consistency(draft) || (!!record.place && draft.places![record.place].project === projectId);
-      if (record.place && draft.places![record.place].status === 'planned' && own) {
+      const own = !wave5Consistency(draft) || (!!record.place && draft.places?.[record.place]?.project === projectId);
+      if (record.place && draft.places?.[record.place]?.status === 'planned' && own) {
         draft.places![record.place].status = 'abandoned';
         if (wave4Rulings(draft)) draft.places![record.place].neverStood = true;
         line(draft, record.place, { kind: 'failed', text: 'Ruled infeasible: ' + ruling.reason, threads: record.thread ? [record.thread] : [], project: projectId });
@@ -317,8 +318,8 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
     return;
   }
   // Section 4: a new build of a kind its household already has stalled resumes the stalled one instead.
-  const sponsorHouse = world.people![project.sponsor].household;
-  const stalled = project.verb === 'build' && kindId ? Object.values(world.settlementProjects ?? {}).filter(item => item.id !== projectId && item.status === 'stalled' && item.verb === 'build' &&
+  const sponsorHouse = world.people?.[project.sponsor]?.household;
+  const stalled = project.verb === 'build' && kindId && sponsorHouse ? Object.values(world.settlementProjects ?? {}).filter(item => item.id !== projectId && item.status === 'stalled' && item.verb === 'build' &&
     item.kind === kindId && world.people![item.sponsor]?.household === sponsorHouse).sort((a, b) => a.id.localeCompare(b.id))[0] : undefined;
   if (stalled) {
     ctx.journal.emit({ category: 'work', title: 'Resuming ' + stalled.object, detail: project.object + ' is the same kind as the stalled site; work resumes there.', person: project.sponsor, subject: stalled.id, links: [stalled.id, ...links] }, draft => {
@@ -330,10 +331,10 @@ function applyRuling(ctx: Ctx, projectId: string, ruling: WorldRuling, source: '
       const old = draft.settlementProjects![stalled.id];
       old.people = [...new Set([...old.people, ...record.people])];
       old.stall = { ...old.stall!, touched: when(draft) };
-      if (record.place && draft.places![record.place].status === 'planned') {
+      if (record.place && draft.places?.[record.place]?.status === 'planned') {
         draft.places![record.place].status = 'abandoned';
         if (wave4Rulings(draft)) draft.places![record.place].neverStood = true;
-        line(draft, record.place, { kind: 'abandoned', text: 'Folded into the stalled site ' + (old.place ? draft.places![old.place].name : old.object), threads: record.thread ? [record.thread] : [], project: projectId });
+        line(draft, record.place, { kind: 'abandoned', text: 'Folded into the stalled site ' + (old.place ? draft.places?.[old.place]?.name ?? old.place : old.object), threads: record.thread ? [record.thread] : [], project: projectId });
       }
       if (record.thread && old.place) draft.threads![record.thread].produced = { ...draft.threads![record.thread].produced, project: stalled.id, place: old.place };
     });
@@ -467,8 +468,10 @@ function finishProject(ctx: Ctx, projectId: string) {
     record.outcome = outcome;
     record.finished = when(draft);
     const offer = record.terms.offer;
-    const sponsorHouse = draft.people![record.sponsor].household;
-    if (record.place) {
+    const sponsorHouse = draft.people?.[record.sponsor]?.household;
+    // Crash guard: a project whose site does not resolve changes no place.
+    if (record.place && !draft.places?.[record.place]) { /* nothing to build on */ }
+    else if (record.place) {
       const place = draft.places![record.place];
       const threads = record.thread ? [record.thread] : [];
       const kind = (record.verb === 'repair' ? kindOf(draft, place) : record.kind ? draft.codexKinds?.[record.kind] : undefined);
@@ -522,7 +525,7 @@ function finishProject(ctx: Ctx, projectId: string) {
     } else if (record.verb === 'teach') {
       if (outcome !== 'failure') {
         const skill = skillOf(record.object);
-        const teacher = draft.people![record.sponsor].skills[skill]?.level ?? 0;
+        const teacher = draft.people?.[record.sponsor]?.skills[skill]?.level ?? 0;
         const target = Math.round(Math.max(0, ...ruling.effects.filter(effect => effect.kind === 'skill').map(effectAmount)) * scale);
         for (const id of record.people.filter(item => item !== record.sponsor && draft.people![item]?.alive)) {
           const person = draft.people![id];
@@ -530,13 +533,13 @@ function finishProject(ctx: Ctx, projectId: string) {
           const level = Math.max(current, Math.min(teacher, target));
           if (level <= current) continue;
           person.skills[skill] = { level, teacher: record.sponsor, year: st(draft).clock.year };
-          remember(person, 'Learned ' + skill + ' from ' + draft.people![record.sponsor].name + ' in year ' + st(draft).clock.year);
+          remember(person, 'Learned ' + skill + ' from ' + nameOf(draft, record.sponsor) + ' in year ' + st(draft).clock.year);
         }
       }
     // E12 (world, within the validator's bounds): explore and other placeless verbs, and a trade with the outsiders the world
     // brought (only what they offer comes in, only what they want goes out), are one-off stock effects for the sponsor's household.
     // A trade between households never reaches a ruling: it is applied as the households agreed (settlement-actions.ts).
-    } else if (outcome !== 'failure') {
+    } else if (outcome !== 'failure' && sponsorHouse && draft.households?.[sponsorHouse]) {
       for (const effect of ruling.effects) if (effect.kind === 'stock' && effect.stock) {
         const stocks = draft.households![sponsorHouse].stocks;
         const amount = effectAmount(effect) * scale;
@@ -544,7 +547,8 @@ function finishProject(ctx: Ctx, projectId: string) {
         add(stocks, effect.stock, amount < 0 ? -Math.min(Math.max(0, amountOf(stocks, effect.stock)), -amount) : amount);
       }
     }
-    for (const id of record.people) {
+    // Crash guard: only people who still resolve are told (an unresolved id here used to throw).
+    for (const id of record.people.filter(item => draft.people?.[item])) {
       wake(draft, id, (outcome === 'failure' ? 'Failed: ' : 'Finished: ') + record.object + ' (' + outcome + ').', projectId, null, outcome === 'failure' ? 'failure' : 'completion');
       remember(draft.people![id], record.object + ': ' + outcome + ' in year ' + st(draft).clock.year);
     }
@@ -561,13 +565,13 @@ function abandonStale(ctx: Ctx) {
     if ((year - touched.year) * seasonsPerYear + season - touched.season < stallAbandonYears * seasonsPerYear) continue;
     // PLUMBING E30 (profile v7): only work that leaves its site unbuilt abandons the site and makes an "abandoned site" moment;
     // given-up work on a standing place or a ruin is told on that place, which stays as it is.
-    const leavesSite = !!project.place && ['planned', 'building'].includes(w(ctx).places![project.place].status);
+    const leavesSite = !!project.place && ['planned', 'building'].includes(w(ctx).places?.[project.place]?.status ?? '');
     const siteMoment = !!project.place && (!wave5 || leavesSite);
     ctx.journal.emit({ category: 'work', title: (siteMoment ? 'Abandoned site: ' : 'Given up: ') + project.object, detail: 'Untouched for ' + stallAbandonYears + ' years while ' + (project.stall?.reason ?? 'stalled') + '.', person: project.sponsor, subject: project.id,
       links: [project.id, ...(project.place ? [project.place] : [])], ...(siteMoment ? { moment: { kind: 'abandon' as const, record: project.place! } } : {}) }, draft => {
       const record = draft.settlementProjects![project.id];
       record.status = 'abandoned';
-      if (record.place && ['planned', 'building'].includes(draft.places![record.place].status)) {
+      if (record.place && ['planned', 'building'].includes(draft.places?.[record.place]?.status ?? '')) {
         if (wave4Rulings(draft) && draft.places![record.place].status === 'planned') draft.places![record.place].neverStood = true;
         draft.places![record.place].status = 'abandoned';
         line(draft, record.place, { kind: 'abandoned', text: 'Abandoned: untouched for ' + stallAbandonYears + ' years while ' + (record.stall?.reason ?? 'stalled'), threads: record.thread ? [record.thread] : [], project: project.id });

@@ -71,7 +71,10 @@ test('a dying holder hands over in one call; the named heir inherits the seat, t
   assert.equal(world.people!.ari.alive, false);
   assert.equal(world.people!.tam.memory.handover!.message, 'Keep the well shared, whatever Bryn says.');
   const well = Object.values(world.threads!).find(thread => /spring well/.test(thread.topic))!;
-  assert.equal(well.status === 'parked' || well.status === 'open', true);
+  // Profile v18 (A19): Bryn's counter after Ari's death still names Ari; it is taken without Ari, and the heir answers it,
+  // so the thread may be agreed between Bryn and Tam. Before v18 the counter was refused and the thread stayed parked.
+  assert.ok(['parked', 'open', 'agreed'].includes(well.status), well.status);
+  assert.equal(well.revisions.at(-1)!.terms!.people.includes('ari'), false, 'no revision after Ari\u2019s death names Ari');
   assert.ok(well.parties.includes('tam') && !well.parties.includes('ari'), 'the heir inherits the parked thread');
   assert.ok(Object.values(world.threads!).some(thread => thread.topic === 'Handover of seat-1' && thread.parties.includes('tam')));
   const dyingTurn = scenes.find(scene => Object.keys(scene.input.settlement?.turns ?? {}).some(id => id.endsWith(':ari')) && scene.state.people!.ari.alive === false);

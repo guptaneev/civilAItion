@@ -2,14 +2,14 @@ import type { World } from '../contracts/index.ts';
 import type { ActionTerms, Owner, Ownership, Place, SeatId, SettlementProject, SettlementRule } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import {
-  countFallback, describeRule, describeTerms, eraOf, feedback, isAdult, sameWording, successionDefaultReason, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
+  countFallback, describeRule, personOr, placeOr, zoneOr, describeTerms, eraOf, feedback, isAdult, sameWording, successionDefaultReason, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
   tradeCounterparty, uniqueId, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { handoverPromiseCap, legacyRoleWords, reaffirmSimilarity, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
 import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
-import { amendTarget, threadMessage } from './settlement-threads.ts';
-import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9, wave13, wave14 } from './settlement-world.ts';
+import { amendTarget, dropUnresolved, threadMessage } from './settlement-threads.ts';
+import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9, wave13, wave14, wave16 } from './settlement-world.ts';
 import { actingOffice, jointVerbs, pledgingHouses } from './settlement-society-view.ts';
 
 // Stream C (rules, institutions, governance): what happens when an action is agreed. Builds and other physical
@@ -77,9 +77,28 @@ function jointOf(world: World, sponsor: string, terms: ActionTerms, thread: stri
   const office = record?.office ?? actingOffice(world, sponsor, terms.office);
   return { ...(record?.pledges && Object.keys(record.pledges).length ? { pledges: structuredClone(record.pledges) } : {}), ...(office ? { office } : {}) };
 }
-export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string | null) {
+/**
+ * A20 (Plumbing, wave 16, profile v18): agreed terms are carried out with the people still here. A thread can stay open for
+ * seasons; whoever it names who has since died or left, and a keeper or heir who has, is left out when it is carried out
+ * (the sponsor is kept), with a fact for the sponsor. A place or zone that no longer resolves leaves nothing to do: the
+ * sponsor is told and nothing is done. Before v18 the terms were carried out as agreed (crash guards read the gone as absent).
+ */
+function termsAtExecution(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string): ActionTerms | null {
+  const world = w(ctx);
+  // PLUMBING A20: a build makes its own place; any other agreed verb needs the place it names to exist still.
+  const missing = terms.place && terms.verb !== 'build' && !placeOr(world, terms.place) ? 'there is no place ' + terms.place
+    : terms.zone && !zoneOr(world, terms.zone) ? 'there is no zone ' + terms.zone : null;
+  if (missing) { feedback(ctx, sponsor, 'Thread ' + thread + ' was agreed, but ' + missing + ', so nothing was done.', [thread]); return null; }
+  const { terms: kept, facts } = dropUnresolved(world, sponsor, terms);
+  if (facts.length) feedback(ctx, sponsor, 'When thread ' + thread + ' was agreed, these were left out of it: ' + facts.join('; ') + '.', [thread]);
+  return kept;
+}
+export function execute(ctx: Ctx, sponsor: string, agreed: ActionTerms, thread: string | null) {
   // An agreed confirmation of a compiled rule puts the rule in force; it is not a new action.
   if (thread && confirmCompiled(ctx, thread)) return;
+  // PLUMBING A20 (wave 16, profile v18): an agreed thread is carried out with the people still here.
+  const terms = thread && wave16(w(ctx)) ? termsAtExecution(ctx, sponsor, agreed, thread) : agreed;
+  if (!terms) return;
   const world = w(ctx);
   const threads = thread ? [thread] : [];
   const links = [...threads];
@@ -110,6 +129,8 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       let place = terms.verb === 'teach' ? null : placeId;
       if (terms.verb === 'build') {
         const zone = terms.zone!;
+        // Crash guard: a build on a zone that does not resolve plans nothing (it used to throw placing the site).
+        if (!zoneOr(world, zone)) { feedback(ctx, sponsor, 'The agreed build was not started: there is no zone ' + zone + '.', links); return; }
         const index = Object.values(world.places ?? {}).filter(item => item.zone === zone).length;
         place = 'place:' + ctx.number + ':' + (Object.keys(world.places ?? {}).filter(id => id.startsWith('place:' + ctx.number + ':')).length + 1);
         // E14 (world): the codex kind decides; until the ruling, an unknown object is drawn with a placeholder family (plumbing).
@@ -139,6 +160,8 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       return;
     }
     case 'abandon': {
+      // Crash guard: abandoning a place that does not resolve changes nothing.
+      if (!placeOr(world, placeId)) { feedback(ctx, sponsor, 'There is no place ' + placeId + ' to abandon.', links); return; }
       ctx.journal.emit({ category: 'work', title: 'Abandoned: ' + world.places![placeId!].name, detail: describeTerms(world, terms), person: sponsor, subject: placeId!, links: [placeId!, ...links],
         moment: { kind: 'abandon', record: placeId!, people: people.map(id => ({ id, part: 'party' as const })) } }, draft => {
         const target = draft.places![placeId!];
@@ -205,6 +228,8 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
     case 'claim': {
       if (placeId) { claimPlace(ctx, sponsor, terms, thread); return; }
       const zone = terms.zone!;
+      // Crash guard: a claim on a zone that does not resolve writes no rule.
+      if (!zoneOr(world, zone)) { feedback(ctx, sponsor, 'The claim names no zone that exists.', links); return; }
       const houses = [...new Set(people.filter(id => world.people?.[id]).map(id => world.people![id].household))];
       const id = 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
       ctx.journal.emit({ category: 'agreement', title: 'Land claimed: ' + st(world).zones[zone].name, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
@@ -239,7 +264,9 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
     return;
   }
   const placeId = terms.place!;
-  const place = world.places![placeId];
+  const place = world.places?.[placeId];
+  // Crash guard: a rule for a place that does not resolve is not set.
+  if (!place) { feedback(ctx, sponsor, 'There is no place ' + placeId + ' for that rule.', thread ? [thread] : []); return; }
   const prior = place.access ? world.settlementRules?.[place.access] : undefined;
   const id = prior?.id ?? 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
   const wording = wordingOf(terms);
@@ -420,6 +447,8 @@ function claimPlace(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: strin
 /** Taking on the upkeep of a place: the keeper's household maintains it under the agreement that gave the role. */
 function takeUpkeep(ctx: Ctx, placeId: string, keeper: string, thread: string | null) {
   const world = w(ctx);
+  // Crash guard: nothing to keep, or nobody to keep it, when an id does not resolve.
+  if (!placeOr(world, placeId) || !personOr(world, keeper)) return;
   ctx.journal.emit({ category: 'agreement', title: nameOf(world, keeper) + ' keeps ' + world.places![placeId].name, detail: 'Upkeep responsibility', person: keeper, subject: placeId, links: [placeId, ...(thread ? [thread] : [])] }, draft => {
     const place = draft.places![placeId];
     const year = st(draft).clock.year;
@@ -482,6 +511,8 @@ function seatRole(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string 
 }
 export function nameHeir(ctx: Ctx, seat: SeatId, heir: string, thread: string | null) {
   const world = w(ctx);
+  // PLUMBING G10 (crash guard): a seat that does not exist has no heir to name.
+  if (!st(world).seats[seat]) return;
   const holder = st(world).seats[seat].holder;
   if (heir === holder || !world.people?.[heir]?.alive) return;
   ctx.journal.emit({ category: 'agreement', title: nameOf(world, heir) + ' named heir to ' + (holder ? nameOf(world, holder) : seat), detail: seat, person: holder ?? undefined, subject: seat, links: [heir, ...(thread ? [thread] : [])] }, draft => {
@@ -495,6 +526,8 @@ export function nameHeir(ctx: Ctx, seat: SeatId, heir: string, thread: string | 
  */
 export function succeed(ctx: Ctx, seat: SeatId, heir: string, reason: string, thread: string | null) {
   const world = w(ctx);
+  // PLUMBING G10 (crash guard): a seat passes only to someone who resolves, and only a seat that exists.
+  if (!personOr(world, heir) || !st(world).seats[seat]) return;
   const outgoing = st(world).seats[seat].holder;
   const handover = st(world).seats[seat].handover;
   const out = outgoing ? world.people![outgoing] : undefined;

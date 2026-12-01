@@ -46,7 +46,7 @@ const unhouse = (world: World, house: string) => {
 };
 
 test('profile v17 is current; v16 is archived verbatim; v17 states the people rules as facts', () => {
-  assert.equal(defaultProfileRef.version, String(wave15ProfileVersion));
+  assert.ok(Number(defaultProfileRef.version) >= wave15ProfileVersion, 'v17 or later is current (v18 from wave 16)');
   const head = execFileSync('git', ['show', 'a0e4926:packages/scenarios/profiles/default.json'], { cwd: root, encoding: 'utf8' });
   assert.equal(JSON.parse(head).version, '16');
   assert.equal(readFileSync(new URL('packages/scenarios/profiles/default@16.json', root), 'utf8'), head);
@@ -202,7 +202,8 @@ test('chatty centuries of the curated scenarios (world founding, residents who b
   try {
     for (const id of ['terraced-bank', 'divided-founders']) {
       const database = join(dir, id + '.sqlite');
-      const result = await runSettlementStudy({ seeds: [id + '-w15'], years: 100, maxDollars: 20, repeats: 1, variantSeat: null, scenario: id, live: false, parallel: false, narrator: false, agents: 'chatty', database, verify: false, found: true });
+      // Pinned to v17 (the default moved to v18 in wave 16, which changes no people rule).
+      const result = await runSettlementStudy({ seeds: [id + '-w15'], years: 100, maxDollars: 20, repeats: 1, variantSeat: null, scenario: id, live: false, parallel: false, narrator: false, agents: 'chatty', database, verify: false, found: true, profile: '17' });
       const store = new Store(database, { readOnly: true });
       try {
         const run = store.list()[0];

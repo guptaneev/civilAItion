@@ -218,23 +218,24 @@ export function residentView(world: World, request: TurnRequest) {
 export function rulingView(world: World, request: RulingRequest) {
   const project = world.settlementProjects![request.projects[0]];
   const s = world.settlement!;
-  const place = project.place ? world.places![project.place] : undefined;
+  const place = project.place ? world.places?.[project.place] : undefined;
   const zone = project.terms.zone ? s.zones[project.terms.zone] : place ? s.zones[place.zone] : undefined;
   const tier = techTier(world);
   return {
     action: { verb: project.verb, object: project.object, offer: project.terms.offer, want: project.terms.want ?? null },
     /** E12: for a trade, the outsiders here to trade (what they want and offer); the exchange may only bring what they offer and give up what they want. */
     outsiders: project.verb === 'open_trade' ? outsidersHere(world, project.terms.zone).map(item => ({ wants: item.wants, offers: item.offers, ...(wave13(world) && item.prices?.length ? { prices: item.prices } : {}) })) : null,
-    people: project.people.map(id => ({ id, skills: Object.entries(world.people![id].skills).map(([name, skill]) => ({ name, level: skill.level })) })),
+    // Crash guard: a recorded project can name people who no longer resolve (or never did); they bring no skills.
+    people: project.people.filter(id => world.people?.[id]).map(id => ({ id, skills: Object.entries(world.people![id].skills).map(([name, skill]) => ({ name, level: skill.level })) })),
     site: zone ? { zone: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), description: zone.description } : null,
     target: place ? { id: place.id, archetype: place.archetype, kind: place.kind ?? null, condition: Math.round(place.condition * 100), status: place.status, capacity: place.capacity } : null,
-    stocks: [...new Set(project.people.map(id => world.people![id].household))].map(id => ({ household: id, stocks: world.households![id].stocks })),
+    stocks: [...new Set(project.people.map(id => world.people?.[id]?.household).filter((id): id is string => !!id && !!world.households?.[id]))].map(id => ({ household: id, stocks: world.households![id].stocks })),
     /** E29 (wave 4): what an effect may target: "self" (or null) is this action's place; a stock effect goes to the sponsor's household. */
     effectTargets: wave4Rulings(world) ? { self: place?.id ?? null, household: world.people![project.sponsor]?.household ?? null, places: place ? [place.id] : [] } : undefined,
     /** E29 (wave 4): the world's previous answer for this action was rejected; these are the validator's exact problems with it. Repair them. */
     rejected: wave4Rulings(world) && project.rejected ? { problems: project.rejected.problems, yourAnswer: project.rejected.answer } : undefined,
     hazard: s.settings.hazard, techTier: tier, year: s.clock.year,
-    codex: codexForWorld(world, { kinds: place?.kind ? [place.kind] : [], zones: zone ? [zone.id] : [], households: [...new Set(project.people.map(id => world.people![id].household))], object: project.object }),
+    codex: codexForWorld(world, { kinds: place?.kind ? [place.kind] : [], zones: zone ? [zone.id] : [], households: [...new Set(project.people.map(id => world.people?.[id]?.household).filter((id): id is string => !!id))], object: project.object }),
     bounds: { outputPerWorker: round2(kindBounds.outputMultiple[tier] * baselineYield(world)), capacity: kindBounds.capacityCap[tier], maxWorkers: kindBounds.maxOperators,
       oneOffGainPerPerson: round2(kindBounds.stockEffectMultiple[tier] * baselineYield(world)), cached: !project.key.startsWith('once|') },
     /** T1 (wave 13, profile v15): for an exploration, the bounds of what it may make known (`newTechniques`). */

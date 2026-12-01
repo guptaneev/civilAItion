@@ -319,6 +319,15 @@ export const wave14ProfileVersion = 16;
  */
 export const wave15ProfileVersion = 17;
 /**
+ * Wave 16 (Plumbing, version switch): runs recorded from this behavior-profile version on clean model-supplied ids at the
+ * source (A19, A20): a resident's terms keep only people living here, a keeper and heir who are living people, owners and
+ * output shares that name a household or person that exists, and each id left out is told to the proposer as a fact;
+ * competing claims (G7) are opened on cleaned terms; an agreed thread is carried out with the people still here. Older
+ * saves replay unchanged (they keep v17's refusals, and the crash guards read what they used to throw on as absent).
+ * Gate any behaviour change of wave 16 on `wave16(world)` in `settlement-world.ts`.
+ */
+export const wave16ProfileVersion = 18;
+/**
  * E43 (Law, wave 14; profile v16 on): routine keeping is execution of the decision of who keeps a place, not a decision.
  * Each season, after subsistence (E31) and agreed work (E37), a household that owes upkeep (E7, O9: the places it keeps and
  * its agreed shares of others') and holds less of an upkeep material than it owes for the year (beyond what it holds

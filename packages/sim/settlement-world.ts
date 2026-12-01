@@ -5,7 +5,7 @@ import { seedNumber } from '../scenarios/index.ts';
 import { kindTechniqueProblems, namedTechniqueProblem, namedTechniques, techniqueContext, techniqueProblems } from './settlement-techniques.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, wave12ProfileVersion, wave13ProfileVersion, wave14ProfileVersion, wave15ProfileVersion, repairNeededBelow, wornBelowCondition, techniqueBounds,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, wave12ProfileVersion, wave13ProfileVersion, wave14ProfileVersion, wave15ProfileVersion, wave16ProfileVersion, repairNeededBelow, wornBelowCondition, techniqueBounds,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -96,6 +96,8 @@ export const wave13 = (world: World) => Number(world.settlement?.profile?.versio
 export const wave14 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave14ProfileVersion;
 /** Wave 15 (Plumbing): runs on profile v17 and later use the wave-15 people rules (`wave15ProfileVersion`): P2/P11 crowding past the P5 margin, P16 room before leaving, P17 partners kept together, P10's shorter wait. */
 export const wave15 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave15ProfileVersion;
+/** Wave 16 (Plumbing): runs on profile v18 and later clean model-supplied ids at the source (`wave16ProfileVersion`): A19 ids that do not resolve are left out with a fact, A20 agreed terms are carried out with the people still here. */
+export const wave16 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave16ProfileVersion;
 /** P14: whether a person's skill `name` is one a kind names (names match when one contains the other, as A10's `bestSkill` reads them). */
 export const skillNamed = (name: string, skills: string[]) => skills.some(skill => { const a = name.toLowerCase(), b = skill.toLowerCase(); return a === b || a.includes(b) || b.includes(a); });
 /**

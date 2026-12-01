@@ -14,7 +14,7 @@ import {
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason, peopleLine,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12, wave13, wave14 } from './settlement-world.ts';
+import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12, wave13, wave14, wave16 } from './settlement-world.ts';
 import { actingOffice, cleanPledge, describePledge, pledgeProblem, pledgesSomething } from './settlement-society-view.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
@@ -251,7 +251,55 @@ export function teachingFacts(world: World, teacher: string, terms: ActionTerms)
   if (!terms.people.some(item => item !== teacher)) return { learners, problem: 'Name who learns ' + skill + '.', facts };
   return { learners, problem: learners.length ? null : facts.join(' '), facts };
 }
-function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?: ActionTerms; problem?: string } {
+/**
+ * A19 (Plumbing, wave 16): what an id that does not resolve to a living person is, as a fact for whoever wrote it: someone
+ * who has died or left, a household or a place named where a person belongs, or no one (with the id of a living person of
+ * that name, when someone here bears it: models often write a name for an id).
+ */
+export function unresolvedFact(world: World, id: string) {
+  const person = world.people?.[id];
+  if (person) return person.name + ' (' + id + ') is no longer living here';
+  if (world.households?.[id]) return id + ' is a household, not a person';
+  if (world.places?.[id]) return id + ' is a place, not a person';
+  const named = Object.values(world.people ?? {}).filter(item => item.alive && item.name.toLowerCase() === id.toLowerCase()).sort((a, b) => a.id.localeCompare(b.id))[0];
+  return 'no one here has the id ' + id + (named ? ' (' + named.name + '\u2019s id is ' + named.id + ')' : '');
+}
+/**
+ * A19, A20 (Plumbing, wave 16, profile v18): terms with every id that does not resolve left out, and a fact for each: people
+ * not living here (`keep` is never left out: the proposer, or the sponsor at execution), a keeper or heir who is not a
+ * living person (left empty, so the Law fallback applies), owners naming no household or person that exists, and output
+ * shares naming no household. Place, zone and rule households are not dropped here: cleanTerms refuses those as before.
+ * Live v16/v17 centuries: 12% of revisions named a household id or a name as keeper, and claims carried names for ids.
+ */
+export function dropUnresolved(world: World, keep: string, terms: ActionTerms): { terms: ActionTerms; facts: string[] } {
+  const facts: string[] = [];
+  const living = (id: string | null | undefined) => !!id && !!world.people?.[id]?.alive;
+  const people = terms.people.filter(id => id === keep || living(id));
+  for (const id of new Set(terms.people.filter(item => !people.includes(item)))) facts.push(unresolvedFact(world, id));
+  const out: ActionTerms = { ...terms, people };
+  for (const field of ['keeper', 'heir'] as const) {
+    const id = terms[field];
+    if (id && !living(id)) { out[field] = null; facts.push('the ' + field + ' you named: ' + unresolvedFact(world, id)); }
+  }
+  if (terms.owners?.length) {
+    const exists = (owner: NonNullable<ActionTerms['owners']>[number]) => owner.kind === 'household' ? !!world.households?.[owner.id] : !!world.people?.[owner.id];
+    const owners = terms.owners.filter(exists);
+    for (const owner of terms.owners.filter(item => !exists(item))) facts.push('the owner ' + owner.id + ': ' + (owner.kind === 'household' ? 'no household here has that id' : unresolvedFact(world, owner.id)));
+    out.owners = owners;
+  }
+  if (terms.shares?.length) {
+    const shares = terms.shares.filter(item => !!world.households?.[item.household]);
+    for (const item of terms.shares.filter(share => !world.households?.[share.household])) facts.push('the share for ' + item.household + ': no household here has that id');
+    out.shares = shares;
+  }
+  return { terms: out, facts };
+}
+const leftOut = (facts: string[]) => 'Left out of your terms: ' + facts.join('; ') + '.';
+function cleanTerms(world: World, person: string, termsIn: ActionTerms): { terms?: ActionTerms; problem?: string; dropped?: string[] } {
+  // PLUMBING A19 (wave 16, profile v18): ids that do not resolve are left out with a fact instead of refusing the terms (people) or being carried unread (keeper, heir, owners, shares).
+  const sanitized = wave16(world) ? dropUnresolved(world, person, termsIn) : null;
+  const terms = sanitized?.terms ?? termsIn;
+  const dropped = sanitized?.facts.length ? { dropped: sanitized.facts } : {};
   const people = [...new Set([person, ...terms.people])].filter(id => world.people?.[id]?.alive);
   const unknown = terms.people.filter(id => !world.people?.[id]?.alive);
   if (unknown.length) return { problem: 'Unknown or absent people: ' + unknown.join(', ') + '.' };
@@ -279,7 +327,7 @@ function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?:
     if (!terms.offer && !terms.want) return { problem: 'Say what your household gives (offer) and what it asks for in return (want).' };
     if (!tradeCounterparty(world, person, terms) && !outsidersHere(world, terms.zone).length) return { problem: 'There is no one to trade with: name people of another household, or wait until outsiders come.' };
   }
-  return { terms: { ...terms, people } };
+  return { terms: { ...terms, people }, ...dropped };
 }
 /**
  * A9 (residents): the explicit `seat` and `heir` fields say what a role action is about. Turns recorded before the fields
@@ -523,6 +571,7 @@ function applyReply(ctx: Ctx, person: string, reply: Reply, presented: Map<strin
     threadMessage(ctx, thread.id, person, reply.kind, reply.text || reply.kind);
     if (reply.kind === 'counter' && reply.terms) {
       const cleaned = cleanTerms(w(ctx), person, reply.terms);
+      if (cleaned.dropped) feedback(ctx, person, leftOut(cleaned.dropped), [thread.id]);
       if (cleaned.terms && !thread.revisions.some(revision => sameTerms(revision.terms, cleaned.terms))) {
         ctx.journal.emit({ category: 'agreement', title: 'New terms from ' + nameOf(w(ctx), person), detail: describeTerms(w(ctx), cleaned.terms), person, subject: thread.id, links: [thread.id] },
           draft => revise(draft, thread.id, person, cleaned.terms!));
@@ -536,6 +585,7 @@ function applyReply(ctx: Ctx, person: string, reply: Reply, presented: Map<strin
     if (!reply.terms) { feedback(ctx, person, 'A counter needs changed terms.', [thread.id]); return; }
     const cleaned = cleanTerms(w(ctx), person, reply.terms);
     if (!cleaned.terms) { feedback(ctx, person, 'The counter was not recorded: ' + cleaned.problem, [thread.id]); return; }
+    if (cleaned.dropped) feedback(ctx, person, leftOut(cleaned.dropped), [thread.id]);
     if (sameTerms(thread.revisions.at(-1)!.terms, cleaned.terms)) {
       // Countering with the terms already on the table is agreeing to them.
       ctx.journal.emit({ category: 'agreement', title: nameOf(w(ctx), person) + ' accepts', detail: thread.topic + ' (a counter with the current terms)', person, subject: thread.id, links: [thread.id] }, draft => {
@@ -655,27 +705,37 @@ export function sameTerms(a: ActionTerms | null | undefined, b: ActionTerms | nu
 
 function detectConflicts(ctx: Ctx, initiatives: Initiative[]) {
   const world = w(ctx);
+  // PLUMBING A19 (wave 16, profile v18): competing claims are opened on the claimants' cleaned terms; terms that cannot be
+  // cleaned are no claim (the initiative is refused on its own). Before v18 the claim thread carried the raw terms (live
+  // v16/v17: names for ids and a zone for a place, which crashed the claim and the build when the thread was agreed).
+  const v18 = wave16(world);
+  const cleaned = new Map<Initiative, { terms?: ActionTerms; dropped?: string[] }>(v18 ? initiatives.map(item => [item, cleanTerms(world, item.person, item.terms)]) : []);
+  const termsOf = (item: Initiative) => v18 ? cleaned.get(item)?.terms : item.terms;
   const byZone = new Map<string, Initiative[]>();
   for (const item of initiatives) {
-    if (!item.terms.zone || !['claim', 'build'].includes(item.terms.verb)) continue;
-    byZone.set(item.terms.zone, [...(byZone.get(item.terms.zone) ?? []), item]);
+    const terms = termsOf(item);
+    if (!terms?.zone || !['claim', 'build'].includes(terms.verb)) continue;
+    byZone.set(terms.zone, [...(byZone.get(terms.zone) ?? []), item]);
   }
   const conflicted = new Set<Initiative>();
   for (const [zoneId, items] of byZone) {
     const houses = new Set(items.map(item => world.people![item.person].household));
     if (houses.size < conflictHouseholds) continue;
     const zone = st(world).zones[zoneId];
+    // Crash guard: initiatives on a zone that does not exist are no conflict (each is refused as an unknown zone).
+    if (!zone) continue;
     const free = zone.slots - Object.values(world.places ?? {}).filter(place => place.zone === zoneId && place.status !== 'abandoned').length;
-    const claims = items.filter(item => item.terms.verb === 'claim');
+    const claims = items.filter(item => termsOf(item)!.verb === 'claim');
     const contestedClaims = claims.length >= conflictHouseholds && new Set(claims.map(item => world.people![item.person].household)).size >= conflictHouseholds;
-    if (!contestedClaims && free >= items.filter(item => item.terms.verb === 'build').length) continue;
+    if (!contestedClaims && free >= items.filter(item => termsOf(item)!.verb === 'build').length) continue;
     // G7 (Law, settlement-actions.ts `claimOrder`): competing claimants are ordered by the run's seed per zone, never by seat order.
     const claimants = claimOrder(world, items.map(item => item.person), zoneId);
     const ordered = items.slice().sort((a, b) => claimants.indexOf(a.person) - claimants.indexOf(b.person));
     for (const item of ordered) { conflicted.add(item); markUseful(ctx, item.person); }
+    for (const item of ordered) { const dropped = cleaned.get(item)?.dropped; if (dropped) feedback(ctx, item.person, leftOut(dropped)); }
     const first = ordered[0];
-    openThread(ctx, first.person, first.terms, claimants.filter(id => id !== first.person), 'claim', 'Competing claims on the ' + zone.name.toLowerCase(),
-      'Conflicting claims: ' + ordered.map(item => nameOf(world, item.person) + ' wants to ' + describeTerms(world, item.terms)).join('; ') + '. The claimants must settle it.', claimants);
+    openThread(ctx, first.person, termsOf(first)!, claimants.filter(id => id !== first.person), 'claim', 'Competing claims on the ' + zone.name.toLowerCase(),
+      'Conflicting claims: ' + ordered.map(item => nameOf(world, item.person) + ' wants to ' + describeTerms(world, termsOf(item)!)).join('; ') + '. The claimants must settle it.', claimants);
   }
   return initiatives.filter(item => !conflicted.has(item));
 }
@@ -801,6 +861,7 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: Resi
     return;
   }
   let terms = cleaned.terms;
+  if (cleaned.dropped) feedback(ctx, person, leftOut(cleaned.dropped));
   // PLUMBING A17 (profile v11): teaching that cannot raise anyone's level is refused with the fact; a learner already being taught the skill is left out.
   if (terms.verb === 'teach' && wave9(w(ctx))) {
     const taught = teachingFacts(w(ctx), person, terms);
