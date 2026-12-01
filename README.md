@@ -1,20 +1,79 @@
 # civilAItion
 
-civilAItion is a local settlement simulator for studying how four residents coordinate under one shared mandate, “Build a civilization.” Each resident sees a private view of the world. The world accounts for work, property, needs, construction, and agreements. The game shows playable year-by-year snapshots, a causal timeline, and a record inspector.
+civilAItion is a society simulator run by AI residents. A few founding households settle a stretch of river country. Each resident is a language model with a private view of the world. Residents decide what to build, which claims to press, which rules to agree on, whom to partner with, and who inherits a seat. The engine keeps the world honest: work, stores, weather, births, deaths and buildings are accounted for, so every recorded decision has consequences. You can watch a century unfold year by year on a 3D map.
 
-## Run locally
+## Watch the curated runs
 
-Use the Node.js 24 patch in [`.nvmrc`](.nvmrc).
+The gallery shows three recorded centuries. Watching them needs no key and makes no model calls; every scene is replayed from the recording.
+
+| Run | What happens |
+|---|---|
+| **The River Bend** | Four founders grow into a village of 53 across seven generations. They argue over the grove edge and the clearing, and end the century trading with passing reed traders. |
+| **The Terraced Bank** | Four craftspeople on a steep bank spend decades agreeing how to keep stone shelters repaired, invent new kinds of shelter, and end with one household holding most of the people. |
+| **The Divided Founders** | Two founders want the land held in common and two want it divided. The clearing is disputed in every era. |
+
+On a run page you can:
+
+- jump to any year with the timeline, the era chips, or `[` and `]` to step between milestones;
+- play milestones (births, deaths, successions, new kinds of building) as short animations on the map;
+- open **People** (families, seats and heirs), **Places** (each place's history, with **Go back to the decision** that created it) and **How it works** (the resources and kinds of building the world invented);
+- switch the season shown, and use the site on a phone.
+
+## Generate your own
+
+Choose **Start your own** to open the studio. Then:
+
+1. Select **Connect OpenAI key** and paste your own OpenAI project key (`sk-…`).
+2. Set a **spend cap** for your session, in US dollars. The default is $2; the server allows at most $50 unless the owner changes it. Calls stop before they would pass your cap.
+3. Choose **New settlement**, pick a scenario, a seed, a timeline and the founders, then **Create paused settlement** and **Play**.
+
+You can also fork a curated run from any scene into a run of your own. Your key pays for it.
+
+Your key is used only for your own runs. It stays in the server's memory for your tab's session. It is never stored, logged or exported, and it is dropped when you disconnect, close the tab, or stay idle for 20 minutes.
+
+## Run it locally or in public
+
+| | Local (your machine) | Public (hosted) |
+|---|---|---|
+| Start | `npm run dev`, or `npm run build && npm start` | `npm run build && npm run start:public` |
+| Key | Yours, from `.env` or typed in the viewer | Each visitor brings their own; the server holds none |
+| Address | `127.0.0.1` only | `CIVIL_PUBLIC_ORIGIN`, behind your HTTPS proxy |
+
+Local:
 
 ```sh
-nvm use
+nvm use                      # Node.js 24 (see .nvmrc)
 npm ci
-npm run dev
+npm run dev                  # API on 127.0.0.1:4310, viewer on http://127.0.0.1:5173/
+# or one server: npm run build && npm start, then http://127.0.0.1:4310/
 ```
 
-Open [the local console](http://127.0.0.1:5173/). For a production build, run `npm run build` and `npm start`, then open [the production server](http://127.0.0.1:4310/). Both servers bind to loopback. `CIVIL_PORT` sets the API port, `CIVIL_UI_PORT` sets the Vite port, and `CIVIL_DB` sets the SQLite path. The default database is `.data/settlements.sqlite`.
+`CIVIL_PORT` sets the API port, `CIVIL_UI_PORT` sets the Vite port, and `CIVIL_DB` sets the SQLite path (default `.data/settlements.sqlite`).
 
-### Play
+Public:
+
+```sh
+npm ci && npm run build
+env -u OPENAI_API_KEY CIVIL_PUBLIC_ORIGIN=https://civil.example.com CIVIL_TRUST_PROXY=1 \
+  CIVIL_DB=/var/lib/civil/public.sqlite PORT=4310 npm run start:public
+```
+
+[docs/deploy.md](docs/deploy.md) covers the proxy, the limits and every setting.
+
+### The key rule
+
+**The owner's OpenAI key must never be usable by anyone else.**
+
+- A public server refuses to start if `OPENAI_API_KEY`, or any other `OPENAI_*` variable, is set.
+- `npm run start:public` does not read `.env`. Never use `npm start` on a public host.
+- Visitors' keys are held only in memory and only for their own runs. They never reach the database, logs, exports, recordings or responses.
+- The viewer bundle contains no key. A test builds it with a sentinel key in the environment to check this.
+
+## Studio (developer console)
+
+The studio (`#/studio`) is the full console: scene playback, forks, compare runs, exports and limits. The rest of this README documents the studio, the engine and the studies behind it.
+
+### Play in the studio
 
 1. Open the game and connect an OpenAI project key. Select **Test connection** and wait for **Ready for live decisions**.
 2. Choose **New settlement**. The default is a 1,000-year civilization. Set a name, seed, and request limit. The founder profiles let you edit priorities, resources, knowledge, and numeric proficiencies separately.
@@ -77,6 +136,7 @@ npm run typecheck
 npm test
 npx playwright install chromium
 npm run test:e2e
+npx playwright test -c tests/e2e/prod/playwright.config.ts   # the public viewer: gallery, run page, milestones, phone
 npm run eval:replay -- --seed river-042 --output /tmp/civil-river-042.json
 ```
 

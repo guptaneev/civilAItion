@@ -104,7 +104,7 @@ export function ThreadView({ detail }: { detail: ThreadDetail }) {
         <p>{revision.text} <small>by {name(revision.by)}</small></p>
       </li>)}</ol>
     </section>
-    {Object.keys(detail.produced).length > 0 && <p className="place-summary">Produced: {Object.entries(detail.produced).map(([kind, id]) => kind + ' ' + id).join(', ')}</p>}
+    {Object.keys(detail.produced).length > 0 && <p className="place-summary">Led to {Object.keys(detail.produced).map(kind => (/^[aeiou]/i.test(kind) ? 'an ' : 'a ') + kind.replace(/[_-]/g, ' ')).join(' and ')}.</p>}
   </div>;
 }
 

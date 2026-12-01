@@ -1,6 +1,7 @@
 import { adultAge } from '../../packages/contracts/settlement.ts';
 import type { EraSummary, MomentMarker, PersonSummary } from '../../packages/contracts/settlement.ts';
 import type { BeatView, MomentView } from './api.ts';
+import { prose } from './display.ts';
 
 // Pure helpers for the production run page: which recorded moments are milestones, how each plays on the map, era bands,
 // and the jumps between them. Everything is derived from recorded data; nothing here writes story text of its own.
@@ -126,8 +127,8 @@ export type EraBand = { era: number; from: number; to: number; title: string; su
 /** Era bands for the timeline: the narrator's title when the run has one, else the era's span. */
 export function eraBands(eras: EraSummary[]): EraBand[] {
   return eras.map(era => ({ era: era.era, from: era.from, to: era.to, narrated: !!era.narration,
-    title: usefulTitle(era.narration?.title) ?? (era.era === 0 ? 'The founding years' : 'Years ' + era.from + ' to ' + era.to),
-    summary: era.narration?.summary ?? era.summary }));
+    title: usefulTitle(prose(era.narration?.title)) ?? (era.era === 0 ? 'The founding years' : 'Years ' + era.from + ' to ' + era.to),
+    summary: prose(era.narration?.summary ?? era.summary) }));
 }
 
 // ---------------------------------------------------------------- how a moment plays on the map

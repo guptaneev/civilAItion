@@ -2,7 +2,7 @@ import { BookMarked, Clapperboard, Lock, Radio, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { BeatView, CodexKindView, CodexResponse, FeedResponse, LawsResponse } from './api.ts';
 import { settlementFeed } from './api.ts';
-import { label } from './display.ts';
+import { label, prose } from './display.ts';
 import { beatCategoryLabels, beatsUpTo, filterBeats, kindVariation } from './play.ts';
 
 // Stream D panels: "How this world works" (the codex), "Still hardcoded" (the laws inventory), story beats on the
@@ -25,7 +25,7 @@ function KindRow({ kind, play }: { kind: CodexKindView; play: (id: string) => vo
       {kind.relieves.length > 0 && <><dt>Relieves</dt><dd>{kind.relieves.join(', ')}</dd></>}
       {kind.holds.length > 0 && <><dt>Holds</dt><dd>{kind.holds.join(', ')} (capacity {kind.capacity})</dd></>}
       <dt>Places</dt><dd>{kind.standing} standing of {kind.places}</dd>
-      <dt>Created by</dt><dd>{kind.createdByText} · v{kind.version}</dd>
+      <dt>Created by</dt><dd>{prose(kind.createdByText)} · v{kind.version}</dd>
     </dl>
   </li>;
 }
@@ -41,14 +41,14 @@ export function CodexPanel({ codex, error, play, open }: { codex: CodexResponse 
       {codex && codex.kinds.length > 0 && <><h3 className="codex-heading">Kinds of place</h3><ul className="codex-list">{codex.kinds.map(kind => <KindRow key={kind.id} kind={kind} play={play}/>)}</ul></>}
       {codex && codex.resources.length > 0 && <><h3 className="codex-heading">Resources</h3><ul className="codex-list compact">{codex.resources.map(resource => <li key={resource.id} data-resource={resource.id}>
         <strong>{resource.name}</strong> <span>{resource.zones.length ? 'found in ' + resource.zones.join(', ') : 'only made'}{resource.regrowth ? ' · regrows ' + resource.regrowth + '/season' : ''}{resource.spoilage ? ' · spoils ' + Math.round(resource.spoilage * 100) + '%' : ''}</span>
-        <small>{resource.createdByText}</small></li>)}</ul></>}
+        <small>{prose(resource.createdByText)}</small></li>)}</ul></>}
       {codex && codex.techniques.length > 0 && <><h3 className="codex-heading">Techniques</h3><ul className="codex-list compact">{codex.techniques.map(technique => <li key={technique.id} data-technique={technique.id}>
         <strong>{technique.name}</strong> <span>{[technique.unlocks.length ? 'unlocks ' + technique.unlocks.join(', ') : '', technique.improves.kinds.length || technique.improves.skills.length ? 'improves ' + [...technique.improves.kinds, ...technique.improves.skills].join(', ') : ''].filter(Boolean).join(' · ')}</span>
-        <small>{technique.createdByText}</small></li>)}</ul></>}
+        <small>{prose(technique.createdByText)}</small></li>)}</ul></>}
       {codex && codex.revisions.length > 0 && <><h3 className="codex-heading">Revisions</h3><ol className="codex-list compact">{codex.revisions.map(revision => <li key={revision.id} data-revision={revision.id}>
         <span>Year {revision.year}: {revision.change} {revision.name} (v{revision.version})</span>
-        {revision.byRecord ? <button type="button" className="text-button" onClick={() => open(revision.byRecord!)}>{revision.byText}</button> : <small>{revision.byText}</small>}
-        {revision.reason && <small> · {revision.reason}</small>}</li>)}</ol></>}
+        {revision.byRecord ? <button type="button" className="text-button" onClick={() => open(revision.byRecord!)}>{prose(revision.byText)}</button> : <small>{prose(revision.byText)}</small>}
+        {revision.reason && <small> · {prose(revision.reason)}</small>}</li>)}</ol></>}
     </div>
   </section>;
 }

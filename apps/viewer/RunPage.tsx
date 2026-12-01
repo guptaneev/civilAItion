@@ -2,9 +2,9 @@ import { ArrowLeft, BookOpen, Bug, Clapperboard, Gavel, Home, Landmark, LoaderCi
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Run } from '../../packages/contracts/index.ts';
 import type { ErasResponse, PeopleResponse, PlaceDetail, ThreadDetail } from '../../packages/contracts/settlement.ts';
-import { settlementBeats, settlementCodex, settlementEras, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlace, settlementPlaceViews, settlementThread } from './api.ts';
+import { isPublic, settlementBeats, settlementCodex, settlementEras, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlace, settlementPlaceViews, settlementThread } from './api.ts';
 import type { MomentView, PlacesView, PlaceView } from './api.ts';
-import { label } from './display.ts';
+import { label, prose } from './display.ts';
 import { listRuns, placeName, runFacts, runTitle, loadCuration } from './gallery.ts';
 import type { Curation } from './gallery.ts';
 import type { Effect, Milestone } from './milestones.ts';
@@ -102,6 +102,8 @@ export function RunPage({ id }: { id: string }) {
     const mine = ++serial.current;
     if (options.pin !== false) setPinned(pinYear(milestone.year, headYear));
     setActive(milestone);
+    // A person's moments can take a second to load: never leave the previous milestone's card over the new year.
+    setPlaying(previous => previous && previous.moment.year === milestone.year ? previous : null);
     try {
       let moment: MomentView | null = null;
       for (const record of [milestone.record, ...(milestone.fallbacks ?? [])]) {
@@ -112,6 +114,9 @@ export function RunPage({ id }: { id: string }) {
       }
       if (!moment && milestone.person) moment = derivedMoment(milestone, headPeople.value, shown?.places ?? []);
       if (serial.current !== mine) return;
+      // A milestone dated by its decision (a new kind agreed in year 2) can play the build that finished later (year 4):
+      // follow the moment forward so the map and the caption show the same year.
+      if (moment && options.pin !== false && moment.year > milestone.year) setPinned(pinYear(moment.year, headYear));
       if (moment) setPlaying(previous => ({ moment: moment!, run: (previous?.run ?? 0) + 1, effect: milestone.effect, label: milestoneLabels[milestone.kind] }));
     } catch (failure) { if (serial.current === mine) setError(message(failure, 'The moment could not load.')); }
   }, [id, headYear, headPeople.value, shown]);
@@ -296,7 +301,7 @@ function TopBar({ title, debug, toggleDebug }: { title?: string; debug?: boolean
     <span className="pv-spacer"/>
     {toggleDebug && <button type="button" className="pv-ghost-button" aria-pressed={!!debug} onClick={toggleDebug} title="Show the developer details"><Bug size={15}/><span>Details</span></button>}
     <ThemeToggle/>
-    <a className="pv-ghost-button" href="#/studio"><span>Studio</span></a>
+    <a className="pv-ghost-button" href="#/studio"><span>{isPublic() ? 'Start your own' : 'Studio'}</span></a>
   </div></header>;
 }
 function HeroPlaceholder() {
@@ -309,7 +314,7 @@ function ThisYear({ year, milestones, active, open, previous, next }: { year: nu
   const shown = [...milestones].sort((a, b) => b.weight - a.weight).slice(0, 8);
   const item = (milestone: Milestone) => { const Icon = milestoneIcons[milestone.kind]; return <li key={milestone.id}>
     <button type="button" className="pv-milestone" data-tone={milestoneTone[milestone.kind]} aria-current={active?.id === milestone.id ? 'true' : undefined} data-milestone={milestone.id} onClick={() => open(milestone)}>
-      <span className="pv-milestone-icon"><Icon size={14}/></span><span><small>{milestoneLabels[milestone.kind]} · year {milestone.year}, {seasonNames[milestone.season % 4]}</small><strong>{milestone.title}</strong></span>
+      <span className="pv-milestone-icon"><Icon size={14}/></span><span><small>{milestoneLabels[milestone.kind]} · year {milestone.year}, {seasonNames[milestone.season % 4]}</small><strong>{prose(milestone.title)}</strong></span>
       <Clapperboard size={14} className="pv-play-hint" aria-hidden="true"/></button></li>; };
   return <section className="pv-card" aria-label={'Milestones in year ' + year}>
     <h2>Year {year}</h2>
@@ -329,11 +334,11 @@ function Story({ eras, bands, year, head, jump, open }: { eras: ErasResponse | n
     return <li key={era.era} className={'pv-era' + (current ? ' current' : '')} data-era={era.era}>
       <header><p className="pv-kicker">{era.era === 0 ? 'The founding' : 'Era ' + (era.era + 1)} · years {era.from} to {Math.min(era.to, head)}</p>
         <h3>{band?.title ?? era.title}</h3></header>
-      <p>{band?.summary ?? era.summary}</p>
+      <p>{band?.summary ?? prose(era.summary)}</p>
       <ul className="pv-counts">{era.counts.built > 0 && <li>{era.counts.built} built</li>}{era.counts.births > 0 && <li>{era.counts.births} born</li>}
         {era.counts.deaths > 0 && <li>{era.counts.deaths} died</li>}{era.counts.rules > 0 && <li>{era.counts.rules} rules</li>}{era.counts.successions > 0 && <li>{era.counts.successions} successions</li>}</ul>
       {era.highlights.length > 0 && <ul className="pv-highlights">{era.highlights.slice(0, 4).map(highlight => <li key={highlight.record + highlight.year}>
-        <button type="button" className="pv-link" onClick={() => open(highlight.record, highlight.year)}><span className="pv-when">Year {highlight.year}</span> {highlight.text}</button></li>)}</ul>}
+        <button type="button" className="pv-link" onClick={() => open(highlight.record, highlight.year)}><span className="pv-when">Year {highlight.year}</span> {prose(highlight.text)}</button></li>)}</ul>}
       <button type="button" className="pv-button subtle" onClick={() => jump(era.from)} disabled={current && year === era.from}>Go to year {era.from}</button>
     </li>;
   })}</ol>;

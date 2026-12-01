@@ -78,7 +78,8 @@ export function runSummary(run: Run): Promise<RunSummary> {
     summary = Promise.all([settlementPlaceViews(run.id, { at: run.head }), settlementPeople(run.id, { at: run.head }), settlementEras(run.id, run.head).catch(() => null), loadCuration()])
       .then(([places, people, eras, curated]) => {
         const facts = runFacts(run, places, people);
-        const story = (run as Run & { curation?: { summary?: string } }).curation?.summary || curated.stories[run.id] || curated.stories[run.label];
+        // The deployment's hand-written story (public/gallery.json) wins over the one-line summary recorded with the run.
+        const story = curated.stories[run.id] || curated.stories[run.label] || (run as Run & { curation?: { summary?: string } }).curation?.summary;
         return { run, title: runTitle(run, curated), place: placeName(run), story: story ?? storyLine(facts), curated: !!story, facts, places, people, eras };
       });
     summary.catch(() => summaries.delete(key));

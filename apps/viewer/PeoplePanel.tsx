@@ -2,6 +2,7 @@ import { GraduationCap, Users } from 'lucide-react';
 import type { PeopleResponse } from '../../packages/contracts/settlement.ts';
 import { familyTree, householdColor, seatTenure, teachings } from './play.ts';
 import type { TreeNode } from './play.ts';
+import { seatLabel } from './display.ts';
 
 function Branch({ node, colors }: { node: TreeNode; colors: (household: string) => string }) {
   const { person } = node;
@@ -9,8 +10,8 @@ function Branch({ node, colors }: { node: TreeNode; colors: (household: string) 
     <div className="tree-person"><i style={{ background: colors(person.household) }}/>
       <strong>{person.name}</strong>
       <small>b. {person.born}{person.died !== null ? ' · d. ' + person.died : person.alive ? ' · age ' + person.age : ' · left' + (person.left != null ? ' ' + person.left : '')} · gen {person.generation}</small>
-      {person.seat && <span className="seat-badge">{person.seat}</span>}
-      {person.heirTo.length > 0 && <span className="seat-badge heir">heir to {person.heirTo.join(', ')}</span>}
+      {person.seat && <span className="seat-badge">{seatLabel(person.seat)}</span>}
+      {person.heirTo.length > 0 && <span className="seat-badge heir">heir to {person.heirTo.map(seatLabel).join(', ')}</span>}
       {person.alive && person.roles.length > 0 && <small className="tree-roles">{person.roles.join(', ')}</small>}
       {node.partners.length > 0 && <small> with {node.partners.map(partner => partner.name).join(', ')}</small>}
     </div>
@@ -31,7 +32,7 @@ export function PeopleView({ data, openRecord }: { data: PeopleResponse; openRec
       <ul className="history-lines">{data.seats.map(seat => {
         const tenure = seatTenure(seat);
         return <li key={seat.id} className="history-line" data-seat={seat.id}>
-          <p><strong>{seat.id}</strong> · {seat.holderName ?? (seat.holder ? names.get(seat.holder) ?? seat.holder : 'vacant')} <small>since year {tenure.from}{tenure.reason ? ' · ' + tenure.reason : ''}</small></p>
+          <p><strong>{seatLabel(seat.id)}</strong> · {seat.holderName ?? (seat.holder ? names.get(seat.holder) ?? seat.holder : 'vacant')} <small>since year {tenure.from}{tenure.reason ? ' · ' + tenure.reason : ''}</small></p>
           <p><small>Heir: {seat.heirName ?? (seat.heir ? names.get(seat.heir) ?? seat.heir : 'none named')}</small>
             {seat.history.length > 1 && <small> · held by {seat.history.map(entry => names.get(entry.holder) ?? entry.holder).join(' → ')}</small>}</p>
         </li>;
@@ -40,7 +41,7 @@ export function PeopleView({ data, openRecord }: { data: PeopleResponse; openRec
     <section className="inspect-section"><h3>Households</h3>
       <ul className="household-list">{data.households.map(household => <li key={household.id} data-household={household.id}>
         <i style={{ background: colors(household.id) }}/><strong>{household.name}</strong>
-        <small>{household.living} living{(household.seats ?? (household.seat ? [household.seat] : [])).length ? ' · ' + (household.seats ?? [household.seat]).join(', ') : ''}{household.short ? ' · short of food' : ''}</small>
+        <small>{household.living} living{(household.seats ?? (household.seat ? [household.seat] : [])).length ? ' · ' + (household.seats ?? [household.seat]).map(seat => seatLabel(String(seat))).join(', ') : ''}{household.short ? ' · short of food' : ''}</small>
         <small>{household.members.filter(id => living.some(person => person.id === id)).map(id => names.get(id) ?? id).join(', ')}</small>
       </li>)}</ul>
     </section>

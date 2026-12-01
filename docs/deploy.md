@@ -16,7 +16,7 @@ civilAItion runs in one of two modes. You pick the mode explicitly. The server n
 **Your OpenAI key must never be usable by anyone else.** The code enforces this in five ways.
 
 1. **A public server refuses to start if an OpenAI key is in its environment.**
-   - If `OPENAI_API_KEY`, or any other non-empty `OPENAI_*` variable, is set when `CIVIL_PUBLIC=1`, the process exits before it listens.
+   - If `OPENAI_API_KEY`, or any other non-empty `OPENAI_*` variable, is set when `CIVIL_PUBLIC=1`, the process prints one line and exits with code 1 before it opens the database or listens.
    - The error names the variable but never prints its value.
    - `buildServer({ public })` also refuses an `envKey`.
    - Start a public server with `npm run start:public`. That script does not load `.env`. Do **not** use `npm start` for public hosting: it loads `.env`, and the public server will then refuse to start.
@@ -132,6 +132,7 @@ States are not shipped. They are rebuilt by replay. No key, ledger row or attemp
 3. Commit the file, or copy it to the server's `CIVIL_RECORDINGS` directory, then restart the server. At start, the server does the following:
    - It imports each `<name>.json` or `<name>.json.gz` as the read-only run `starter-<name>`. Every scene is replayed and its hashes are checked; no model call is made.
    - It lists the run in the gallery, under the recording's title.
+   - Add the run to `apps/viewer/public/gallery.json` (`order`, `titles`, `stories`, keyed `starter-<name>`) and rebuild, to place it and give it a hand-written story.
    - It keeps a recording it has already imported. If a re-recorded file ends on a different scene, it replaces the old one.
    - It skips a file that does not replay, with a one-line reason in the log.
 4. Visitors can open the run with no key. They can jump between years and browse moments, eras, place histories, people and the codex. With their own key, they can fork it from any scene.
@@ -143,5 +144,6 @@ Recordings from older engine versions (rules '3', earlier profiles) still import
 - Never set `OPENAI_API_KEY` on the public host. The server will refuse to start if it is set.
 - Use `npm run start:public`, not `npm start`, on the public host.
 - Set `CIVIL_PUBLIC_ORIGIN`. Behind a proxy, also set `CIVIL_TRUST_PROXY=1`.
-- Record the curated runs you want in the gallery (step 2 above). None are checked in yet.
+- Three curated runs are checked in (`packages/scenarios/recordings/`: River Bend, Terraced Bank, Divided Founders). Their gallery titles, order and one-line stories are in `apps/viewer/public/gallery.json`; a story there wins over the summary recorded with the run.
+- Allow for the first start on a fresh database. The server replays and checks every curated scene before it listens: about two minutes for the three centuries on a laptop. Set your platform's start-up health check (`GET /api/v1/session`) to wait at least five minutes. Later starts on the same database skip runs already imported.
 - If you ever pasted your key into a public deployment by mistake, rotate it in the OpenAI dashboard.

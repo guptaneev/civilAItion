@@ -90,6 +90,6 @@ export function Gallery() {
       {runs && !runs.length && <div className="pv-empty"><h2>No settlements yet</h2><p>Record one in the studio, then it appears here.</p><a className="pv-button" href="#/studio">Open the studio</a></div>}
       {runs && runs.length > 0 && <ul className="pv-run-grid">{runs.map((run, index) => <Card key={run.id} run={run} index={index}/>)}</ul>}
     </main>
-    <footer className="pv-footer"><span>civilAItion · every scene is a recorded state; replays use no model calls.</span><a href="#/studio">Studio</a></footer>
+    <footer className="pv-footer"><span>civilAItion · every scene is a recorded state; replays use no model calls.</span><a href="#/studio">{isPublic() ? 'Start your own with your OpenAI key' : 'Studio'}</a></footer>
   </div>;
 }

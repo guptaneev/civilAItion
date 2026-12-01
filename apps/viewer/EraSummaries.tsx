@@ -1,5 +1,6 @@
 import { BookOpen, Feather, UserCheck } from 'lucide-react';
 import type { EraSummary } from '../../packages/contracts/settlement.ts';
+import { prose } from './display.ts';
 
 /** Link text a reader understands instead of the raw record id (the id stays on data-record). */
 export const recordAction = (id: string) => id.startsWith('place:') ? 'Place history' : id.startsWith('thread:') ? 'Read the thread' : 'Play the moment';
@@ -20,12 +21,12 @@ export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]
   return <ol className="era-list">{eras.map(era => <li key={era.era} className="era-summary" data-era={era.era} aria-current={era.era === current ? 'true' : undefined}>
     <h3><button type="button" className="text-button" onClick={() => jump(era.from)}>Era {era.era + 1} · {era.title}</button> {!era.complete && <small>in progress</small>}</h3>
     <p className="era-counts">{countLabels.filter(([key]) => era.counts[key]).map(([key, text]) => <span key={key}>{era.counts[key]} {text}</span>)}</p>
-    {era.narration && <div className="era-narration" data-narrated="true"><p><Feather size={12}/> <strong>{narrationTitle(era.narration.title)}</strong></p><p>{era.narration.summary}</p>
+    {era.narration && <div className="era-narration" data-narrated="true"><p><Feather size={12}/> <strong>{narrationTitle(prose(era.narration.title))}</strong></p><p>{prose(era.narration.summary)}</p>
       {era.narration.cites.length > 0 && <p className="history-threads">Cites {era.narration.cites.map(id => <RecordLink key={id} id={id} open={open}/>)}</p>}</div>}
-    <p className="era-local">{era.summary}</p>
+    <p className="era-local">{prose(era.summary)}</p>
     <ul className="history-lines">{era.highlights.map((item, index) => <li key={item.record + '@' + item.year + '#' + index} className={'history-line kind-' + item.kind}>
       <time>Year {item.year} · significance {item.significance.toFixed(1)}</time>
-      <p>{item.decided && <UserCheck size={12} aria-label="resident decision"/>} {item.text}</p>
+      <p>{item.decided && <UserCheck size={12} aria-label="resident decision"/>} {prose(item.text)}</p>
       <p className="history-threads"><RecordLink id={item.record} open={open}>{recordAction(item.record)}</RecordLink></p>
     </li>)}</ul>
   </li>)}</ol>;

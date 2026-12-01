@@ -404,8 +404,10 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (publicRequested()) {
     // Public (hosted) mode: refuse to start with any OpenAI key in the environment; visitors bring their own.
-    assertPublicEnvironment();
-    const config = publicConfig();
+    // A configuration refusal is one plain line and exit code 1 (no stack trace in the deploy log; never a value).
+    let config: ReturnType<typeof publicConfig>;
+    try { assertPublicEnvironment(); config = publicConfig(); }
+    catch (error) { console.error((error as Error).message); process.exit(1); }
     const { app, port } = buildServer({ port: config.port, public: { origin: config.origin, trustProxy: config.trustProxy, recordings: config.recordings ?? recordingsDirectory, limits: config.limits } });
     await app.listen({ host: config.listen, port });
     console.log('civilAItion (public mode, no server key) listening on ' + config.listen + ':' + port + ' for ' + config.origin);

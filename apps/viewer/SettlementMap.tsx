@@ -10,7 +10,7 @@ import { buildingStyle, firstOfKinds, hashText, kindLabel, labelOrder, momentCap
   momentSpots, momentTemplate, seasonNames, visibleLabels } from './play.ts';
 import { placeStyles, settlementProps } from './props3d.ts';
 import { CanvasTerrain } from './CanvasTerrain.ts';
-import { label } from './display.ts';
+import { label, prose } from './display.ts';
 import { siteModel, clearGroup, ground, pawn, styledModel } from './terrain.ts';
 import type { Emitter, Mood, Quality, Walker } from './scene3d.ts';
 import { bake, bakedPlace, bannerModel, Crowd, Environment, fireModel, glowDome, landHeight, lanternModel, skyColors } from './scene3d.ts';
@@ -553,7 +553,7 @@ export default function SettlementMap({ places: recorded, villagers = [], househ
   const moment = playing?.moment;
   const colorOf = (person: { id: string; household: string }) => villagers.find(item => item.id === person.id)?.color ?? villagers.find(item => item.household === person.household)?.color ?? '#d9cbb4';
   const card = moment && <div className="map-moment" data-occludes="" role="status" aria-label="Moment on the map" data-moment={moment.id} data-effect={momentEffect(moment, playing?.effect)}>
-    <div className="map-moment-head"><span className="moment-kind">{playing?.label ?? momentLabel(moment)}</span><strong>{moment.title}</strong>
+    <div className="map-moment-head"><span className="moment-kind">{playing?.label ?? momentLabel(moment)}</span><strong>{prose(moment.title)}</strong>
       <small>Year {moment.year} · {seasonNames[moment.season % 4]}{moment.places[0] ? ' · ' + moment.places[0].name : ''}</small>
       <span className="map-moment-actions">{replayMoment && <button type="button" className="text-button" onClick={replayMoment}><RotateCcw size={12}/> Replay</button>}
         {closeMoment && <button type="button" className="icon-button ghost" aria-label="Stop the moment" onClick={closeMoment}><X size={14}/></button>}</span></div>

@@ -143,15 +143,15 @@ test('the people panel shows the family tree, seats, heirs, roles and who taught
 
   const html = render(views.PeopleView, { data: people });
   assert.match(html, /3 living · 2 households · year 50/);
-  assert.match(html, /data-seat="seat-1"><p><strong>seat-1<\/strong> · Sef <small>since year 47 · named heir/);
+  assert.match(html, /data-seat="seat-1"><p><strong>Seat 1<\/strong> · Sef <small>since year 47 · named heir/);
   assert.match(html, /Heir: Ona/);
   assert.match(html, /held by Ari → Sef/);
   assert.match(html, /data-person="ari" data-alive="false"/);
   assert.match(html, /d\. 47/);
   assert.match(html, /<strong>Ari<\/strong><small>b\. -34 · d\. 47 · gen 1<\/small><small> with Lin/);
-  assert.match(html, /<strong>Sef<\/strong><small>[^<]*<\/small><span class="seat-badge">seat-1<\/span><small class="tree-roles">store keeper/);
+  assert.match(html, /<strong>Sef<\/strong><small>[^<]*<\/small><span class="seat-badge">Seat 1<\/span><small class="tree-roles">store keeper/);
   assert.equal(html.match(/data-person="lin"/g), null, 'Lin is shown beside Ari, not twice');
-  assert.match(html, /heir to seat-1/);
+  assert.match(html, /heir to Seat 1/);
   assert.match(html, /Ari taught Sef carpentry/);
   assert.match(html, /Bryn taught Ona weaving/);
   assert.match(html, /short of food/);

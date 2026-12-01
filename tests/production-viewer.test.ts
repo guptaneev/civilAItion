@@ -4,6 +4,7 @@ import type { EraSummary, MomentMarker, PersonSummary } from '../packages/contra
 import type { BeatView } from '../packages/sim/settlement-beats-read.ts';
 import { beatMilestone, collectMilestones, comingOfAge, eraBands, markerMilestone, momentEffect, nextMilestone, passedMilestone, peakPopulation, previousMilestone, thinMilestones } from '../apps/viewer/milestones.ts';
 import { parseRoute } from '../apps/viewer/router.ts';
+import { prose, seatLabel } from '../apps/viewer/display.ts';
 import { runTitle, storyLine } from '../apps/viewer/gallery.ts';
 import { Crowd, landHeight, riverBank } from '../apps/viewer/scene3d.ts';
 import { ground } from '../apps/viewer/terrain.ts';
@@ -87,4 +88,15 @@ test('the scene is deterministic: land under places matches the map ground, walk
   assert.ok(path.some(at => at.x > 5), 'an adult reaches work');
   assert.ok(path.some(at => at.x === 0), 'and is home part of the day');
   assert.equal(Crowd.at({ ...walker, elder: true }, 9).x, 0);
+});
+
+test('recorded prose reads cleanly for visitors: citation lists, record ids, seat ids and a stray foreign word are tidied', () => {
+  assert.equal(prose('A rule let Sela keep a shelter. [event:75:0:3, thread:723:6, seat-1, rule:757:89]'), 'A rule let Sela keep a shelter.');
+  assert.equal(prose('In year 68 Osyr took seat-2 as a named heir.'), 'In year 68 Osyr took seat 2 as a named heir.');
+  assert.equal(prose('Written by the world for project:17:1.'), 'Written by the world for a project.');
+  assert.equal(prose('Ena built a shelter. Households would размест themselves. Ari built a store.'), 'Ena built a shelter. Ari built a store.');
+  assert.equal(prose('Steady wood stores (year 20).'), 'Steady wood stores (year 20).');
+  assert.equal(prose(null), '');
+  assert.equal(seatLabel('seat-3'), 'Seat 3');
+  assert.equal(seatLabel('elder'), 'elder');
 });
