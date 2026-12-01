@@ -3,14 +3,15 @@ import type { HistoryLine } from '../../packages/contracts/settlement.ts';
 import { useEffect, useState } from 'react';
 import { settlementPlace, settlementThread } from './api.ts';
 import type { PlaceDetail, PlaceSummary, ThreadDetail } from './api.ts';
-import { label } from './display.ts';
+import { historyText, label, messageKindLabel, prose, roleLabel, statusLabel, termsText, threadTitle, tierLabel } from './display.ts';
+export { historyText, termsText };
 import { conditionLabel, oddsLabel, ownerLabel, whenLabel } from './settlement.ts';
 import { neverStood } from './play.ts';
 import type { PlaceHistoryExtra } from '../../packages/sim/settlement-history.ts';
 
 const placeButton = (place: PlaceSummary, select: (id: string) => void, never = false) => <li key={place.id}>
   <button type="button" onClick={() => select(place.id)} data-place={place.id}><strong>{place.name}</strong>
-    <span>{never ? 'Never built · given up' : label(place.archetype) + ' · ' + label(place.status) + ' · ' + conditionLabel(place.condition)}{place.threads ? ' · ' + place.threads + (place.threads === 1 ? ' thread' : ' threads') : ''}</span></button>
+    <span>{never ? 'Never built · given up' : label(place.archetype) + ' · ' + statusLabel(place.status) + ' · ' + conditionLabel(place.condition)}{place.threads ? ' · ' + place.threads + (place.threads === 1 ? ' discussion' : ' discussions') : ''}</span></button>
 </li>;
 /**
  * Places that stood (or are being built), then the plans given up before they stood folded under one disclosure: a live
@@ -38,10 +39,10 @@ export function PlaceHistoryView({ detail, openThread, momentFor, playMoment }: 
   const { place } = detail;
   const ranked = rankThreads(detail.threads);
   const rank = new Map(ranked.map((thread, index) => [thread.id, index]));
-  const topics = new Map(detail.threads.map(thread => [thread.id, thread.topic]));
+  const topics = new Map(detail.threads.map(thread => [thread.id, threadTitle(thread.topic)]));
   const byRank = (ids: string[]) => [...ids].sort((a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99));
   return <div className="place-history" data-place={place.id}>
-    <p className="place-summary">{neverStood(place) ? 'A plan given up before it was built' : label(place.archetype) + ' · ' + label(place.status) + ' · ' + conditionLabel(place.condition) + ' · capacity ' + place.capacity}
+    <p className="place-summary">{neverStood(place) ? 'A plan given up before it was built' : label(place.archetype) + ' · ' + statusLabel(place.status) + ' · ' + conditionLabel(place.condition) + ' · room for ' + place.capacity}
       {place.purpose && <><br/><span>{place.purpose}</span></>}</p>
     <section className="inspect-section"><h3>History</h3>
       <ol className="history-lines">{detail.history.map((line, index) => {
@@ -49,30 +50,30 @@ export function PlaceHistoryView({ detail, openThread, momentFor, playMoment }: 
         const moment = momentFor?.(line);
         return <li key={index} className={'history-line kind-' + line.kind}>
           <time>{whenLabel(line.year, line.season)}</time>
-          <p>{line.text}</p>
-          {odds && <p className="history-odds"><Dice5 size={13}/> {odds}{line.roll !== undefined && <small> · roll {line.roll}</small>}</p>}
+          <p>{historyText(line.text)}</p>
+          {odds && <p className="history-odds" title="The chance the world gave this work, and how it turned out"><Dice5 size={13}/> {odds}{line.roll !== undefined && <small> · roll {line.roll}</small>}</p>}
           {moment && playMoment && <button type="button" className="text-button" data-moment={moment} onClick={() => playMoment(moment)}><Clapperboard size={12}/> Replay moment</button>}
           {line.threads.length > 0 && <p className="history-threads">{byRank(line.threads).map(thread =>
             <button type="button" className="text-button" key={thread} data-thread={thread} onClick={() => openThread(thread)}><MessageSquare size={12}/> {topics.get(thread) ?? thread}</button>)}</p>}
         </li>;
       })}</ol>
     </section>
-    {detail.maintenance.length > 0 && <section className="inspect-section"><h3>Maintenance</h3>
+    {detail.maintenance.length > 0 && <section className="inspect-section"><h3>Who kept it up</h3>
       <ul className="history-lines">{detail.maintenance.map((item, index) => <li key={index} className="history-line kind-maintained">
-        <p><Wrench size={12}/> {item.text}</p>
+        <p><Wrench size={12}/> {prose(item.text)}</p>
         {item.agreement && <p className="history-threads"><button type="button" className="text-button" data-thread={item.agreement} onClick={() => openThread(item.agreement!)}>
           <MessageSquare size={12}/> {topics.get(item.agreement) ?? item.agreement}</button></p>}
       </li>)}</ul>
     </section>}
-    {detail.rule && <section className="inspect-section"><h3>Rule</h3><p className="history-rule">{detail.rule.text}</p></section>}
-    {detail.threads.length > 0 && <section className="inspect-section"><h3>Threads by significance</h3>
+    {detail.rule && <section className="inspect-section"><h3>Who may use it</h3><p className="history-rule">{detail.rule.text}</p></section>}
+    {detail.threads.length > 0 && <section className="inspect-section"><h3>The discussions behind it</h3>
       <ol className="history-lines ranked-threads">{ranked.map((thread, index) => <li key={thread.id} className={'history-line' + (index < 3 ? ' top-thread' : '')} data-rank={index + 1}>
         <span className="thread-rank">{index + 1}</span>
-        <button type="button" className="text-button" data-thread={thread.id} onClick={() => openThread(thread.id)}><MessageSquare size={12}/> {thread.topic}</button>
-        <small> {openedLabel(thread)}{label(thread.role)} · {thread.status} · {thread.tier} · {thread.rounds} {thread.rounds === 1 ? 'round' : 'rounds'} · significance {thread.significance.toFixed(1)}</small>
+        <button type="button" className="text-button" data-thread={thread.id} onClick={() => openThread(thread.id)}><MessageSquare size={12}/> {threadTitle(thread.topic)}</button>
+        <small title={'Ranked ' + thread.significance.toFixed(1) + ' by how much it shaped this place'}> {openedLabel(thread)}{roleLabel(thread.role)} · {statusLabel(thread.status).toLowerCase()} · {tierLabel(thread.tier)}</small>
       </li>)}</ol>
     </section>}
-    {place.owners.length > 0 && <p className="place-summary">Owners: {((detail as PlaceDetail & Partial<PlaceHistoryExtra>).ownerNames ?? place.owners.map(ownerLabel)).join(', ')}</p>}
+    {place.owners.length > 0 && <p className="place-summary">Belongs to: {((detail as PlaceDetail & Partial<PlaceHistoryExtra>).ownerNames ?? place.owners.map(ownerLabel)).join(', ')}</p>}
   </div>;
 }
 
@@ -86,25 +87,26 @@ function threadSpan(thread: ThreadDetail['thread'], messages: number) {
   return span + ' · ' + messages + (messages === 1 ? ' message' : ' messages');
 }
 
+
 export function ThreadView({ detail }: { detail: ThreadDetail }) {
   const name = (id: string) => detail.people[id] ?? id;
   const { thread } = detail;
   return <div className="thread-detail" data-thread={thread.id}>
-    <p className="place-summary">{label(thread.status)} · {thread.tier} · {threadSpan(thread, detail.messages.length)} · {thread.parties.map(name).join(', ')}</p>
+    <p className="place-summary">{statusLabel(thread.status)} · {tierLabel(thread.tier)} · {threadSpan(thread, detail.messages.length)} · {thread.parties.map(name).join(', ')}</p>
     <section className="inspect-section"><h3>Messages</h3>
       <ol className="history-lines">{detail.messages.map(message => <li key={message.id} className={'history-line message-' + message.kind}>
         <time>{whenLabel(message.year, message.season)}</time>
-        <p><strong>{message.kind === 'engine' ? 'Engine' : name(message.from)}</strong> <small>{message.kind}{(message as { restated?: number }).restated ? ' · restated ' + (message as { restated?: number }).restated + '×' : ''}</small></p>
+        <p><strong>{message.kind === 'engine' ? 'The record' : name(message.from)}</strong> <small>{messageKindLabel(message.kind)}{(message as { restated?: number }).restated ? ' · said again ' + (message as { restated?: number }).restated + '×' : ''}</small></p>
         <p>{message.text}</p>
       </li>)}</ol>
     </section>
-    <section className="inspect-section"><h3>Revisions</h3>
+    <section className="inspect-section"><h3>What was on the table</h3>
       <ol className="history-lines">{detail.revisions.map(revision => <li key={revision.n} className="history-line">
-        <time>Revision {revision.n} · {whenLabel(revision.year, revision.season)}</time>
-        <p>{revision.text} <small>by {name(revision.by)}</small></p>
+        <time>Version {revision.n} · {whenLabel(revision.year, revision.season)}</time>
+        <p>{termsText(revision.text)} <small>proposed by {name(revision.by)}</small></p>
       </li>)}</ol>
     </section>
-    {Object.keys(detail.produced).length > 0 && <p className="place-summary">Led to {Object.keys(detail.produced).map(kind => (/^[aeiou]/i.test(kind) ? 'an ' : 'a ') + kind.replace(/[_-]/g, ' ')).join(' and ')}.</p>}
+    {Object.keys(detail.produced).length > 0 && <p className="place-summary">Led to {Object.keys(detail.produced).map(kind => ({ place: 'a building', project: 'building work', rule: 'a rule', seat: 'a council seat' } as Record<string, string>)[kind] ?? (/^[aeiou]/i.test(kind) ? 'an ' : 'a ') + kind.replace(/[_-]/g, ' ')).reduce((text, item, index, all) => text + (index === 0 ? '' : index === all.length - 1 ? ' and ' : ', ') + item, '')}.</p>}
   </div>;
 }
 
@@ -134,8 +136,8 @@ export function PlaceHistoryPanel({ save, place, at, close, thread: initialThrea
   }
   return <section className="panel place-panel" aria-label="Place history">
     <div className="panel-heading"><div className="panel-title">{thread ? <MessageSquare size={17}/> : <Landmark size={17}/>}<div>
-      <h2>{thread ? thread.thread.topic : detail?.place.name ?? 'Place'}</h2>
-      <p>{thread ? 'Thread · ' + thread.thread.id : 'Place history · ' + (place ?? '')}</p>
+      <h2>{thread ? threadTitle(thread.thread.topic) : detail?.place.name ?? 'Place'}</h2>
+      <p>{thread ? 'Discussion · ' + thread.thread.id : 'Place history · ' + (place ?? '')}</p>
     </div></div>
       <span>{thread && place && <button type="button" className="icon-button ghost" aria-label="Back to place" onClick={() => setThread(null)}><ArrowLeft size={16}/></button>}
         <button type="button" className="icon-button ghost" aria-label="Close place history" onClick={close}><X size={16}/></button></span></div>

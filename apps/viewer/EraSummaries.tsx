@@ -12,8 +12,8 @@ export function RecordLink({ id, open, children }: { id: string; open: (id: stri
 /** The narrator numbers eras from 0 ("Era 1" for years 25 to 49) while the slider and headings count from 1: drop its prefix. */
 export const narrationTitle = (title: string) => title.replace(/^\s*era\s+\d+\s*[:·.\-–—]\s*/i, '') || title;
 
-const countLabels: [keyof EraSummary['counts'], string][] = [['built', 'built'], ['damaged', 'damaged'], ['abandoned', 'abandoned'], ['rules', 'rules'],
-  ['threads', 'threads'], ['births', 'births'], ['deaths', 'deaths'], ['successions', 'successions'], ['events', 'events']];
+const countLabels: [keyof EraSummary['counts'], string][] = [['built', 'built'], ['damaged', 'damaged'], ['abandoned', 'abandoned'], ['rules', 'rules agreed or changed'],
+  ['threads', 'discussions'], ['births', 'born'], ['deaths', 'died'], ['successions', 'new council members'], ['events', 'outside events']];
 
 /** Era summaries assembled locally from the records, with the optional narrator version (V4) and its citations. */
 export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]; current?: number; open: (id: string) => void; jump: (year: number) => void }) {
@@ -25,8 +25,8 @@ export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]
       {era.narration.cites.length > 0 && <p className="history-threads">Cites {era.narration.cites.map(id => <RecordLink key={id} id={id} open={open}/>)}</p>}</div>}
     <p className="era-local">{prose(era.summary)}</p>
     <ul className="history-lines">{era.highlights.map((item, index) => <li key={item.record + '@' + item.year + '#' + index} className={'history-line kind-' + item.kind}>
-      <time>Year {item.year} · significance {item.significance.toFixed(1)}</time>
-      <p>{item.decided && <UserCheck size={12} aria-label="resident decision"/>} {prose(item.text)}</p>
+      <time title={'Ranked ' + item.significance.toFixed(1) + ' by how much it changed the settlement'}>Year {item.year}</time>
+      <p>{item.decided && <UserCheck size={12} aria-label="decided by the residents"/>} {prose(item.text)}</p>
       <p className="history-threads"><RecordLink id={item.record} open={open}>{recordAction(item.record)}</RecordLink></p>
     </li>)}</ul>
   </li>)}</ol>;
@@ -34,7 +34,7 @@ export function EraSummaries({ eras, current, open, jump }: { eras: EraSummary[]
 
 export function EraPanel({ eras, current, open, jump, error }: { eras: EraSummary[] | null; current?: number; open: (id: string) => void; jump: (year: number) => void; error?: string }) {
   return <section className="panel place-panel" aria-label="Era summaries">
-    <div className="panel-heading"><div className="panel-title"><BookOpen size={17}/><div><h2>Eras</h2><p>Summaries from the record</p></div></div></div>
+    <div className="panel-heading"><div className="panel-title"><BookOpen size={17}/><div><h2>Eras</h2><p>Each era is about 25 years, roughly one generation</p></div></div></div>
     <div className="place-body">{error ? <p className="place-summary">{error}</p> : eras ? <EraSummaries eras={eras} current={current} open={open} jump={jump}/> : <p className="place-summary">Loading eras…</p>}</div>
   </section>;
 }

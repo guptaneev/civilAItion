@@ -18,11 +18,18 @@ export async function listRuns() {
 }
 
 /** Optional hand-written stories (`public/gallery.json`): `{ "stories": { "<run id or label>": "one line" }, "order": [ids] }`. */
-export type Curation = { stories: Record<string, string>; titles: Record<string, string>; order: string[]; eras?: Record<string, Record<string, { title: string; summary: string }>> };
+export type Curation = { stories: Record<string, string>; titles: Record<string, string>; order: string[];
+  /** Hand-written era titles and summaries for curated runs, keyed by run id then era number; they replace the narrator's. */
+  eras?: Record<string, Record<string, { title: string; summary: string; curated?: boolean }>>;
+  /** Milestone ids to feature as a run's highlights (keyed by run id); when absent the run page picks its own. */
+  highlights?: Record<string, string[]> };
 let curation: Promise<Curation> | null = null;
 export function loadCuration(): Promise<Curation> {
   curation ??= fetch('/gallery.json').then(response => response.ok ? response.json() : {}).catch(() => ({}))
-    .then((value: Partial<Curation>) => ({ stories: value.stories ?? {}, titles: value.titles ?? {}, order: value.order ?? [], eras: value.eras ?? {} }));
+    .then((value: Partial<Curation>) => ({ stories: value.stories ?? {}, titles: value.titles ?? {}, order: value.order ?? [],
+      // Every era written here is curated: the run page and the timeline let it win over the narrator's.
+      eras: Object.fromEntries(Object.entries(value.eras ?? {}).map(([run, eras]) => [run, Object.fromEntries(Object.entries(eras).map(([era, text]) => [era, { ...text, curated: true }]))])),
+      highlights: value.highlights ?? {} }));
   return curation;
 }
 
@@ -61,11 +68,24 @@ export function runFacts(run: Pick<Run, 'settlement'>, places: PlacesView, peopl
 }
 /** One line about the run, assembled from its records (used when no curated story is given). */
 export function storyLine(facts: RunFacts) {
-  const grew = facts.peak > facts.founders * 2 ? 'grew to ' + facts.peak + ' people' : 'held ' + facts.peak + ' people at most';
-  const generations = facts.generations > 1 ? ' across ' + facts.generations + ' generations' : '';
-  const built = facts.standing + ' buildings of ' + Math.max(1, facts.kinds.length) + (facts.kinds.length === 1 ? ' kind stand' : ' kinds stand');
-  const ruined = facts.ruins ? ', ' + facts.ruins + ' fell to ruin' : '';
-  return (facts.founders || 'Its') + ' founding households ' + grew + generations + ' in ' + facts.year + ' years; ' + built + ruined + '.';
+  const founders = facts.founders ? (facts.founders === 1 ? 'One founder' : numberWord(facts.founders) + ' founders') : 'Its founders';
+  const grew = facts.peak > facts.founders * 2 ? ' grew to ' + facts.peak + ' people' : ' were never more than ' + facts.peak + ' people';
+  const generations = facts.generations > 1 ? ' over ' + facts.generations + ' generations' : '';
+  const invented = facts.kinds.filter(kind => kind.invented).map(kind => kind.name.toLowerCase());
+  const built = facts.standing + (facts.standing === 1 ? ' building stands' : ' buildings stand') + ' after ' + facts.year + (facts.year === 1 ? ' year' : ' years');
+  const ruined = facts.ruins ? ', and ' + facts.ruins + (facts.ruins === 1 ? ' lies in ruins' : ' lie in ruins') : '';
+  const newKinds = invented.length ? ' They came up with ' + (invented.length === 1 ? 'a new kind of building: the ' + invented[0] : invented.length + ' new kinds of building, among them the ' + invented.slice(0, 2).join(' and the ')) + '.' : '';
+  return founders + grew + generations + '. ' + built + ruined + '.' + newKinds;
+}
+const numberWord = (n: number) => ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] ?? String(n);
+/** The gallery card's stat chips, in words a visitor reads without help, each with a longer explanation for its tooltip. */
+export function galleryStats(facts: RunFacts): { key: 'peak' | 'households' | 'kinds' | 'generations'; text: string; tip: string }[] {
+  return [
+    { key: 'peak', text: facts.peak + ' people at most', tip: 'The most people alive here at once: ' + facts.peak + ' in year ' + facts.peakYear + '.' },
+    { key: 'households', text: facts.households + (facts.households === 1 ? ' family' : ' families') + ' at the end', tip: 'Households (families living and eating together) with someone still alive in year ' + facts.year + '.' },
+    { key: 'kinds', text: facts.kinds.length + (facts.kinds.length === 1 ? ' type of building' : ' types of building'), tip: 'Different kinds of building that stood here' + (facts.kinds.length ? ': ' + facts.kinds.map(kind => kind.name.toLowerCase()).join(', ') : '') + '.' },
+    { key: 'generations', text: facts.generations + (facts.generations === 1 ? ' generation' : ' generations') + ' lived here', tip: 'The founders are the first generation, their children the second, and so on.' },
+  ];
 }
 
 export type RunSummary = { run: Run; title: string; place: string; story: string; curated: boolean; facts: RunFacts; places: PlacesView; people: PeopleResponse; eras: ErasResponse | null };

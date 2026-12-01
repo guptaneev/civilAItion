@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { Run } from '../../packages/contracts/index.ts';
 import { isPublic } from './api.ts';
 import { developerFlag } from './router.ts';
-import { galleryOrder, listRuns, loadCuration, runSummary } from './gallery.ts';
+import { galleryOrder, galleryStats, listRuns, loadCuration, runSummary } from './gallery.ts';
 import type { RunSummary } from './gallery.ts';
 import { seasonNames } from './play.ts';
 
@@ -36,6 +36,8 @@ export function DeveloperLink() {
 
 // ---------------------------------------------------------------- gallery
 
+const statIcons = { peak: <Users size={13}/>, households: <Home size={13}/>, kinds: <Landmark size={13}/>, generations: <Clock3 size={13}/> };
+
 function Cover({ summary }: { summary: RunSummary }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -64,10 +66,7 @@ function Card({ run, index }: { run: Run; index: number }) {
         <h2>{summary?.title ?? run.label}</h2>
         <p className="pv-story">{summary ? summary.story : error ? 'Its records could not load.' : <span className="pv-line-wait"/>}</p>
         {summary && <ul className="pv-chips">
-          <li><Users size={13}/> peak {summary.facts.peak}</li>
-          <li><Home size={13}/> {summary.facts.households} households</li>
-          <li><Landmark size={13}/> {summary.facts.kinds.length} kinds</li>
-          <li><Clock3 size={13}/> {summary.facts.generations} generations</li>
+          {galleryStats(summary.facts).map(stat => <li key={stat.key} data-stat={stat.key} title={stat.tip}>{statIcons[stat.key]} {stat.text}</li>)}
         </ul>}
         <span className="pv-watch">Watch <ArrowRight size={15}/></span>
       </div>

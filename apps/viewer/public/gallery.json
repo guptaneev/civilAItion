@@ -1,5 +1,5 @@
 {
-  "about": "Titles and one-line stories for the public gallery, keyed by run id (curated recordings import as starter-<name>). Runs listed in order come first; any other run gets a title from its label and a story assembled from its records. `eras` holds hand-written era summaries for curated runs, keyed by run id then era number; they are shown only where the run's own narrator wrote nothing for that era.",
+  "about": "Titles and one-line stories for the public gallery, keyed by run id (curated recordings import as starter-<name>). Runs listed in order come first; any other run gets a title from its label and a story assembled from its records. `eras` holds hand-written era titles and summaries for curated runs, keyed by run id then era number; written only from each run's records, they replace the narrator's for that era. `highlights` may list milestone ids to feature for a run (empty: the run page picks its own).",
   "order": [
     "starter-river-bend",
     "starter-terraced-bank",
@@ -12,23 +12,64 @@
   },
   "stories": {
     "starter-river-bend": "Four founders grow into a village of 53 across seven generations. They quarrel over the grove edge and the clearing, agree that anyone may use the camp by plain asking, and end the century trading with passing reed traders, with two households holding most of the village.",
-    "starter-terraced-bank": "Four craftspeople on a steep bank lose a founder in the second year and abandon their first drainage works, then spend decades agreeing how to keep stone shelters repaired. They invent terrace, stone and quarry shelters, and by year 100 Tobin's household is 25 of the 37 people.",
+    "starter-terraced-bank": "Four craftspeople on a steep bank lose Ivo in year 3 and give up their first drainage works, then spend decades agreeing how to share shelter repairs. Plan after plan for new stone homes stalls for want of clay and reed; only the lower-terrace shelters get built. By year 100 Tobin's household is 25 of the 37 people.",
     "starter-divided-founders": "Two founders want the land held in common and two want it divided. They argue over the clearing in every era, open their drying rack only to households that help keep it up, and end the century at 16 people after a peak of 24."
   },
   "eras": {
-    "starter-terraced-bank": {
+    "starter-river-bend": {
+      "0": {
+        "title": "Newcomers arrive and the grove edge fills up",
+        "summary": "On the first day the four founding families agreed that anyone could take from common ground but no one could strip it bare. Ena, a newcomer, built a first shelter in year 9, and Bryn's and Ari's families raised the first food and wood stores. From year 17 the households kept clashing over who could build at the grove edge; Nell and Dara claimed the same spot four times between years 17 and 22. The village grew from 15 to 21 people."
+      },
       "1": {
-        "title": "The quarry and the words for shelter",
-        "summary": "The founders' children come of age into a settlement that has learned to argue about shelter. Again and again the households agree on how shelter work should be named and shared, and Kalin, of the second generation, amends a rule he inherited from the founders. In year 28 the world records its first new kind of place: a quarry workshop that turns building stone into cut stone, and from it the households raise new terrace shelters through the 30s and 40s. Fifteen children are born and eight people die, and many of the youths mark their coming of age with customs of their own."
+        "title": "The founders die and Ari's family stocks up",
+        "summary": "Most of the founders died in these years: Bryn in year 25, then Oswin, Lio, and Cato and Dara in year 37. Cato's and Dara's households died out with them, and their council seats were never filled again, while Bryn's seat passed through Oswin to Daran. Ari's family built wood store after wood store (years 25, 28, 30 and 48), and in year 26 everyone agreed to ask first before taking from another family's camp or store. The village grew from 22 to 32."
       },
       "2": {
-        "title": "Building below the terraces",
-        "summary": "A third generation pushes downhill. In year 53 Kaver and Kalin both claim the same ground; the same year Kalin, Osjo, Tafenn and Ralin build the first lower-terrace shelter together, and a second follows. Seat-2 passes from Kaver to Verfen, and seat-4 to Calzo. Kacal builds a small shelter for his own household, the world names a new plain stone shelter, and in year 72 the households set down that repair is repair and upkeep is upkeep: no one may use keeping Tobin's household's shelter as leverage or a new claim. Twenty-one children are born."
+        "title": "Nothing built, everything argued: who holds the clearing",
+        "summary": "Ari died in year 50 and Ari's chosen heir, Halos, took the family's council seat. For 25 years nobody built anything new; instead the families argued over land, agreeing in year 57 that the clearing would stay shared and even, and writing down again and again that Ren's wood store belonged to Ren's household, with Nell keeping it. Two new households split off from Ren's, and the village grew from 31 to 48."
       },
       "3": {
-        "title": "Tobin's household and the quarry shelter",
-        "summary": "The last era is kinder: drifts of fish and river food gather at the ford, and a river surge in year 80 leaves the terraces untouched. In year 90 a quarry shelter is built against the stone face, the settlement's fifth kind of place. Seats now pass more often by the old rule of the oldest adult than by naming an heir, and by year 100 Tobin's household holds 25 of the 37 people while Ivo's household holds two of the four seats."
+        "title": "Reed traders come and the young choose their own way",
+        "summary": "Travelers came to the clearing in years 75, 76 and 80 wanting reed, and offered goods and food in exchange. As each young person came of age, they set down a path of their own, and Bryn's family agreed to keep its shelter as one holding rather than split it. By year 100, 53 people lived here, and Bryn's and Ren's households held 42 of them."
+      }
+    },
+    "starter-terraced-bank": {
+      "0": {
+        "title": "Ivo and Tobin die young, and repairs become everyone's business",
+        "summary": "Two founders died early: Ivo in year 3 and Tobin in year 10, and Pelinn and Ada took their council seats. Tobin's household had already set aside a food reserve so no one would go hungry. As weather wore down the founding terrace shelters, the families began trading stone in year 10 to keep them standing, and in year 24 agreed that repair should stay simple and caring: stone for the shelter, and nothing more."
+      },
+      "1": {
+        "title": "Plans for stone homes stall, and the young mark coming of age",
+        "summary": "The founders' generation passed: Wynn, Ada, Corin, Hale and Arseln died, and Kalin and Joeln took council seats. The households kept agreeing to build new terrace shelters, but site after site stalled for want of clay and reed, and a quarry workshop planned in year 28 was never finished. From year 41 each young person who came of age, starting with Ulka, was marked with a custom of their own."
+      },
+      "2": {
+        "title": "Kalin's crew builds below the terraces",
+        "summary": "In year 53 Kaver and Kalin both claimed the same ground; the same year Kalin, Osjo, Tafenn and Ralin built the first lower-terrace shelter for Tobin's household, and a second followed in year 54. Sefa and Pelinn died, and their seats passed to Kaver and then Verfen, and to Calzo and then Pepen. Kacal built a small shelter for a new household of Kacal's own in year 62, and in year 72 the families set it down plainly: mending Tobin's household's shelter gives no one leverage or a claim."
+      },
+      "3": {
+        "title": "Fish at the ford and a crowded council",
+        "summary": "These were kind years at the river: fish and river food gathered at the ford in years 76 and 78, and a surge in year 80 left the terraces untouched. Council seats changed hands often, more and more by the old default of the household's oldest adult than by a named heir, and a planned quarry shelter never got its reed. By year 100 Tobin's household made up 25 of the 37 people."
+      }
+    },
+    "starter-divided-founders": {
+      "0": {
+        "title": "Maren and Rafe quarrel over the clearing",
+        "summary": "Two founders wanted the land held in common and two wanted it divided, and the clearing became the sore point: Juno and Maren claimed it in year 6, Maren and Rafe in years 8 and 9. They did agree that when any family ran short, the others would share food before anyone went hungry. Two reed-weavers arrived in year 2, and in year 21 Bren and Sela of the newcomers' household built the settlement's first drying rack for preserving food."
+      },
+      "1": {
+        "title": "The founders die and the drying-rack rule is written",
+        "summary": "Maren, Rafe, Wren and Juno all died in these years, and two of their council seats passed outside their families: Wren's to Elbe of Rafe's household, Juno's to Fenka of the newcomers' household. More drying racks went up in years 30 and 32, and the families reworded the rule for them again and again until it said: open to every named household that helps keep it up, each keeps what it dries, and no one narrows that without a fresh agreement."
+      },
+      "2": {
+        "title": "Six new council members in fifteen years",
+        "summary": "Maren's family built two new shelters in years 54 and 55, but both were later abandoned. The clearing stayed contested, with Kais, Sena, Selyr and Fencal among those claiming it. Council seats changed hands six times between years 55 and 69, and the population slipped from 23 to 19 as deaths kept pace with births."
+      },
+      "3": {
+        "title": "River traders, an empty seat, and a dwindling village",
+        "summary": "Traders tied up at the riverbank in years 75, 76 and 78, offering reed mats, pots, cured food and timber for grain, clay and reeds. In year 88 Norma handed over council seat 4 after a hard-fought discussion, and no one held it again. The quarrel over the clearing never ended; in year 94 the families agreed that Sela's household could keep a shelter there while the clearing stayed open to all. By year 100 only 16 people were left."
       }
     }
-  }
+  },
+  "highlights": {}
 }

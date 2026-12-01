@@ -137,20 +137,20 @@ test('place history flow: places, then a place history with odds and roll, then 
   assert.match(html, /Maintained years 1 to present by Bryn&#x27;s household/);
   assert.match(html, /Only owner households may draw grain/);
   // Lines link to their threads by topic, and the ranked list keeps significance order.
-  assert.match(html, /data-thread="thread:1:1"[^>]*>.*build a raised grain store/);
-  assert.match(html, /data-thread="thread:4:2"[^>]*>.*who may draw from the store/);
-  const ranked = html.slice(html.indexOf('Threads by significance'));
+  assert.match(html, /data-thread="thread:1:1"[^>]*>.*build a raised grain store/i);
+  assert.match(html, /data-thread="thread:4:2"[^>]*>.*who may draw from the store/i);
+  const ranked = html.slice(html.indexOf('The discussions behind it'));
   assert.ok(ranked.indexOf('thread:1:1') < ranked.indexOf('thread:4:2'));
 
   const built = detail.history.find(line => line.kind === 'built')!;
   const thread = await settlementThread('run-1', built.threads[0], detail.revision);
   const view = render(views.ThreadView, { detail: thread });
   assert.match(view, /data-thread="thread:1:1"/);
-  assert.match(view, /<strong>Ari<\/strong> <small>open<\/small>/);
+  assert.match(view, /<strong>Ari<\/strong> <small>proposed<\/small>/);
   assert.match(view, /The low cache flooded/);
-  assert.match(view, /<strong>Bryn<\/strong> <small>accept<\/small>/);
-  assert.match(view, /build · a raised grain store · Ari and Bryn/);
-  assert.match(view, /Revision 1 · Year 0 · season 1/);
+  assert.match(view, /<strong>Bryn<\/strong> <small>agreed<\/small>/);
+  assert.match(view, /Build a raised grain store, with Ari and Bryn/);
+  assert.match(view, /Version 1 · Year 0 · season 1/);
   assert.ok(api.calls.some(call => call.url === '/api/v1/saves/run-1/threads/thread%3A1%3A1?at=42'));
 });
 

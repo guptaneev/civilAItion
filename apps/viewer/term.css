@@ -1,0 +1,17 @@
+/* <Term>: a word with a small "?" explanation (polish-words). Uses the page's own colour tokens where they exist. */
+.pv-term { position: relative; display: inline-flex; align-items: baseline; gap: 3px; }
+.pv-term-q {
+  display: inline-grid; place-items: center; width: 15px; height: 15px; padding: 0; border-radius: 50%;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit;
+  font: 600 10px/1 system-ui, sans-serif; opacity: .7; cursor: help; vertical-align: 1px;
+}
+.pv-term-q:hover, .pv-term-q:focus-visible { opacity: 1; }
+.pv-term-tip {
+  position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 50; width: max-content; max-width: min(300px, 80vw);
+  transform: translateX(-50%); padding: 8px 10px; border-radius: 8px;
+  background: var(--pv-text, #1c1e1a); color: var(--pv-bg, #f6f5f0); font-family: var(--pv-font, system-ui, sans-serif); box-shadow: 0 6px 24px rgb(0 0 0 / .18);
+  font-size: 12.5px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; text-transform: none; letter-spacing: 0;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s;
+}
+.pv-term:hover .pv-term-tip, .pv-term-q:focus-visible + .pv-term-tip, .pv-term-tip.open { opacity: 1; visibility: visible; }
+@media (max-width: 600px) { .pv-term-tip { left: 0; transform: none; } }

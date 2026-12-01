@@ -74,7 +74,7 @@ test('the grain-store fixture walks back from the store to the thread that built
   assert.ok(denied.year === changed.year && denied.threads.includes(ruleThread.id), 'a denied withdrawal reopened the parked thread');
   assert.equal(history.rule?.terms?.households.includes('h-cato'), true);
   assert.deepEqual(history.threads.slice(0, 3).map(item => item.id).sort(), [buildThread.id, ruleThread.id].sort(), 'the explaining threads rank first');
-  assert.ok(history.maintenance[0].text.startsWith('Maintained years 0 to present'));
+  assert.ok(history.maintenance[0].text.startsWith('Kept up from year 0 to now'));
 
   const transcript = threadTranscript(world, ruleThread.id, scenes.flatMap(scene => scene.events))!;
   assert.ok(transcript.messages.length > ruleThread.recent.length - 1);

@@ -133,7 +133,7 @@ test('the generation diff finds what is new, damaged and abandoned since the pre
   assert.match(html, /data-diff="abandoned"><button[^>]*><strong>Low cache/);
 });
 
-test('the people panel shows the family tree, seats, heirs, roles and who taught whom at the year', () => {
+test('the people panel shows the family tree, council, heirs and who taught whom at the year', () => {
   const tree = familyTree(people.people);
   assert.deepEqual(tree.map(node => node.person.id), ['bryn', 'ari']);
   assert.deepEqual(tree[1].partners.map(person => person.id), ['lin']);
@@ -143,15 +143,20 @@ test('the people panel shows the family tree, seats, heirs, roles and who taught
 
   const html = render(views.PeopleView, { data: people });
   assert.match(html, /3 living · 2 households · year 50/);
-  assert.match(html, /data-seat="seat-1"><p><strong>Seat 1<\/strong> · Sef <small>since year 47 · named heir/);
+  assert.match(html, /data-seat="seat-1"><p><strong>(Council s|S)eat 1<\/strong> · Sef <small>since year 47 · named heir/);
   assert.match(html, /Heir: Ona/);
   assert.match(html, /held by Ari → Sef/);
-  assert.match(html, /data-person="ari" data-alive="false"/);
-  assert.match(html, /d\. 47/);
-  assert.match(html, /<strong>Ari<\/strong><small>b\. -34 · d\. 47 · gen 1<\/small><small> with Lin/);
-  assert.match(html, /<strong>Sef<\/strong><small>[^<]*<\/small><span class="seat-badge">Seat 1<\/span><small class="tree-roles">store keeper/);
-  assert.equal(html.match(/data-person="lin"/g), null, 'Lin is shown beside Ari, not twice');
-  assert.match(html, /heir to Seat 1/);
+  // The family is drawn as a tree (polish-tree): Lin beside Ari as a couple, Sef below them, Ona below Sef.
+  assert.match(html, /data-person="ari" data-row="0"/);
+  assert.match(html, /data-person="lin" data-row="0"/);
+  assert.match(html, /data-person="sef" data-row="1"/);
+  assert.match(html, /data-person="ona" data-row="2"/);
+  assert.match(html, /class="ft-line ft-marriage"/);
+  assert.equal(html.match(/data-person="lin"/g)?.length, 1, 'Lin is drawn once');
+  assert.match(html, /aria-label="Ari, b\. -34 – d\. 47"/);
+  assert.match(html, /aria-label="Sef, b\. 12 · age 38, speaks for the family"/);
+  assert.match(html, /aria-label="Ona, [^"]*, next to speak for the family"/);
+  assert.match(html, /<li style="top:\d+px">Founders<\/li><li style="top:\d+px">Their children<\/li><li style="top:\d+px">Grandchildren<\/li>/);
   assert.match(html, /Ari taught Sef carpentry/);
   assert.match(html, /Bryn taught Ona weaving/);
   assert.match(html, /short of food/);
@@ -208,16 +213,16 @@ test('era summaries show local summaries, highlights with record links, and the 
   assert.match(html, /data-record="seat-1"/);
   assert.match(html, /data-era="1" aria-current="true"/);
   assert.match(html, /6 built/);
-  assert.match(html, /resident decision/);
+  assert.match(html, /decided by the residents/);
 });
 
 test('place history ranks linked threads by significance and offers the moment replay', () => {
   const detail = { ...storeDetail, threads: [...storeDetail.threads].reverse() };
   const html = render(views.PlaceHistoryView, { detail, openThread: () => {}, momentFor: line => line.kind === 'built' ? 'place:3:1@8' : undefined, playMoment: () => {} });
-  const ranked = html.slice(html.indexOf('Threads by significance'));
+  const ranked = html.slice(html.indexOf('The discussions behind it'));
   assert.ok(ranked.indexOf('thread:1:1') < ranked.indexOf('thread:4:2'));
   assert.match(ranked, /data-rank="1"/);
-  assert.match(ranked, /significance 7\.5/);
+  assert.match(ranked, /Ranked 7\.5/);
   assert.match(html, /62% success, rolled success/);
   assert.match(html, /data-moment="place:3:1@8"[^>]*>.*Replay moment/);
   assert.equal(html.match(/Replay moment/g)?.length, 1);

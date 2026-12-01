@@ -10,7 +10,7 @@ import { prose } from './display.ts';
 export const effects = ['rise', 'invention', 'collapse', 'birth', 'lantern', 'coming_of_age', 'banner', 'glow', 'arrival', 'departure', 'council',
   'flood', 'storm', 'shake', 'repair', 'teaching', 'dispute', 'trade', 'event'] as const;
 export type Effect = typeof effects[number];
-export type MilestoneKind = 'invention' | 'build' | 'ruin' | 'birth' | 'death' | 'coming_of_age' | 'succession' | 'technique' | 'arrival' | 'departure' | 'council' | 'flood' | 'storm' | 'damage' | 'teaching';
+export type MilestoneKind = 'invention' | 'build' | 'ruin' | 'birth' | 'death' | 'coming_of_age' | 'succession' | 'technique' | 'arrival' | 'departure' | 'council' | 'flood' | 'storm' | 'damage' | 'teaching' | 'claim';
 export type Milestone = {
   id: string; kind: MilestoneKind; year: number; season: number; title: string;
   /** The record to load the recorded moment from (absent for a milestone derived from the people list). */
@@ -24,13 +24,13 @@ export type Milestone = {
   person?: { id: string; name: string; household: string };
 };
 export const milestoneLabels: Record<MilestoneKind, string> = {
-  invention: 'New kind of building', build: 'Built', ruin: 'Fell to ruin', birth: 'Birth', death: 'Death', coming_of_age: 'Coming of age', succession: 'Succession',
-  technique: 'New technique', arrival: 'Arrival', departure: 'Departure', council: 'Council', flood: 'Flood', storm: 'Storm', damage: 'Damage', teaching: 'Knowledge passed on',
+  invention: 'New kind of building', build: 'Built', ruin: 'Fell to ruin', birth: 'Birth', death: 'Death', coming_of_age: 'Coming of age', succession: 'New voice on the council',
+  technique: 'New technique', arrival: 'Arrival', departure: 'Departure', council: 'Shared decision', flood: 'Flood', storm: 'Storm', damage: 'Damage', teaching: 'Knowledge passed on', claim: 'Rival claims',
 };
 /** Colour family per milestone kind (CSS custom property names in prod.css). */
 export const milestoneTone: Record<MilestoneKind, 'build' | 'life' | 'loss' | 'power' | 'world' | 'craft'> = {
   invention: 'craft', build: 'build', ruin: 'loss', birth: 'life', death: 'loss', coming_of_age: 'life', succession: 'power', technique: 'craft',
-  arrival: 'life', departure: 'loss', council: 'power', flood: 'world', storm: 'world', damage: 'world', teaching: 'craft',
+  arrival: 'life', departure: 'loss', council: 'power', flood: 'world', storm: 'world', damage: 'world', teaching: 'craft', claim: 'power',
 };
 
 const councilWords = /\b(rule|council|custom|constitution|office|law|amend|succession for|seat)\b/i;
@@ -62,6 +62,14 @@ export function markerMilestone(marker: MomentMarker, taught: Set<string>): Mile
     default: return null;
   }
 }
+/** "A custom was founded as Ulka came of age." → "Ulka came of age, and a custom was begun to mark it". */
+export function riteTitle(summary: string) {
+  const match = /^a custom was founded as (.+?) came of age\.?$/i.exec(summary.trim());
+  if (!match) return summary;
+  const names = match[1].split(/\s*,\s*|\s+and\s+/).filter(Boolean);
+  const who = names.length <= 1 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
+  return who + ' came of age, and the family began a custom to mark it';
+}
 /** A beat that is a milestone the journal does not mark as one: a coming-of-age rite, a new technique or kind of place. */
 export function beatMilestone(beat: BeatView): Milestone | null {
   const base = { id: beat.id, year: beat.year, season: beat.season, title: beat.summary ?? beat.kind, record: beat.id };
@@ -71,7 +79,7 @@ export function beatMilestone(beat: BeatView): Milestone | null {
     const kindId = beat.records.find(record => !record.includes(':'));
     return project ? { ...base, fallbacks: [...(kindId ? [kindId] : []), beat.id], title: 'A new kind of building: ' + (beat.summary ?? '').replace(/^a kind the world had never seen:\s*/i, '').replace(/\.$/, ''), record: project, kind: 'invention', weight: 5, effect: 'invention' } : null;
   }
-  if (beat.kind === 'ritual_coming_of_age') return { ...base, kind: 'coming_of_age', weight: 4, effect: 'coming_of_age' };
+  if (beat.kind === 'ritual_coming_of_age') return { ...base, title: riteTitle(base.title), kind: 'coming_of_age', weight: 4, effect: 'coming_of_age' };
   if (/technique/i.test(beat.kind)) return { ...base, kind: 'technique', weight: 4, effect: 'glow' };
   if (beat.kind === 'governance_invented' || beat.kind === 'succession_rewritten') return { ...base, kind: 'council', weight: 4, effect: 'council' };
   return null;
@@ -123,12 +131,23 @@ const usefulTitle = (title?: string | null) => {
   const trimmed = title?.replace(/^\s*era\s+\d+\s*[:·.\-–—]\s*/i, '').trim();
   return trimmed && !/^era\s+\d+\b|\bsummary\b/i.test(trimmed) ? trimmed : null;
 };
+/** The record-built era title without its span: "Years 0 to 24: Ari and Tam build the first wood store" → the headline. */
+export const recordTitle = (title?: string | null) => /^\s*years\s+\d+\s+to\s+\d+\s*:\s*\S/i.test(title ?? '') ? title!.replace(/^\s*years\s+\d+\s+to\s+\d+\s*:\s*/i, '').trim() : null;
 export type EraBand = { era: number; from: number; to: number; title: string; summary: string; narrated: boolean };
-/** Era bands for the timeline: the narrator's title when the run has one, else the era's span. */
+/**
+ * Era bands for the timeline. A curated title (gallery.json, passed in as the era's narration with `curated: true`) wins;
+ * otherwise the title comes from the records, which name people and what they did ("Ari and Tam build the first wood
+ * store"), ahead of the narrator's topic list ("Early settlement growth and grove-edge claims"); the span is the last resort.
+ * The summary is the curated or narrated one, else the one assembled from the records.
+ */
 export function eraBands(eras: EraSummary[]): EraBand[] {
-  return eras.map(era => ({ era: era.era, from: era.from, to: era.to, narrated: !!era.narration,
-    title: usefulTitle(prose(era.narration?.title)) ?? (era.era === 0 ? 'The founding years' : 'Years ' + era.from + ' to ' + era.to),
-    summary: prose(era.narration?.summary ?? era.summary) }));
+  return eras.map(era => {
+    const curated = !!(era.narration as { curated?: boolean } | null)?.curated;
+    const fromRecords = recordTitle(prose(era.title));
+    const title = (curated ? usefulTitle(prose(era.narration?.title)) : null) ?? fromRecords ?? usefulTitle(prose(era.narration?.title))
+      ?? (era.era === 0 ? 'The founding years' : 'Years ' + era.from + ' to ' + era.to);
+    return { era: era.era, from: era.from, to: era.to, narrated: !!era.narration, title, summary: prose(era.narration?.summary ?? era.summary) };
+  });
 }
 
 // ---------------------------------------------------------------- how a moment plays on the map

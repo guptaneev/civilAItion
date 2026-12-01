@@ -68,8 +68,8 @@ test('place history names owners and ends the upkeep of an abandoned place when 
   const world = liveWorld();
   const ruin = placeHistory(world, 'place:ruin')!;
   assert.deepEqual(ruin.ownerNames, ['Cato\'s household']);
-  assert.match(ruin.maintenance[0].text, /^Maintained years 2 to 9 by Cato's household \(abandoned in year 9\)$/);
-  assert.match(placeHistory(world, 'place:hut')!.maintenance[0].text, /to present \(year 10\)/);
+  assert.match(ruin.maintenance[0].text, /^Kept up from year 2 to 9 by Cato's household \(abandoned in year 9\)$/);
+  assert.match(placeHistory(world, 'place:hut')!.maintenance[0].text, /to now \(year 10\)/);
   assert.equal(placeHistory(world, 'place:plan1')!.neverStood, true);
 });
 
@@ -81,6 +81,9 @@ test('eras do not count or tell never-built plans as abandoned places, and title
   const [era] = erasAt(world);
   assert.doesNotMatch(era.summary, /place:|thread:/);
   assert.match(era.title, /^Years 0 to 24: [A-Z]/);
+  // Polish: highlights read as sentences about people, with no record-speak tags.
+  assert.match(era.summary, /^The settlement (began|grew|shrank|held)/);
+  assert.ok(era.highlights.every(item => !/\((agreed|parked|refused)[,)]|seat-\d/.test(item.text)), 'no "(agreed, routine)" or seat ids');
   assert.ok(highlights.some(item => item.text.startsWith('Drier place for Cato\'s household')));
 });
 

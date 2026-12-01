@@ -1,6 +1,7 @@
 import type { World, WorldEvent } from '../contracts/index.ts';
 import type { Place, PlaceSummary, RenderFamily, SettlementProject, Thread, ThreadMessage } from '../contracts/settlement.ts';
 import { describeTerms } from './settlement.ts';
+import { topicTitle } from './settlement-words.ts';
 
 // Read-side helpers for the jump-back: place histories, ranked linked threads, and thread transcripts.
 // Everything is assembled locally from the saved run; browsing never calls the model.
@@ -83,8 +84,8 @@ export function placeHistory(world: World, id: string) {
   // Upkeep of a place that has since been abandoned ended with it, even when no one recorded handing it back.
   const fell = place.status === 'abandoned' ? [...place.history].reverse().find(line => line.kind === 'abandoned')?.year ?? null : null;
   const maintenance = place.maintainers.map(item => ({ ...item,
-    text: 'Maintained years ' + item.from + ' to ' + (item.to ?? (fell !== null ? fell : 'present (year ' + year + ')')) + ' by ' + (world.households?.[item.by.id]?.name ?? world.people?.[item.by.id]?.name ?? item.by.id) +
-      (item.agreement && world.threads?.[item.agreement] ? ' under the agreement in "' + world.threads[item.agreement].topic + '"' : '') +
+    text: 'Kept up from year ' + item.from + ' to ' + (item.to ?? (fell !== null ? fell : 'now (year ' + year + ')')) + ' by ' + (world.households?.[item.by.id]?.name ?? world.people?.[item.by.id]?.name ?? item.by.id) +
+      (item.agreement && world.threads?.[item.agreement] ? ', as agreed in "' + topicTitle(world.threads[item.agreement].topic) + '"' : '') +
       (item.to === null && fell !== null ? ' (abandoned in year ' + fell + ')' : '') }));
   return { place, history: place.history, maintenance, threads, rule: place.access ? world.settlementRules?.[place.access] ?? null : null,
     ownerNames: ownerNames(world, place), neverStood: neverStood(place) };

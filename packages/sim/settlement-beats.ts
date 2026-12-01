@@ -181,8 +181,13 @@ function governanceInvented(ctx: Ctx): Beat[] {
 
 function economy(ctx: Ctx): Beat[] {
   const out: Beat[] = [];
-  for (const kind of Object.values(ctx.kinds)) if (kind.createdBy !== 'founding')
-    out.push(beat('economy', 'new_kind', { year: firstYearOfKind(ctx, kind.id) }, [kind.id, kind.createdBy], [], 'A kind the world had never seen: ' + kind.name + '.'));
+  // A new kind of building is a story beat only once one actually stood (a ruling alone, for a build that stalled and was
+  // given up, invents nothing anyone saw). It is dated to the year the first one was built.
+  for (const kind of Object.values(ctx.kinds)) if (kind.createdBy !== 'founding') {
+    const built = ctx.places.filter(place => (place as Place & { kind?: string }).kind === kind.id && place.built !== null && place.built !== undefined).map(place => place.built!);
+    if (!built.length) continue;
+    out.push(beat('economy', 'new_kind', { year: Math.min(...built) }, [kind.id, kind.createdBy], [], 'A kind the world had never seen: ' + kind.name + '.'));
+  }
   // Specialization: most of a household's standing places share one kind making one non-food output.
   for (const house of Object.keys(ctx.world.households ?? {})) {
     const mine = ctx.places.filter(place => standing(place) && place.owners.some(owner => (owner.kind === 'household' ? owner.id : householdOf(ctx, owner.id)) === house));

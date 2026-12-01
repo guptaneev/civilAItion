@@ -1,12 +1,13 @@
-import { Baby, ChevronLeft, ChevronRight, CloudLightning, DoorOpen, Fence, Flag, Flame, Footprints, GraduationCap, Hammer, Lightbulb, Pause, Play, Sparkles, Sprout, TriangleAlert, Users, Waves } from 'lucide-react';
+import { Baby, Swords, ChevronLeft, ChevronRight, CloudLightning, DoorOpen, Fence, Flag, Flame, Footprints, GraduationCap, Hammer, Lightbulb, Pause, Play, Sparkles, Sprout, TriangleAlert, Users, Waves } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useMemo } from 'react';
+import type { Highlight } from './highlights.ts';
 import type { EraBand, Milestone, MilestoneKind } from './milestones.ts';
 import { milestoneLabels, milestoneTone, nextMilestone, previousMilestone, thinMilestones } from './milestones.ts';
 
 export const milestoneIcons: Record<MilestoneKind, LucideIcon> = {
   invention: Sparkles, build: Hammer, ruin: Fence, birth: Baby, death: Flame, coming_of_age: Sprout, succession: Flag, technique: Lightbulb,
-  arrival: Footprints, departure: DoorOpen, council: Users, flood: Waves, storm: CloudLightning, damage: TriangleAlert, teaching: GraduationCap,
+  arrival: Footprints, departure: DoorOpen, council: Users, flood: Waves, storm: CloudLightning, damage: TriangleAlert, teaching: GraduationCap, claim: Swords,
 };
 const percent = (year: number, horizon: number) => horizon <= 0 ? 0 : Math.max(0, Math.min(100, year / horizon * 100));
 /** Axis labels every 10 or 25 years. */
@@ -17,14 +18,20 @@ const axisYears = (horizon: number) => { const step = horizon > 60 ? 25 : 10; re
  * track), the recorded span and the year scrubber (a native range input, so it works with a keyboard and a screen
  * reader), with previous/next milestone and play-through controls.
  */
-export function Timeline({ year, head, horizon, eras, milestones, playing, change, open, play, compact = false }: {
+export function Timeline({ year, head, horizon, eras, milestones, playing, change, open, play, compact = false, highlights = [], active = null }: {
   year: number; head: number; horizon: number; eras: EraBand[]; milestones: Milestone[]; playing: boolean;
   change: (year: number) => void; open: (milestone: Milestone) => void; play: () => void; compact?: boolean;
+  /** The run's highlights: drawn larger, above everything else, and never thinned away. */
+  highlights?: Highlight[]; active?: string | null;
 }) {
   const span = Math.max(1, horizon, head);
-  const shown = useMemo(() => thinMilestones(milestones.filter(item => item.year <= head), span, compact ? 32 : 70, compact ? 1 : 2), [milestones, head, span, compact]);
+  const featured = useMemo(() => new Set(highlights.map(item => item.id)), [highlights]);
+  // Fewer marks: one per bucket (the heaviest), no minor ones, and never one under a highlight.
+  const shown = useMemo(() => thinMilestones(milestones.filter(item => item.year <= head && item.weight >= 2 && !featured.has(item.id)), span, compact ? 18 : 36, 1),
+    [milestones, head, span, compact, featured]);
   const pins = shown.filter(item => item.weight >= 4);
   const dots = shown.filter(item => item.weight < 4);
+  const stars = highlights.filter(item => item.year <= head);
   const era = eras.find(band => year >= band.from && year <= band.to);
   const previous = previousMilestone(milestones, year), next = nextMilestone(milestones.filter(item => item.year <= head), year);
   return <section className="pv-timeline" aria-label="Timeline" data-year={year}>
@@ -42,9 +49,12 @@ export function Timeline({ year, head, horizon, eras, milestones, playing, chang
         onClick={() => change(band.from)} title={band.title}>{band.era === 0 ? 'Founding' : 'Era ' + (band.era + 1)}</button>)}</nav>
     </div>
     <div className="tl-body">
-      <div className="tl-bands" aria-hidden="true">{eras.map(band => <span key={band.era} className={'tl-band' + (band === era ? ' current' : '') + (band.from > head ? ' future' : '')} data-era={band.era}
+      <div className="tl-bands" aria-hidden="true">{eras.map(band => <span key={band.era} className={'tl-band' + (band.era % 2 ? ' odd' : '') + (band === era ? ' current' : '') + (band.from > head ? ' future' : '')} data-era={band.era}
         style={{ left: percent(band.from, span) + '%', width: (percent(Math.min(band.to + 1, span), span) - percent(band.from, span)) + '%' }}><span>{band.title}</span></span>)}</div>
-      <div className="tl-pins">{pins.map(item => { const Icon = milestoneIcons[item.kind]; return <button type="button" tabIndex={-1} key={item.id} className="tl-pin" data-tone={milestoneTone[item.kind]}
+      <div className="tl-pins">{stars.map(item => { const Icon = milestoneIcons[item.kind]; return <button type="button" tabIndex={-1} key={item.id} className="tl-pin tl-star" data-tone={milestoneTone[item.kind]}
+        data-kind={item.kind} data-milestone={item.id} data-highlight="" aria-current={active === item.id ? 'true' : undefined} style={{ left: percent(item.year, span) + '%' }}
+        title={'Highlight · year ' + item.year + ' · ' + item.reason + ': ' + item.title} aria-label={'Highlight: ' + item.reason + ', year ' + item.year} onClick={() => open(item)}><Icon size={14} strokeWidth={2.3}/></button>; })}
+        {pins.map(item => { const Icon = milestoneIcons[item.kind]; return <button type="button" tabIndex={-1} key={item.id} className="tl-pin" data-tone={milestoneTone[item.kind]}
         data-kind={item.kind} data-milestone={item.id} style={{ left: percent(item.year, span) + '%' }} title={'Year ' + item.year + ' · ' + milestoneLabels[item.kind] + ': ' + item.title}
         aria-label={milestoneLabels[item.kind] + ', year ' + item.year} onClick={() => open(item)}><Icon size={12} strokeWidth={2.2}/></button>; })}</div>
       <div className="tl-track">

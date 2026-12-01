@@ -5,6 +5,7 @@ import type {
 } from '../contracts/settlement.ts';
 import { eraOf, ownersHouseholds } from './settlement.ts';
 import { displayName, isFoundingPlace, neverStood, threadConsequence } from './settlement-history.ts';
+import { householdList, listNames, tidyObject, topicPhrase } from './settlement-words.ts';
 
 /** Founding seats first in their founding order, then granted seats by id. */
 const seatOrder = (a: string, b: string) => {
@@ -29,12 +30,20 @@ export function peopleAt(world: World): { people: PersonSummary[]; seats: SeatSu
   // Seat ids are open (Stream C may grant more than the four founding seats).
   const seatList = Object.keys(s.seats).sort(seatOrder);
   const heirTo = (id: string) => seatList.filter(seat => s.seats[seat]?.heir === id);
+  const arrivals = new Map<string, number>();
+  for (const event of Object.values(world.settlementEvents ?? {})) for (const id of event.people ?? []) {
+    // A newcomer: named by an event, with no parents here and no founding household (the event kind is the world's own words).
+    const person = world.people?.[id];
+    if (person && !person.parents?.length && !person.origin) arrivals.set(id, Math.min(event.year, arrivals.get(id) ?? Infinity));
+  }
   const people = Object.values(world.people ?? {}).filter(person => person.born <= year).map(person => ({
     id: person.id, name: person.name, born: person.born, age: (person.alive ? year : person.died ?? person.left ?? year) - person.born, alive: person.alive, died: person.died, left: person.alive || person.died != null ? null : person.left ?? null,
     generation: person.generation ?? 1, household: person.household, householdName: world.households?.[person.household]?.name ?? person.household, seat: person.seat, roles: person.roles,
     values: person.values, temperament: person.temperament,
     skills: Object.entries(person.skills).map(([name, skill]) => ({ name, level: skill.level, teacher: skill.teacher, teacherName: nameOf(world, skill.teacher), year: skill.year })),
     parents: person.parents, children: person.children, heirTo: heirTo(person.id),
+    // Read-only extras for the family tree (polish): partner, founding household, and a newcomer's arrival year.
+    partner: (person as { agency?: { partner?: string | null } }).agency?.partner ?? null, origin: person.origin ?? null, arrived: arrivals.get(person.id) ?? null,
   }));
   const seats = seatList.map(id => s.seats[id]).filter(Boolean).map(seat => ({ id: seat.id, holder: seat.holder, holderName: nameOf(world, seat.holder), heir: seat.heir ?? null,
     heirName: nameOf(world, seat.heir), history: seat.history }));
@@ -181,17 +190,177 @@ export function spreadAcross(items: EraHighlight[], limit: number): EraHighlight
 export function erasAt(world: World): EraSummary[] {
   const s = world.settlement!;
   const last = Math.min(eraOf(Math.max(0, s.clock.year - (s.clock.season === 0 && s.clock.year > 0 ? 1 : 0))), Math.max(0, Math.ceil(s.settings.years / eraYears) - 1));
+  const titled = new Set<string>();
   return Array.from({ length: last + 1 }, (_, era) => {
     const from = era * eraYears, to = Math.min(from + eraYears, s.settings.years) - 1;
-    const { highlights, counts } = eraHighlights(world, era);
-    const top = highlights.slice(0, 5);
-    // Prose for a reader: each highlight with its year; the record ids stay on the highlights, where the viewer links them.
-    const summary = top.length ? [...top].sort((a, b) => a.year - b.year || a.season - b.season).map(item => sentence(item.text) + ' (year ' + item.year + ').').join(' ') : 'A quiet stretch: nothing of lasting note is recorded.';
+    const { highlights: recorded, counts } = eraHighlights(world, era);
+    // Visitors read each highlight as a sentence about people (readerHighlight); lines that say nothing to a reader are
+    // dropped. The narrator's view keeps the recorded wording (eraHighlights is unchanged).
+    // The same sentence twice (two retries of one plan in one year) is told once.
+    const said = new Set<string>();
+    const read = recorded.map(item => ({ item, reader: readerHighlight(world, item) })).filter(entry => {
+      if (entry.reader === null || said.has(entry.reader.text)) return false;
+      said.add(entry.reader.text);
+      return true;
+    });
+    const highlights = read.map(entry => ({ ...entry.item, text: sentence(entry.reader!.text) }));
+    const top = read.slice(0, 4);
+    // The era's title leads with what changed the place most plainly: a new kind of building, then a build, an agreement,
+    // a change on the council, an outside event; a rule only when nothing else happened.
+    const rank = (entry: (typeof read)[number]) => entry.reader!.lead ?? 9;
+    // An era does not repeat the previous era's title (a place finished in two steps across eras).
+    const lead = [...read.slice(0, 6)].filter(entry => !titled.has(entry.reader!.headline)).sort((a, b) => rank(a) - rank(b))[0];
+    if (lead) titled.add(lead.reader!.headline);
+    const end = Math.min(to, s.clock.year);
+    const start = livingIn(world, Math.max(0, from === 0 ? 0 : from - 1)), finish = livingIn(world, end);
+    const change = era === 0 && from === 0 ? 'The settlement began with ' + livingIn(world, 0) + ' people' + (end > 0 ? ' and had ' + finish + ' by year ' + end : '') + '.'
+      : finish > start ? 'The settlement grew from ' + start + ' to ' + finish + ' people.' : finish < start ? 'The settlement shrank from ' + start + ' to ' + finish + ' people.' : 'The settlement held steady at ' + finish + ' people.';
+    const births = counts.births ? counts.births + (counts.births === 1 ? ' child was born' : ' children were born') : '';
+    const deaths = counts.deaths ? counts.deaths + (counts.deaths === 1 ? ' person died' : ' people died') : '';
+    const life = births || deaths ? ' ' + sentence([births, deaths].filter(Boolean).join(' and ')) + '.' : '';
+    // Prose for a reader: the people count, then the main events in time order; the record ids stay on the highlights.
+    const events = [...top].sort((a, b) => a.item.year - b.item.year || a.item.season - b.item.season).map(entry => sentence(entry.reader!.text) + ' (year ' + entry.item.year + ').');
+    const summary = change + life + (events.length ? ' ' + events.join(' ') : ' Nothing else of lasting note is recorded.');
     const narration = s.narrations?.[era];
     return { era, from, to, complete: s.clock.year > to || world.minute >= world.horizon,
-      title: 'Years ' + from + ' to ' + to + (top[0] ? ': ' + sentence(top[0].text.split(':')[0]) : ''), summary, highlights, counts,
+      title: 'Years ' + from + ' to ' + to + (lead ? ': ' + sentence(lead.reader!.headline) : ''), summary, highlights, counts,
       narration: narration?.summary ? narration : null };
   });
+}
+
+// ---------------------------------------------------------------- era highlights as a reader says them (polish)
+
+/** People living at the end of a year. */
+const livingIn = (world: World, year: number) => Object.values(world.people ?? {})
+  .filter(person => person.born <= year && (person.died == null || person.died > year) && (person.left == null || person.left > year)).length;
+const householdOf = (world: World, person: string | null | undefined) => person ? world.households?.[world.people?.[person]?.household ?? '']?.name ?? null : null;
+/** A place's name inside a sentence: residents' filler words dropped, and lower-cased unless it starts with someone's name. */
+function placeWords(world: World, name: string) {
+  const tidy = tidyObject(name);
+  const first = tidy.split(/\s+/)[0].replace(/[’']s$/, '');
+  const proper = Object.values(world.people ?? {}).some(person => person.name === first) || /^Household of\b/.test(tidy);
+  const text = proper ? tidy : tidy.charAt(0).toLowerCase() + tidy.slice(1);
+  return /\s/.test(text) || proper ? text : 'a ' + text;
+}
+/** Two names, then "and others": a headline names a crowd of builders briefly. */
+const few = (names: string[]) => names.length > 3 ? names.slice(0, 2).join(', ') + ' and others' : listNames(names) || 'The residents';
+/** A rule's wording cut to a readable length. */
+const ruleWords = (text: string, limit = 150) => {
+  const words = text.replace(/^Rule:\s*/i, '').trim().replace(/\s+/g, ' ');
+  return words.length > limit ? words.slice(0, limit).replace(/\s+\S*$/, '').replace(/[.,;:]$/, '') + '…' : words.replace(/\.$/, '');
+};
+const shortWords = (text: string, limit = 64) => text.length > limit ? text.slice(0, limit).replace(/\s+\S*$/, '').replace(/[.,;:]$/, '') + '…' : text.replace(/\.$/, '');
+/** Who took part in a thread, as households (or people, when all share one household). */
+function threadWho(world: World, thread: NonNullable<World['threads']>[string]) {
+  const people = [...new Set([thread.proposer, ...thread.parties])].filter(Boolean);
+  const houses = [...new Set(people.map(id => householdOf(world, id)).filter((name): name is string => !!name))];
+  if (houses.length > 3) return 'the households';
+  if (houses.length > 1) return householdList(houses);
+  const names = people.map(id => nameOf(world, id)!).filter(Boolean);
+  return names.length && names.length <= 3 ? listNames(names) : houses[0] ?? 'the residents';
+}
+/** `lead` ranks a highlight as an era title (lower leads; absent is last). */
+export type ReaderHighlight = { text: string; headline: string; lead?: number };
+/**
+ * One era highlight as a sentence about people ("Ari and Tam built wood stores for Ari's household, the first wood store
+ * anyone here had made"), with a short headline for era titles. Null for a line that tells a reader nothing (a routine
+ * understanding that produced nothing). Read side only.
+ */
+export function readerHighlight(world: World, item: EraHighlight): ReaderHighlight | null {
+  switch (item.kind) {
+    case 'place': {
+      const place = world.places?.[item.record];
+      if (!place) {
+        // A new kind of place or resource the world wrote, told on its own.
+        const kind = /^A new kind of place:\s*([^(]+?)\s*(?:\((.+)\))?$/.exec(item.text);
+        if (kind) return { text: 'A new kind of building appeared: the ' + kind[1].toLowerCase() + (kind[2] ? ' (' + kind[2].charAt(0).toLowerCase() + kind[2].slice(1) + ')' : ''), headline: 'The first ' + kind[1].toLowerCase() };
+        return { text: item.text, headline: shortWords(item.text) };
+      }
+      const name = placeWords(world, displayName(world, place));
+      if (/ built by /.test(item.text)) {
+        const builders = listNames(place.builders.map(id => nameOf(world, id)!).filter(Boolean)) || 'The residents';
+        const kindId = placeKind(world, place.id), kind = kindId ? world.codexKinds?.[kindId] : undefined;
+        const first = !!kind && kind.createdBy !== 'founding' && firstOfKind(world, kindId!) === place.id;
+        const resource = /new resource: ([^)]+)\)/.exec(item.text)?.[1];
+        const kindName = kind?.name.toLowerCase() ?? '';
+        const firstWords = !first ? '' : name.toLowerCase().includes(kindName) ? ', a new kind of building' : ', the first ' + kindName + ' anyone here had made';
+        return { text: builders + ' built ' + name + firstWords + (first && resource ? ' (it also gave them ' + resource.toLowerCase() + ')' : ''),
+          headline: few(place.builders.map(id => nameOf(world, id)!)) + (first ? ' build the first ' + kindName : ' build ' + name), lead: first ? 1 : 2 };
+      }
+      const line = item.text.slice(item.text.indexOf(':') + 1).trim();
+      const Name = sentence(name);
+      if (/^worn down|damag/i.test(line)) return { text: Name + ' was worn down' + (/\d+%/.test(line) ? ' (' + /\d+%/.exec(line)![0] + ' left)' : ''), headline: Name + ' wears down' };
+      if (/fell into ruin/i.test(line)) return { text: Name + ' fell into ruin', headline: Name + ' falls into ruin' };
+      return { text: Name + ' was abandoned' + (line && !/^abandoned$/i.test(line) ? ': ' + line.replace(/^abandoned:\s*/i, '') : ''), headline: Name + ' is abandoned' };
+    }
+    case 'thread': {
+      const thread = world.threads?.[item.record];
+      if (!thread) return { text: item.text, headline: shortWords(item.text) };
+      const terms = thread.revisions.at(-1)?.terms ?? null;
+      const rule = thread.produced.rule ? world.settlementRules?.[thread.produced.rule] : undefined;
+      // A routine understanding with nothing to show for it says nothing to a reader.
+      if (thread.tier === 'routine' && terms?.verb === 'other' && !rule && !thread.produced.place && !thread.produced.project) return null;
+      const { phrase, action } = topicPhrase(thread.topic);
+      const who = threadWho(world, thread);
+      // The rule a thread produced says what was agreed, unless it only repeats the topic ("a grove-edge shelter place").
+      const said = rule ? ruleWords(rule.text, 130) : '';
+      const plain = (text: string) => text.toLowerCase().replace(/\b(?:a|an|the|our|my|their)\b|[^a-z]/g, '');
+      const tail = rule && said.split(/\s+/).length > 6 && !plain(phrase).includes(plain(said)) ? ': "' + said + '"' : '';
+      const ruleVerb = terms && ['set_rule', 'change_rule', 'found_custom', 'form_agreement', 'amend_agreement'].includes(terms.verb);
+      if (ruleVerb && thread.status === 'agreed') {
+        const about = tidyObject(terms!.object).replace(/\s*wording$/i, '');
+        const noun = terms!.verb === 'found_custom' ? 'custom' : terms!.verb.endsWith('agreement') ? 'agreement' : 'rule';
+        const changed = terms!.verb.startsWith('change') || terms!.verb.startsWith('amend');
+        return { text: who + (changed ? ' changed the ' + noun + ' on ' : ' agreed a ' + noun + ' on ') + about + (tail || (rule ? ': "' + said + '"' : '')),
+          headline: (changed ? 'A changed ' : 'A ') + noun + ' on ' + shortWords(about, 50), lead: 5 };
+      }
+      if (!action) {
+        const between = listNames([...new Set([thread.proposer, ...thread.parties])].map(id => nameOf(world, id)!).filter(Boolean).slice(0, 4));
+        const done = thread.status === 'agreed' ? 'settled' : thread.status === 'parked' ? 'left unsettled' : thread.status === 'refused' ? 'not settled' : 'still open';
+        return { text: sentence(phrase) + (between ? ' between ' + between : '') + ' were ' + done + tail, headline: sentence(phrase), lead: 6 };
+      }
+      const lead = thread.status === 'agreed' ? who + ' agreed to ' : thread.status === 'refused' ? who + ' turned down a plan to ' : thread.status === 'parked' ? who + ' talked about a plan to ' : who + ' discussed a plan to ';
+      return { text: lead + phrase + (thread.status === 'parked' ? ', but set it aside' : '') + tail,
+        headline: thread.status === 'agreed' ? sentence(who) + ' agree to ' + shortWords(phrase.split(':')[0], 56) : sentence(shortWords(phrase.split(':')[0], 60)), lead: thread.status === 'agreed' ? 3 : 7 };
+    }
+    case 'rule': {
+      const rule = world.settlementRules?.[item.record];
+      const words = ruleWords(item.text);
+      const houses = rule ? [...new Set(rule.parties.map(id => householdOf(world, id)).filter((name): name is string => !!name))] : [];
+      const who = houses.length > 3 ? 'The households' : houses.length ? householdList(houses) : 'The residents';
+      const changed = rule ? rule.revisions.findIndex(revision => revision.year === item.year) > 0 : false;
+      const noun = rule?.kind === 'custom' ? 'custom' : 'rule';
+      // A short first-person wording ("my coming-of-age path") is a topic, not a rule a reader can quote.
+      if (words.split(/\s+/).length <= 5 && /\b(?:my|our|me|us|I)\b/.test(words))
+        return { text: who + (changed ? ' changed a ' + noun + ' about ' : ' agreed a ' + noun + ' about ') + tidyObject(words), headline: 'A ' + noun + ' about ' + tidyObject(words), lead: 8 };
+      return { text: who + (changed ? ' changed a ' + noun + ': "' : ' agreed a ' + noun + ': "') + words + '"', headline: 'A ' + noun + ': ' + shortWords(words, 56), lead: words.split(/\s+/).length > 6 ? 6 : 8 };
+    }
+    case 'event': {
+      const event = world.settlementEvents?.[item.record];
+      if (event) return { text: event.text.replace(/\.$/, ''), headline: sentence(shortWords(event.text.split(/[,.;:]/)[0], 60)), lead: 4 };
+      const resource = /^A new resource:\s*([^(]+?)\s*(?:\((.+)\))?$/.exec(item.text);
+      if (resource) return { text: 'A new material appeared: ' + resource[1].toLowerCase() + (resource[2] ? ' (' + resource[2].charAt(0).toLowerCase() + resource[2].slice(1) + ')' : ''), headline: 'New material: ' + resource[1].toLowerCase(), lead: 2 };
+      return { text: item.text, headline: shortWords(item.text) };
+    }
+    case 'succession': {
+      const seat = world.settlement?.seats[item.record];
+      const index = seat ? seat.history.findIndex(entry => entry.from === item.year && item.text.startsWith(nameOf(world, entry.holder) ?? '\u0000')) : -1;
+      const entry = index >= 0 ? seat!.history[index] : undefined;
+      if (!entry) return { text: item.text.replace(/\bseat-(\d+)\b/g, 'council seat $1'), headline: shortWords(item.text.replace(/\bseat-(\d+)\b/g, 'council seat $1')) };
+      const name = nameOf(world, entry.holder)!, house = householdOf(world, entry.holder) ?? 'their household';
+      const previous = index > 0 ? nameOf(world, seat!.history[index - 1].holder) : null;
+      const why = entry.reason === 'named heir' ? (previous ? ', who had named them heir' : ', as the named heir')
+        : /oldest adult/.test(entry.reason) ? ', as its oldest adult' : entry.reason && entry.reason !== 'founder' ? ' (' + entry.reason + ')' : '';
+      return { text: name + ' began speaking for ' + house + ' on the council' + (previous ? ' after ' + previous : '') + why, headline: name + ' speaks for ' + house, lead: 4 };
+    }
+    case 'death': {
+      const person = world.people?.[item.record];
+      const spoke = / seat/.test(item.text) && person ? ' (they had spoken for ' + (householdOf(world, person.id) ?? 'their household') + ' on the council)' : '';
+      const age = person && person.died !== null ? ' at ' + (person.died - person.born) : '';
+      return { text: (person?.name ?? item.text.replace(/ died.*$/, '')) + ' died' + age + spoke, headline: (person?.name ?? 'A council member') + ' dies', lead: spoke ? 4 : 8 };
+    }
+    default: return { text: item.text, headline: shortWords(item.text) };
+  }
 }
 
 /** Capitalises the first letter, keeping names as recorded (era titles used to lower-case "Ari" to "ari"). */
@@ -231,7 +400,6 @@ export function shownMomentKind(kind: MomentKind, title: string, verb?: string |
 export function markerOf(event: WorldEvent): MomentMarker {
   return { id: event.moment!.record + '@' + event.scene, kind: shownMomentKind(event.moment!.kind, event.title), record: event.moment!.record, scene: event.scene, year: yearOf(event), season: event.minute % 4, title: event.title };
 }
-const listNames = (names: string[]) => names.length <= 1 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
 /** "Completed: masonry" says who taught whom: "Completed: masonry · Nerin taught Kaga and Ista". */
 export function teachingTitle(title: string, people: Pick<MomentPerson, 'name' | 'part'>[]) {
   const teacher = people.find(person => person.part === 'speaker'), learners = people.filter(person => person.part === 'subject').map(person => person.name);

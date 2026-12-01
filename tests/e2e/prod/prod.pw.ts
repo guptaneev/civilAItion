@@ -18,6 +18,11 @@ async function openRun(page: Page, id: string, query = '') {
   return body;
 }
 const yearOf = async (page: Page) => Number(await page.locator('.pv-timeline').getAttribute('data-year'));
+/** Secondary panels are folded until asked for: open one (no-op when it is already open). */
+async function openFold(page: Page, key: string) {
+  const button = page.locator('#section-' + key + ' h2 button');
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
+}
 
 test('the gallery lists runs with a cover render and a story, and opens a run within seconds', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -136,13 +141,13 @@ test('reduced motion: a milestone shows its result and caption without animating
 test('a place leads back to the decision behind it', async ({ page }) => {
   const id = await firstRun(page);
   await openRun(page, id);
-  await page.getByRole('tab', { name: 'Places' }).click();
+  await openFold(page, 'places');
   const tiles = page.locator('.pv-place-grid button[data-place]');
   await expect(tiles.first()).toBeVisible({ timeout: 15_000 });
   const count = Math.min(await tiles.count(), 12);
   let found = false;
   for (let n = 0; n < count && !found; n++) {
-    await page.getByRole('tab', { name: 'Places' }).click();
+    await openFold(page, 'places');
     if (n > 0) await page.getByRole('button', { name: 'Close place' }).click().catch(() => {});
     await tiles.nth(n).click();
     const card = page.locator('.pv-place-card');

@@ -74,7 +74,7 @@ test('effects for moments opened without a milestone, routes, titles and the sto
   assert.equal(runTitle({ id: 'x', label: 'Study: baseline study-1' }, { titles: { x: 'The High Ground' }, stories: {}, order: [] }), 'The High Ground');
   const line = storyLine({ year: 76, season: 3, horizon: 100, founders: 4, households: 3, living: 61, peak: 61, peakYear: 76, generations: 4, standing: 38, ruins: 4,
     kinds: [{ name: 'a', family: 'dwelling', standing: 3, invented: false }, { name: 'b', family: 'store', standing: 2, invented: true }], births: 75, deaths: 19 });
-  assert.equal(line, '4 founding households grew to 61 people across 4 generations in 76 years; 38 buildings of 2 kinds stand, 4 fell to ruin.');
+  assert.equal(line, 'Four founders grew to 61 people over 4 generations. 38 buildings stand after 76 years, and 4 lie in ruins. They came up with a new kind of building: the b.');
   assert.deepEqual(peakPopulation([{ born: 0, died: 10, left: null }, { born: 5, died: null, left: null }], 20), { peak: 2, year: 5 });
 });
 
@@ -92,11 +92,11 @@ test('the scene is deterministic: land under places matches the map ground, walk
 
 test('recorded prose reads cleanly for visitors: citation lists, record ids, seat ids and a stray foreign word are tidied', () => {
   assert.equal(prose('A rule let Sela keep a shelter. [event:75:0:3, thread:723:6, seat-1, rule:757:89]'), 'A rule let Sela keep a shelter.');
-  assert.equal(prose('In year 68 Osyr took seat-2 as a named heir.'), 'In year 68 Osyr took seat 2 as a named heir.');
+  assert.equal(prose('In year 68 Osyr took seat-2 as a named heir.'), 'In year 68 Osyr took council seat 2 as a named heir.');
   assert.equal(prose('Written by the world for project:17:1.'), 'Written by the world for a project.');
   assert.equal(prose('Ena built a shelter. Households would размест themselves. Ari built a store.'), 'Ena built a shelter. Ari built a store.');
   assert.equal(prose('Steady wood stores (year 20).'), 'Steady wood stores (year 20).');
   assert.equal(prose(null), '');
-  assert.equal(seatLabel('seat-3'), 'Seat 3');
+  assert.equal(seatLabel('seat-3'), 'Council seat 3');
   assert.equal(seatLabel('elder'), 'elder');
 });

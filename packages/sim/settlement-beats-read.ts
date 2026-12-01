@@ -2,6 +2,7 @@ import type { World, WorldEvent } from '../contracts/index.ts';
 import { beatCategories } from '../contracts/settlement.ts';
 import type { Beat, BeatCategory, MomentPlace } from '../contracts/settlement.ts';
 import { detectBeats } from './settlement-beats.ts';
+import { listNames, topicTitle } from './settlement-words.ts';
 import { beatKinds, codexMoment, momentPerson, placeMoment, ruleMoment } from './settlement-read.ts';
 import type { MomentView } from './settlement-read.ts';
 
@@ -46,13 +47,38 @@ export function mergeRepeats(beats: BeatView[]): BeatView[] {
 }
 /** Beat kinds whose summary names no subject; the topics of the threads behind them say what happened. */
 const needsTopic = new Set(['rare_verb', 'ritual_death']);
+/** Rarely used verbs as a reader says them ("found_custom" → "starting a custom"). */
+const rareVerbs: Record<string, string> = { found_custom: 'starting a custom', set_rule: 'setting a rule', change_rule: 'changing a rule', form_agreement: 'making a formal agreement',
+  amend_agreement: 'changing an agreement', end_agreement: 'ending an agreement', take_role: 'taking on a role', hand_over_role: 'handing over a role', refuse_role: 'turning down a role',
+  teach: 'teaching', explore: 'exploring', claim: 'claiming land', repair: 'repairing', repurpose: 'putting a building to new use', move_household: 'moving a household', abandon: 'giving something up',
+  build: 'building', open_trade: 'trading', other: 'other plans' };
+const ordinals = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+/**
+ * A beat's summary in plain words (polish): beats are detected in record-speak ("A rarely used action: found_custom (3 of
+ * 303)", "Kalin (generation 2) amended an inherited rule unopposed."); the timeline and the run page read these.
+ */
 function named(world: World, beat: BeatView): BeatView {
   if (beat.kind === 'custom_outlives_founders') return outlived(world, beat);
+  if (beat.kind === 'contested_claim') {
+    const thread = beat.records.map(id => world.threads?.[id]).find(item => !!item);
+    const what = thread ? /^competing claims on (.+)$/i.exec(thread.topic)?.[1] ?? null : null;
+    const people = beat.people.map(id => world.people?.[id]?.name ?? id);
+    return { ...beat, summary: listNames(people) + (people.length > 2 ? ' all' : ' both') + ' claimed ' + (what ?? 'the same place') + '.' };
+  }
+  if (beat.kind === 'amendment') {
+    const match = /^(.+?) \(generation (\d+)\) amended an inherited rule unopposed\.?$/.exec(beat.summary);
+    if (match) return { ...beat, summary: match[1] + ', of the ' + (ordinals[Number(match[2]) - 1] ?? match[2] + 'th') + ' generation, changed a rule inherited from their elders, and no one objected.' };
+  }
+  if (beat.kind === 'outlier_rule') return { ...beat, summary: beat.summary.replace(/^A rule unlike the others:\s*/i, 'An unusual rule: ').replace(/([^.…])$/, beat.summary.length >= 140 ? '$1…' : '$1.') };
+  if (beat.kind === 'unprecedented_kind') return { ...beat, summary: beat.summary.replace(/^(.+?) is unlike any other kind\.?$/i, (_m, kind: string) => 'The ' + kind.toLowerCase() + ' is unlike any other building here.') };
+  if (beat.kind === 'trade_network') return { ...beat, summary: beat.summary.replace(/^(\d+) trade ventures by (\d+) households\.?$/i, '$2 households made $1 trades with each other.') };
   if (!needsTopic.has(beat.kind)) return beat;
-  const topics = [...new Set(beat.records.map(id => world.threads?.[id]?.topic).filter((topic): topic is string => !!topic))];
-  if (!topics.length) return beat;
+  const topics = [...new Set(beat.records.map(id => world.threads?.[id]?.topic).filter((topic): topic is string => !!topic))].map(topicTitle);
+  const rare = /^A rarely used action: (\w+) \((\d+) of (\d+)\)\.?$/.exec(beat.summary);
+  const lead = rare ? 'Something rarely done here: ' + (rareVerbs[rare[1]] ?? rare[1].replace(/_/g, ' ')) + ' (' + rare[2] + ' of ' + rare[3] + ' plans)' : beat.summary.replace(/\.$/, '');
+  if (!topics.length) return { ...beat, summary: lead + '.' };
   const shown = topics.slice(0, 2).join('; ') + (topics.length > 2 ? '; and ' + (topics.length - 2) + ' more' : '');
-  return { ...beat, summary: beat.summary.replace(/\.$/, '') + ': ' + shown + '.' };
+  return { ...beat, summary: lead + ': ' + shown + '.' };
 }
 
 /**
@@ -64,7 +90,7 @@ function outlived(world: World, beat: BeatView): BeatView {
   if (!rule) return { ...beat, summary: beat.summary.replace(/^A (?=[aeiou])/i, 'An ') };
   const words = rule.text.replace(/^Rule:\s*/i, '').trim().replace(/\s+/g, ' ');
   const phrase = words.length > 90 ? words.slice(0, 90).replace(/\s+\S*$/, '').replace(/[.,;:]$/, '') + '…' : words.replace(/\.$/, '');
-  const noun = ['custom', 'agreement', 'role'].includes(rule.kind) ? rule.kind : rule.kind + ' rule';
+  const noun = ['custom', 'agreement', 'role'].includes(rule.kind) ? rule.kind : ({ access: 'rule on who may use it', ownership: 'rule on who owns it', sharing: 'rule on sharing' } as Record<string, string>)[rule.kind] ?? 'rule';
   return { ...beat, summary: 'The ' + noun + ' "' + phrase + '" still stands after everyone who made it is gone.' };
 }
 

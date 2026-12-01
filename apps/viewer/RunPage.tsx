@@ -1,10 +1,10 @@
-import { ArrowLeft, BookOpen, Bug, Clapperboard, Gavel, GitFork, Home, Landmark, LoaderCircle, MessageSquare, Sparkles, Users, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Bug, ChevronDown, Clapperboard, Gavel, GitFork, Home, Landmark, LoaderCircle, MessageSquare, Sparkles, Sun, Users, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Run } from '../../packages/contracts/index.ts';
 import type { ErasResponse, PeopleResponse, PlaceDetail, ThreadDetail } from '../../packages/contracts/settlement.ts';
 import { settlementBeats, settlementCodex, settlementEras, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlace, settlementPlaceViews, settlementThread } from './api.ts';
 import type { MomentView, PlacesView, PlaceView } from './api.ts';
-import { label, prose } from './display.ts';
+import { historyText, label, prose, roleLabel, statusLabel, threadTitle } from './display.ts';
 import { listRuns, placeName, runFacts, runTitle, loadCuration } from './gallery.ts';
 import type { Curation } from './gallery.ts';
 import type { Effect, Milestone } from './milestones.ts';
@@ -21,6 +21,9 @@ import { Brand, DeveloperLink, ThemeToggle } from './Gallery.tsx';
 import { navigate } from './router.ts';
 import { LivePanel } from './LiveRun.tsx';
 import { ForkFounder } from './ForkFounder.tsx';
+import type { Highlight } from './highlights.ts';
+import { pickHighlights } from './highlights.ts';
+import { HighlightCard, HighlightsStrip } from './Highlights.tsx';
 
 const SettlementMap = lazy(() => import('./SettlementMap.tsx'));
 const message = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback;
@@ -56,7 +59,11 @@ function readQuery() {
   return { year: number('year'), season: number('season'), moment: query.get('moment'), debug: query.get('debug') === '1', play: query.get('play') === '1' };
 }
 
-type Tab = 'story' | 'people' | 'places' | 'codex';
+type Section = 'story' | 'people' | 'places' | 'codex';
+/** A moment on the map; a highlight plays it dramatically (slower camera, vignette, title card). */
+type Playing = MapMoment;
+/** How long a highlight holds the map before the story moves on, in ms. */
+const highlightHold = (moment: MomentView, reduced: boolean) => reduced ? 6500 : ((momentDuration(momentTemplate(moment), moment.lines.length, moment.durationMs) + 1.4) * 1.5 + 1.6) * 1000;
 
 /** The public run page: the settlement as the hero, a timeline with eras and milestones, and the story below. */
 export function RunPage({ id }: { id: string }) {
@@ -83,19 +90,27 @@ export function RunPage({ id }: { id: string }) {
   const eras = useLoad<ErasResponse>(run ? 'eras:' + run.head : null, () => settlementEras(id, run!.head));
   const index = useLoad(run ? 'index:' + run.head : null, () => settlementMomentIndex(id, run!.head));
   const beats = useLoad(run ? 'beats:' + run.head : null, () => settlementBeats(id, run!.head));
-  const [tab, setTab] = useState<Tab>('story');
-  const codex = useLoad(tab === 'codex' ? 'codex:' + view.key : null, () => settlementCodex(id, view.query));
+  // Secondary panels are closed until asked for; the map, the timeline and the "now" card stay in view.
+  const [sections, setSections] = useState<Set<Section>>(() => new Set());
+  const toggleSection = (key: Section, open?: boolean) => setSections(previous => { const next = new Set(previous); if (open ?? !next.has(key)) next.add(key); else next.delete(key); return next; });
+  const openSection = (key: Section) => { toggleSection(key, true); window.setTimeout(() => document.getElementById('section-' + key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
+  const codex = useLoad(sections.has('codex') ? 'codex:' + view.key : null, () => settlementCodex(id, view.query));
   const [debug, setDebug] = useState(initial.debug);
   const laws = useLoad(debug ? 'laws' : null, settlementLaws);
 
   const milestones = useMemo(() => collectMilestones(index.value?.markers ?? [], beats.value?.beats ?? [], headPeople.value?.people ?? [], headYear),
     [index.value, beats.value, headPeople.value, headYear]);
-  // Curated runs may carry hand-written era summaries (public/gallery.json `eras`), shown only where the run's narrator wrote nothing.
+  // Curated runs may carry hand-written era titles and summaries (public/gallery.json `eras`); where one is written it wins over the narrator's.
   const curatedEras = useMemo(() => {
     const written = curation?.eras?.[id];
     if (!eras.value || !written) return eras.value;
-    return { ...eras.value, eras: eras.value.eras.map(era => era.narration || !written[String(era.era)] ? era : { ...era, narration: { ...written[String(era.era)], cites: [] } }) };
+    return { ...eras.value, eras: eras.value.eras.map(era => !written[String(era.era)] ? era : { ...era, narration: { ...written[String(era.era)], cites: [] } }) };
   }, [eras.value, curation, id]);
+  // The run's most dramatic moments: a curated list (public/gallery.json `highlights`) or picked from its records.
+  const highlights = useMemo(() => pickHighlights(milestones, beats.value?.beats ?? [], headPeople.value?.people ?? [],
+    { until: headYear, curated: (curation as (Curation & { highlights?: Record<string, string[]> }) | null)?.highlights?.[id] }),
+  [milestones, beats.value, headPeople.value, headYear, curation, id]);
+  const highlightIds = useMemo(() => new Set(highlights.map(item => item.id)), [highlights]);
   const bands = useMemo(() => eraBands(curatedEras?.eras ?? []), [curatedEras]);
   const shown = places.value;
   const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, {}) : [], [people.value, shown]);
@@ -107,13 +122,14 @@ export function RunPage({ id }: { id: string }) {
   const weather = { flood: yearMilestones.some(item => item.kind === 'flood'), rain: yearMilestones.some(item => item.kind === 'storm' || item.kind === 'flood') };
 
   // ---------------------------------------------------------------- moments and milestones
-  const [playing, setPlaying] = useState<MapMoment | null>(null);
+  const [playing, setPlaying] = useState<Playing | null>(null);
   const [active, setActive] = useState<Milestone | null>(null);
   const serial = useRef(0);
   const openMilestone = useCallback(async (milestone: Milestone, options: { pin?: boolean; follow?: boolean } = {}) => {
     const mine = ++serial.current;
     if (options.pin !== false) setPinned(pinYear(milestone.year, headYear));
     setActive(milestone);
+    const dramatic = highlightIds.has(milestone.id);
     // A person's moments can take a second to load: never leave the previous milestone's card over the new year.
     setPlaying(previous => previous && previous.moment.year === milestone.year ? previous : null);
     try {
@@ -129,9 +145,9 @@ export function RunPage({ id }: { id: string }) {
       // A milestone dated by its decision (a new kind agreed in year 2) can play the build that finished later (year 4):
       // follow the moment forward so the map and the caption show the same year.
       if (moment && options.pin !== false && options.follow !== false && moment.year > milestone.year) setPinned(pinYear(moment.year, headYear));
-      if (moment) setPlaying(previous => ({ moment: moment!, run: (previous?.run ?? 0) + 1, effect: milestone.effect, label: milestoneLabels[milestone.kind] }));
+      if (moment) setPlaying(previous => ({ moment: moment!, run: (previous?.run ?? 0) + 1, effect: milestone.effect, label: milestoneLabels[milestone.kind], dramatic }));
     } catch (failure) { if (serial.current === mine) setError(message(failure, 'The moment could not load.')); }
-  }, [id, headYear, headPeople.value, shown]);
+  }, [id, headYear, headPeople.value, shown, highlightIds]);
   const playRecord = useCallback(async (record: string, inYear: number | null, effect?: Effect) => {
     try {
       const found = await settlementMoments(id, { record });
@@ -144,9 +160,31 @@ export function RunPage({ id }: { id: string }) {
       return true;
     } catch { return false; }
   }, [id, headYear]);
-  const closeMoment = () => { serial.current++; setPlaying(null); setActive(null); };
+  const [tour, setTour] = useState<number | null>(null);
+  const closeMoment = () => { serial.current++; setPlaying(null); setActive(null); setTour(null); };
   // While a moment plays the map shows its recorded season; the switch follows.
   const shownSeason = playing ? playing.moment.season % 4 : season;
+
+  // ---------------------------------------------------------------- play the story: the highlights in order
+  const featured: Highlight | null = active && playing?.dramatic ? highlights.find(item => item.id === active.id) ?? null : null;
+  const featuredIndex = featured ? highlights.indexOf(featured) : -1;
+  // The map is the stage: bring it into view when a highlight starts from the strip below it.
+  const showStage = () => { const hero = document.querySelector('.pv-hero'); if (hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); };
+  const playHighlight = (item: Highlight) => { setHistory(false); scrubbing.current = false; showStage(); void openMilestone(item); };
+  const startTour = (from = 0) => { if (!highlights.length) return; setHistory(false); scrubbing.current = false; showStage(); setTour(from); };
+  useEffect(() => {
+    if (tour === null) return;
+    const item = highlights[tour];
+    if (!item) { setTour(null); return; }
+    void openMilestone(item);
+  }, [tour]);
+  useEffect(() => {
+    if (tour === null || !playing?.dramatic || active?.id !== highlights[tour]?.id) return;
+    const timer = window.setTimeout(() => setTour(n => n === null ? null : n + 1 < highlights.length ? n + 1 : null), highlightHold(playing.moment, reducedMotion));
+    return () => window.clearTimeout(timer);
+  }, [tour, playing?.run]);
+  const nextHighlight = featuredIndex >= 0 && featuredIndex + 1 < highlights.length
+    ? () => { if (tour !== null) setTour(featuredIndex + 1); else playHighlight(highlights[featuredIndex + 1]); } : null;
 
 
   // A moment named in the link plays once the milestones are known.
@@ -185,7 +223,7 @@ export function RunPage({ id }: { id: string }) {
     }, 520);
     return () => window.clearTimeout(timer);
   }, [year, head.value]);
-  const scrub = (next: number) => { scrubbing.current = true; if (playing) closeMoment(); setPinned(pinYear(next, headYear)); };
+  const scrub = (next: number) => { scrubbing.current = true; if (playing || tour !== null) closeMoment(); setPinned(pinYear(next, headYear)); };
   const jump = (next: number) => { scrubbing.current = false; closeMoment(); setPinned(pinYear(next, headYear)); };
 
   // ---------------------------------------------------------------- play through the years
@@ -206,6 +244,7 @@ export function RunPage({ id }: { id: string }) {
   const togglePlay = () => {
     if (history) { setHistory(false); return; }
     closeMoment();
+    setTour(null);
     if (year >= headYear) { scrubbing.current = false; setPinned(0); }
     setHistory(true);
   };
@@ -253,10 +292,11 @@ export function RunPage({ id }: { id: string }) {
   return <div className="pv pv-page pv-run" data-ready={ready}>
     <TopBar title={title} debug={debug} toggleDebug={() => setDebug(on => !on)}/>
     {error && <div className="pv-notice" role="alert">{error}<button type="button" aria-label="Dismiss" onClick={() => setError('')}><X size={14}/></button></div>}
-    <section className="pv-hero" aria-label="Settlement">
+    <section className="pv-hero" aria-label="Settlement" data-dramatic={playing?.dramatic && !reducedMotion ? 'true' : undefined} data-highlight={featured?.id}
+      data-tone={featured ? milestoneTone[featured.kind] : undefined}>
       <Suspense fallback={<HeroPlaceholder/>}>
         {shown ? <SettlementMap variant="hero" places={shown.places} villagers={villagers} households={households} year={year} subtitle={whenLabel(shown.year, shown.season)}
-          selected={selected} select={place => { setSelected(place); setTab('places'); }} reducedMotion={reducedMotion} season={season} weather={weather}
+          selected={selected} select={place => { setSelected(place); openSection('places'); }} reducedMotion={reducedMotion} season={season} weather={weather}
           playing={playing} closeMoment={closeMoment} replayMoment={() => setPlaying(previous => previous && { ...previous, run: previous.run + 1 })} onReady={() => setReady(true)}>
           <div className="pv-hero-title" data-occludes="">
             <p className="pv-kicker">{run ? placeName(run) : ''}{run?.mode === 'recorded' ? ' · recorded' : ''}</p>
@@ -269,44 +309,58 @@ export function RunPage({ id }: { id: string }) {
               {facts && facts.ruins > 0 && <li><strong>{facts.ruins}</strong> ruins</li>}
             </ul>
           </div>
-          <div className="pv-lens" data-occludes="" role="group" aria-label="Season shown">
-            {seasonNames.map((name, n) => <button type="button" key={name} aria-pressed={shownSeason === n} data-season={name}
-              title={n === recordedSeason ? 'The recorded season of this snapshot' : 'Show the year in ' + name}
-              onClick={() => setLens(n === recordedSeason ? null : n)}>{name}{n === recordedSeason ? <i aria-label="recorded"/> : null}</button>)}
-          </div>
+          <details className="pv-lens" data-occludes="">
+            <summary aria-label={'Season shown: ' + seasonNames[shownSeason]} title="Show the year in another season"><Sun size={13}/><span>{seasonNames[shownSeason]}</span><ChevronDown size={13}/></summary>
+            <div role="group" aria-label="Season shown">
+              {seasonNames.map((name, n) => <button type="button" key={name} aria-pressed={shownSeason === n} data-season={name}
+                title={n === recordedSeason ? 'The recorded season of this snapshot' : 'Show the year in ' + name}
+                onClick={event => { setLens(n === recordedSeason ? null : n); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); }}>{name}{n === recordedSeason ? <i aria-label="recorded"/> : null}</button>)}
+            </div>
+          </details>
+          {featured && !reducedMotion && <div className="pv-vignette" aria-hidden="true"/>}
+          {featured && <HighlightCard key={featured.id} item={featured} moment={playing?.moment ?? null} people={headPeople.value?.people ?? []} index={featuredIndex} total={highlights.length} touring={tour !== null}
+            next={nextHighlight} stop={closeMoment}/>}
         </SettlementMap> : <HeroPlaceholder/>}
       </Suspense>
     </section>
     <div className="pv-timeline-wrap">
       <Timeline year={year} head={headYear} horizon={run?.settlement?.years ?? headYear} eras={bands} milestones={milestones} playing={history}
-        change={scrub} open={milestone => { setHistory(false); void openMilestone(milestone); }} play={togglePlay}/>
+        highlights={highlights} active={active?.id ?? null}
+        change={scrub} open={milestone => { setHistory(false); setTour(null); void openMilestone(milestone); }} play={togglePlay}/>
+      <HighlightsStrip highlights={highlights} active={featured?.id ?? null} touring={tour !== null} play={() => startTour(0)} stop={closeMoment}
+        open={item => { setTour(null); playHighlight(item); }}/>
       {run?.mode === 'live' && <LivePanel key={run.id} run={run} headYear={headYear} horizon={run.settlement?.years ?? headYear} autoplay={initial.play}
         follow={next => setLiveHead(previous => previous === null || next > previous ? next : previous)} open={(record, inYear) => void playRecord(record, inYear)}/>}
     </div>
     <main className="pv-content">
       <div className="pv-main-col">
-        <div className="pv-tabs" role="tablist" aria-label="About this settlement">
-          {([['story', 'Story', BookOpen], ['people', 'People', Users], ['places', 'Places', Landmark], ['codex', 'How it works', Sparkles]] as const).map(([key, text, Icon]) =>
-            <button type="button" role="tab" key={key} id={'tab-' + key} aria-selected={tab === key} aria-controls={'panel-' + key} onClick={() => setTab(key)}><Icon size={15}/> {text}</button>)}
+        <ThisYear year={year} era={era ?? null} milestones={yearMilestones} active={active} open={milestone => { setTour(null); void openMilestone(milestone); }}
+          previous={previousMilestone(milestones, year)} next={nextMilestone(milestones.filter(item => item.year <= headYear), year)}/>
+        <div className="pv-sections">
+          <Fold id="story" title="The story, era by era" hint={bands.length ? bands.filter(band => band.from <= headYear).length + ' eras' : ''} icon={BookOpen} open={sections.has('story')} toggle={() => toggleSection('story')}>
+            <Story eras={curatedEras ?? null} bands={bands} year={year} head={headYear} jump={jump}
+              open={(record, inYear) => { if (record.startsWith('place:')) { setSelected(record); openSection('places'); return; } void playRecord(record, inYear); }}/>
+          </Fold>
+          <Fold id="people" title="People and families" hint={living ? living + ' living in year ' + year : ''} icon={Users} open={sections.has('people')} toggle={() => toggleSection('people')}>
+            {people.value ? <div className="pv-legacy"><PeopleView data={people.value} openRecord={record => void playRecord(record, null)}
+              locate={place => { setSelected(place); toggleSection('places', true); document.querySelector('.pv-hero')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); }}/></div> : <Loading what="people"/>}
+          </Fold>
+          <Fold id="places" title="Places" hint={facts ? facts.standing + ' standing' + (facts.ruins ? ', ' + facts.ruins + ' ruins' : '') : ''} icon={Landmark} open={sections.has('places')} toggle={() => toggleSection('places')}>
+            {selected ? <PlaceCard save={id} place={selected} at={shown?.revision} view={shown?.places.find(place => place.id === selected) ?? null}
+              close={() => setSelected(null)} jump={jump} playRecord={playRecord}/>
+              : shown ? <PlaceGrid places={shown.places} select={setSelected}/> : <Loading what="places"/>}
+          </Fold>
+          <Fold id="codex" title="How it works" hint="the kinds of places and skills this world invented" icon={Sparkles} open={sections.has('codex')} toggle={() => toggleSection('codex')}>
+            <div className="pv-legacy"><CodexPanel codex={codex.value} error={codex.error} play={record => void playRecord(record, null)} open={record => void playRecord(record, null)}/></div>
+          </Fold>
         </div>
-        <div className="pv-tab-panel" role="tabpanel" id={'panel-' + tab} aria-labelledby={'tab-' + tab}>
-          {tab === 'story' && <Story eras={curatedEras ?? null} bands={bands} year={year} head={headYear} jump={jump}
-            open={(record, inYear) => { if (record.startsWith('place:')) { setSelected(record); setTab('places'); return; } void playRecord(record, inYear); }}/>}
-          {tab === 'people' && (people.value ? <div className="pv-legacy"><PeopleView data={people.value} openRecord={record => void playRecord(record, null)}/></div> : <Loading what="people"/>)}
-          {tab === 'places' && (selected ? <PlaceCard save={id} place={selected} at={shown?.revision} view={shown?.places.find(place => place.id === selected) ?? null}
-            close={() => setSelected(null)} jump={jump} playRecord={playRecord}/>
-            : shown ? <PlaceGrid places={shown.places} select={setSelected}/> : <Loading what="places"/>)}
-          {tab === 'codex' && <div className="pv-legacy"><CodexPanel codex={codex.value} error={codex.error} play={record => void playRecord(record, null)} open={record => void playRecord(record, null)}/></div>}
-        </div>
+      </div>
+      <aside className="pv-side">
         {run?.mode === 'recorded' && <section className="pv-card pv-what-if" aria-label="Fork this run">
           <h2>What if one founder were different?</h2>
           <p className="pv-muted">Change a founder and let the residents write a new history, on your own OpenAI key.</p>
           <button type="button" className="pv-button" onClick={() => setForking(true)}><GitFork size={15}/> Change a founder</button>
         </section>}
-      </div>
-      <aside className="pv-side">
-        <ThisYear year={year} milestones={yearMilestones} active={active} open={milestone => void openMilestone(milestone)}
-          previous={previousMilestone(milestones, year)} next={nextMilestone(milestones.filter(item => item.year <= headYear), year)}/>
         {debug && <DebugPanel run={run} view={shown} head={head.value} milestones={milestones.length} markers={index.value?.markers.length ?? 0} laws={laws}/>}
       </aside>
     </main>
@@ -333,16 +387,35 @@ function HeroPlaceholder() {
 }
 const Loading = ({ what }: { what: string }) => <p className="pv-muted"><LoaderCircle className="spin" size={15}/> Loading {what}…</p>;
 
-function ThisYear({ year, milestones, active, open, previous, next }: { year: number; milestones: Milestone[]; active: Milestone | null; open: (milestone: Milestone) => void;
-  previous: Milestone | null; next: Milestone | null }) {
-  const shown = [...milestones].sort((a, b) => b.weight - a.weight).slice(0, 8);
-  const item = (milestone: Milestone) => { const Icon = milestoneIcons[milestone.kind]; return <li key={milestone.id}>
+/** A secondary panel, closed until asked for. */
+function Fold({ id, title, hint, icon: Icon, open, toggle, children }: { id: string; title: string; hint?: string; icon: typeof Users; open: boolean; toggle: () => void; children: React.ReactNode }) {
+  return <section className="pv-fold" id={'section-' + id} data-open={open}>
+    <h2><button type="button" aria-expanded={open} aria-controls={'fold-' + id} onClick={toggle}>
+      <Icon size={16}/><span className="pv-fold-title">{title}</span>{hint && <small>{hint}</small>}<ChevronDown size={16} className="pv-fold-chevron"/></button></h2>
+    {open && <div className="pv-fold-body" id={'fold-' + id} role="region" aria-label={title}>{children}</div>}
+  </section>;
+}
+
+/** What is happening now: the year, its era in a few lines, and the year's milestones. */
+function ThisYear({ year, era, milestones, active, open, previous, next }: { year: number; era: ReturnType<typeof eraBands>[number] | null; milestones: Milestone[]; active: Milestone | null;
+  open: (milestone: Milestone) => void; previous: Milestone | null; next: Milestone | null }) {
+  // One line per distinct event (three plans given up in one year read once, "3 times"); plans that never stood sink below real events.
+  const groups = new Map<string, { milestone: Milestone; times: number }>();
+  for (const milestone of milestones) {
+    const key = milestone.kind + '|' + prose(milestone.title);
+    const group = groups.get(key);
+    if (group) group.times++; else groups.set(key, { milestone, times: 1 });
+  }
+  const minor = (milestone: Milestone) => milestone.kind === 'ruin' && /^(abandoned site|failed|gave up)/i.test(milestone.title) ? 1 : 0;
+  const shown = [...groups.values()].sort((a, b) => minor(a.milestone) - minor(b.milestone) || b.milestone.weight - a.milestone.weight).slice(0, 5);
+  const item = ({ milestone, times }: { milestone: Milestone; times: number }) => { const Icon = milestoneIcons[milestone.kind]; return <li key={milestone.id}>
     <button type="button" className="pv-milestone" data-tone={milestoneTone[milestone.kind]} aria-current={active?.id === milestone.id ? 'true' : undefined} data-milestone={milestone.id} onClick={() => open(milestone)}>
-      <span className="pv-milestone-icon"><Icon size={14}/></span><span><small>{milestoneLabels[milestone.kind]} · year {milestone.year}, {seasonNames[milestone.season % 4]}</small><strong>{prose(milestone.title)}</strong></span>
+      <span className="pv-milestone-icon"><Icon size={14}/></span><span><small>{milestoneLabels[milestone.kind]} · {seasonNames[milestone.season % 4]}</small><strong>{prose(milestone.title)}{times > 1 ? <span className="pv-times"> · {times} times</span> : null}</strong></span>
       <Clapperboard size={14} className="pv-play-hint" aria-hidden="true"/></button></li>; };
-  return <section className="pv-card" aria-label={'Milestones in year ' + year}>
-    <h2>Year {year}</h2>
-    {shown.length ? <ul className="pv-milestones">{shown.map(item)}</ul> : <p className="pv-muted">No milestone this year.</p>}
+  return <section className="pv-card pv-now" aria-label={'What is happening in year ' + year}>
+    <header><p className="pv-kicker">What's happening now</p><h2>Year {year}{era ? <span> · {era.title}</span> : null}</h2></header>
+    {era?.summary && <p className="pv-now-era">{era.summary}</p>}
+    {shown.length ? <ul className="pv-milestones">{shown.map(item)}</ul> : <p className="pv-muted">Nothing marked this year. Step to the next milestone, or play the story.</p>}
     <div className="pv-jumps">
       {previous && <button type="button" className="pv-link" onClick={() => open(previous)}>← {milestoneLabels[previous.kind]}, year {previous.year}</button>}
       {next && <button type="button" className="pv-link" onClick={() => open(next)}>{milestoneLabels[next.kind]}, year {next.year} →</button>}
@@ -361,7 +434,7 @@ function Story({ eras, bands, year, head, jump, open }: { eras: ErasResponse | n
       <p>{band?.summary ?? prose(era.summary)}</p>
       <ul className="pv-counts">{era.counts.built > 0 && <li>{era.counts.built} built</li>}{era.counts.births > 0 && <li>{era.counts.births} born</li>}
         {era.counts.deaths > 0 && <li>{era.counts.deaths} died</li>}{era.counts.rules > 0 && <li>{era.counts.rules} rules</li>}{era.counts.successions > 0 && <li>{era.counts.successions} successions</li>}</ul>
-      {era.highlights.length > 0 && <ul className="pv-highlights">{era.highlights.slice(0, 4).map(highlight => <li key={highlight.record + highlight.year}>
+      {era.highlights.length > 0 && <ul className="pv-highlights">{era.highlights.slice(0, 4).sort((a, b) => a.year - b.year).map(highlight => <li key={highlight.record + highlight.year}>
         <button type="button" className="pv-link" onClick={() => open(highlight.record, highlight.year)}><span className="pv-when">Year {highlight.year}</span> {prose(highlight.text)}</button></li>)}</ul>}
       <button type="button" className="pv-button subtle" onClick={() => jump(era.from)} disabled={current && year === era.from}>Go to year {era.from}</button>
     </li>;
@@ -406,12 +479,12 @@ function PlaceCard({ save, place, at, view, close, jump, playRecord }: { save: s
     {detail.error && <p className="pv-muted">{detail.error}</p>}
     {decision && <section className="pv-decision">
       <h4><Gavel size={14}/> The decision behind it</h4>
-      <p><strong>{decision.topic}</strong><br/><small>{label(decision.role)} · {decision.status} · {decision.parties.length} {decision.parties.length === 1 ? 'party' : 'parties'}{opened ? ' · opened ' + whenLabel(opened.year, opened.season) : ''}</small></p>
+      <p><strong>{threadTitle(decision.topic)}</strong><br/><small>{roleLabel(decision.role)} · {statusLabel(decision.status)} · {decision.parties.length} {decision.parties.length === 1 ? 'party' : 'parties'}{opened ? ' · opened ' + whenLabel(opened.year, opened.season) : ''}</small></p>
       <button type="button" className="pv-button" onClick={() => void goToDecision()} data-decision={decision.id}><MessageSquare size={14}/> Go back to the decision{opened ? ' · year ' + opened.year : ''}</button>
     </section>}
     {thread && <div className="pv-legacy pv-thread"><ThreadView detail={thread}/></div>}
     {value && value.history.length > 0 && <details className="pv-history"><summary>History · {value.history.length} entries</summary>
-      <ol>{value.history.slice(-12).map((line, n) => <li key={n}><span className="pv-when">{whenLabel(line.year, line.season)}</span> {line.text}</li>)}</ol></details>}
+      <ol>{value.history.slice(-12).map((line, n) => <li key={n}><span className="pv-when">{whenLabel(line.year, line.season)}</span> {historyText(line.text)}</li>)}</ol></details>}
   </article>;
 }
 

@@ -496,7 +496,8 @@ export type Baked = { mesh: THREE.Mesh; ranges: { end: number; place: string }[]
  * `group` can stay in the scene: meshes that animate, glow or are see-through (`userData.live`, emissive, transparent)
  * and the `exclude`d place (a moment animating it) stay on layer 0 and draw as themselves.
  */
-export function bake(group: THREE.Group, exclude?: string | null): { baked: Baked | null; live: THREE.Object3D[] } {
+export function bake(group: THREE.Group, exclude?: string | null | ReadonlySet<string>): { baked: Baked | null; live: THREE.Object3D[] } {
+  const excluded = (place: unknown) => typeof exclude === 'string' ? place === exclude : !!exclude && typeof place === 'string' && exclude.has(place);
   group.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [], ranges: Baked['ranges'] = [], live: THREE.Object3D[] = [];
   let triangles = 0;
@@ -510,7 +511,7 @@ export function bake(group: THREE.Group, exclude?: string | null): { baked: Bake
     for (let up: THREE.Object3D | null = object; up && up !== group; up = up.parent) { if (!up.visible) { skip = true; break; } if (up.userData.live) liveRoot = up; }
     if (skip) return;
     if (liveRoot) { if (!live.includes(liveRoot)) live.push(liveRoot); return; }
-    if (exclude && object.userData.place === exclude) return;
+    if (excluded(object.userData.place)) return;
     const material = object.material as THREE.MeshStandardMaterial;
     if (material.transparent || (material.emissive && material.emissive.getHex() !== 0)) { live.push(object); return; }
     object.layers.set(1);
@@ -545,14 +546,53 @@ export function bakedPlace(baked: Baked, face: number) {
 
 // ---------------------------------------------------------------- villagers who walk between home and work
 
-export type Walker = { id: string; color: string; child: boolean; elder: boolean; home: [number, number]; work: [number, number] | null; seed: number };
-const dayLength = 26;
-/** Instanced villagers: adults walk to their work place and back on a day loop; children play near home; elders sit out. */
+export type Walker = { id: string; color: string; child: boolean; elder: boolean; home: [number, number]; work: [number, number] | null; seed: number;
+  /** The way from home to work round the buildings (home first, work last); the straight line when absent. */
+  route?: [number, number][];
+  /** The place they work at (for the map's tooltips). */
+  place?: string };
+/** Walking speed in world units a second (an adult; elders and children are slower), whatever the distance. */
+export const walkSpeed = 1.05;
+/** The longest step the crowd's clock takes: after a hidden tab or a stalled frame the walkers resume, they never sprint. */
+export const maxStep = .1;
+/** Two walkers keep at least this far apart (body to body). */
+export const walkerSpacing = .46;
+type Shape = { x: number; z: number; r: number; solid: boolean };
+type Shown = { walker: Walker; x: number; z: number; scale: number;
+  /** A year change: glide from where they stood (a short way) or fade out there and in at the new place (a long way). */
+  from?: { x: number; z: number; start: number; glide: boolean };
+  born: number; gone?: number; hidden: boolean };
+const routeOf = (walker: Walker): [number, number][] => walker.route && walker.route.length >= 2 ? walker.route : walker.work ? [walker.home, walker.work] : [walker.home];
+const along = (route: [number, number][], distance: number) => {
+  for (let n = 1; n < route.length; n++) {
+    const [ax, az] = route[n - 1], [bx, bz] = route[n], step = Math.hypot(bx - ax, bz - az);
+    if (distance <= step || n === route.length - 1) {
+      const k = step < 1e-9 ? 1 : Math.max(0, Math.min(1, distance / step));
+      return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, facing: Math.atan2(bx - ax, bz - az) };
+    }
+    distance -= step;
+  }
+  return { x: route[0][0], z: route[0][1], facing: 0 };
+};
+/**
+ * Instanced villagers: adults walk to their work place and back at a steady pace along a route round the buildings;
+ * children play near home; elders sit out. Positions are a pure function of the crowd's clock; the clock advances by the
+ * frame time capped at `maxStep`, so a stalled frame or a hidden tab never makes anyone sprint. When the year changes,
+ * a walker who moved a little glides there; one who moved across the map fades out and back in; the newly born or
+ * arrived fade in and the dead or departed fade out.
+ */
 export class Crowd {
   readonly group = new THREE.Group();
   private bodies: THREE.InstancedMesh; private heads: THREE.InstancedMesh;
   walkers: Walker[] = [];
   hidden = new Set<string>();
+  /** Footprints people walk round and are pushed out of. */
+  obstacles: Shape[] = [];
+  private shown = new Map<string, Shown>();
+  private order: string[] = [];
+  private colored = '';
+  clock = 0;
+  private last: number | null = null;
   constructor(capacity = 256) {
     const body = new THREE.CylinderGeometry(.13, .22, .56, 6); body.translate(0, .28, 0);
     const head = new THREE.IcosahedronGeometry(.14, 0); head.translate(0, .68, 0);
@@ -569,50 +609,136 @@ export class Crowd {
       old.removeFromParent();
       this[key] = next; this.group.add(next);
     }
+    this.colored = '';
   }
-  set(walkers: Walker[]) {
-    if (walkers.length > this.bodies.instanceMatrix.count) this.capacity(Math.ceil(walkers.length * 1.5));
+  /** The walkers of a new year. Who stays keeps their place in the crowd and moves there smoothly. */
+  set(walkers: Walker[], obstacles: Shape[] = this.obstacles) {
+    const now = this.clock, fresh = this.shown.size === 0 && this.last === null;
+    this.obstacles = obstacles;
+    const next = new Set(walkers.map(walker => walker.id));
+    for (const walker of walkers) {
+      const kept = this.shown.get(walker.id);
+      if (!kept) { this.shown.set(walker.id, { walker, x: walker.home[0], z: walker.home[1], scale: fresh ? 1 : 0, born: fresh ? -Infinity : now, hidden: false }); continue; }
+      const target = Crowd.at(walker, now);
+      const far = Math.hypot(target.x - kept.x, target.z - kept.z) > 2.2;
+      kept.walker = walker; kept.gone = undefined;
+      if (kept.scale > .01) kept.from = { x: kept.x, z: kept.z, start: now, glide: !far };
+    }
+    for (const [id, kept] of this.shown) if (!next.has(id) && kept.gone === undefined) kept.gone = now;
     this.walkers = walkers;
-    this.bodies.count = this.heads.count = walkers.length;
-    walkers.forEach((walker, i) => {
+    this.reorder();
+  }
+  private reorder() {
+    this.order = [...this.shown.keys()];
+    if (this.order.length > this.bodies.instanceMatrix.count) this.capacity(Math.ceil(this.order.length * 1.5));
+    this.bodies.count = this.heads.count = this.order.length;
+  }
+  private paint() {
+    const key = this.order.join('|');
+    if (key === this.colored) return;
+    this.colored = key;
+    this.order.forEach((id, i) => {
+      const walker = this.shown.get(id)!.walker;
       this.bodies.setColorAt(i, new THREE.Color(walker.color));
       this.heads.setColorAt(i, color(walker.elder ? 0xdcd8d2 : 0xf0d9bd));
     });
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true;
     if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
   }
-  /** Where a walker is at time t (seconds): deterministic. */
+  /** Where a walker is at time t (seconds of the crowd's clock): deterministic, at a steady walking speed. */
   static at(walker: Walker, t: number): { x: number; z: number; moving: boolean; facing: number } {
     const [hx, hz] = walker.home;
     if (walker.child) {
-      const a = t * .6 + walker.seed * 6.28, r = .5 + .3 * Math.sin(t * .37 + walker.seed * 9);
-      return { x: hx + Math.cos(a) * r, z: hz + Math.sin(a) * r * .7, moving: true, facing: a + Math.PI / 2 };
+      // Play in a small loop by the door at about half walking pace.
+      const a = t * .55 + walker.seed * 6.28, r = .45 + .2 * Math.sin(t * .3 + walker.seed * 9);
+      return { x: hx + Math.cos(a) * r, z: hz + .25 + Math.sin(a) * r * .7, moving: true, facing: a + Math.PI / 2 };
     }
     if (!walker.work || walker.elder) return { x: hx, z: hz, moving: false, facing: walker.seed * 6 };
-    const [wx, wz] = walker.work;
-    const phase = ((t / dayLength + walker.seed) % 1 + 1) % 1;
-    // 0 to .12 at home, .12 to .32 walk out, .32 to .62 at work, .62 to .82 walk home, then home.
-    const toward = Math.atan2(wx - hx, wz - hz);
-    const off = (Math.sin(walker.seed * 40) * .5);
-    if (phase < .12) return { x: hx, z: hz, moving: false, facing: toward };
-    if (phase < .32) { const k = smooth((phase - .12) / .2); return { x: lerp(hx, wx + off, k), z: lerp(hz, wz + .9, k), moving: true, facing: toward }; }
-    if (phase < .62) return { x: wx + off, z: wz + .9, moving: false, facing: toward + Math.PI };
-    if (phase < .82) { const k = smooth((phase - .62) / .2); return { x: lerp(wx + off, hx, k), z: lerp(wz + .9, hz, k), moving: true, facing: toward + Math.PI }; }
-    return { x: hx, z: hz, moving: false, facing: toward + Math.PI };
+    const route = routeOf(walker);
+    let length = 0;
+    for (let n = 1; n < route.length; n++) length += Math.hypot(route[n][0] - route[n - 1][0], route[n][1] - route[n - 1][1]);
+    const walk = length / walkSpeed, atHome = 5 + walker.seed * 7, atWork = 8 + ((walker.seed * 7.3) % 1) * 8;
+    const cycle = atHome + walk + atWork + walk;
+    const phase = ((t + walker.seed * cycle) % cycle + cycle) % cycle;
+    const out = along(route, 0), there = along(route, length);
+    if (phase < atHome) return { x: hx, z: hz, moving: false, facing: out.facing };
+    if (phase < atHome + walk) { const at = along(route, (phase - atHome) * walkSpeed); return { x: at.x, z: at.z, moving: true, facing: at.facing }; }
+    if (phase < atHome + walk + atWork) return { x: there.x, z: there.z, moving: false, facing: there.facing + Math.PI };
+    if (phase < cycle) {
+      const at = along(route, length - (phase - atHome - walk - atWork) * walkSpeed);
+      return { x: at.x, z: at.z, moving: true, facing: at.facing + Math.PI };
+    }
+    return { x: hx, z: hz, moving: false, facing: out.facing + Math.PI };
   }
+  /**
+   * Everyone's place at the crowd's clock `t`: on their route, then nudged apart (`walkerSpacing`) and out of every
+   * footprint. A pure function of the walkers, the obstacles and `t`.
+   */
+  static positions(walkers: Walker[], t: number, obstacles: Shape[] = []) {
+    const points = walkers.map(walker => ({ ...Crowd.at(walker, t) }));
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+        const a = points[i], b = points[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+        if (d >= walkerSpacing) continue;
+        const push = (walkerSpacing - d) / 2, ux = d > 1e-6 ? dx / d : Math.cos(i + j), uz = d > 1e-6 ? dz / d : Math.sin(i + j);
+        a.x -= ux * push; a.z -= uz * push; b.x += ux * push; b.z += uz * push;
+      }
+      for (const point of points) for (const shape of obstacles) {
+        if (!shape.solid) continue;
+        const dx = point.x - shape.x, dz = point.z - shape.z, d = Math.hypot(dx, dz), need = shape.r + .22;
+        if (d >= need) continue;
+        const ux = d > 1e-6 ? dx / d : 0, uz = d > 1e-6 ? dz / d : 1;
+        point.x = shape.x + ux * need; point.z = shape.z + uz * need;
+      }
+    }
+    return points;
+  }
+  /** Advances the clock by the frame time (at most `maxStep`) and draws everyone. With `motion` off the clock holds still. */
   update(now: number, motion: boolean) {
-    const t = motion ? now / 1000 : 0;
+    if (this.last === null) this.clock = motion ? now / 1000 : 0;
+    else if (motion) this.clock += Math.max(0, Math.min(maxStep, (now - this.last) / 1000));
+    this.last = now;
+    const t = this.clock;
+    // Fade-outs that finished leave the crowd.
+    let removed = false;
+    for (const [id, kept] of this.shown) if (kept.gone !== undefined && t - kept.gone > .45) { this.shown.delete(id); removed = true; }
+    if (removed) this.reorder();
+    this.paint();
+    const list = this.order.map(id => this.shown.get(id)!);
+    const live = list.filter(kept => kept.gone === undefined);
+    const spots = Crowd.positions(live.map(kept => kept.walker), t, this.obstacles);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    this.walkers.forEach((walker, i) => {
-      if (this.hidden.has(walker.id)) { m.makeScale(0, 0, 0); this.bodies.setMatrixAt(i, m); this.heads.setMatrixAt(i, m); return; }
-      const at = Crowd.at(walker, t);
-      const scale = walker.child ? .62 : walker.elder ? .9 : 1;
-      const bob = at.moving && motion ? Math.abs(Math.sin(t * 9 + walker.seed * 20)) * .06 : 0;
-      m.compose(p.set(at.x, Math.max(landHeight(at.x, at.z), waterLevel) + bob, at.z), q.setFromAxisAngle(up, at.facing), s.setScalar(scale));
+    const ease = (k: number) => k * k * (3 - 2 * k);
+    let n = 0;
+    list.forEach((kept, i) => {
+      const walker = kept.walker;
+      let x = kept.x, z = kept.z, facing = 0, moving = false, scale = 1;
+      if (kept.gone === undefined) {
+        const at = spots[n++];
+        x = at.x; z = at.z; facing = at.facing; moving = at.moving;
+        if (kept.from) {
+          const k = Math.min(1, (t - kept.from.start) / (kept.from.glide ? .9 : .6));
+          if (kept.from.glide) { x = kept.from.x + (x - kept.from.x) * ease(k); z = kept.from.z + (z - kept.from.z) * ease(k); }
+          else if (k < .5) { x = kept.from.x; z = kept.from.z; scale = 1 - k * 2; } else scale = k * 2 - 1;
+          if (k >= 1) kept.from = undefined;
+        }
+        scale *= Math.min(1, Math.max(0, (t - kept.born) / .45));
+      } else scale = Math.max(0, 1 - (t - kept.gone) / .45);
+      // Hidden while a moment draws this person as its own figure; shown again by growing back.
+      const hidden = this.hidden.has(walker.id);
+      if (hidden) { kept.hidden = true; scale = 0; }
+      else if (kept.hidden) { kept.hidden = false; kept.born = t; scale = 0; }
+      kept.x = x; kept.z = z; kept.scale = scale;
+      if (scale <= .001) { m.makeScale(0, 0, 0); this.bodies.setMatrixAt(i, m); this.heads.setMatrixAt(i, m); return; }
+      const size = (walker.child ? .62 : walker.elder ? .9 : 1) * scale;
+      const bob = moving && motion ? Math.abs(Math.sin(t * 9 + walker.seed * 20)) * .06 : 0;
+      m.compose(p.set(x, Math.max(landHeight(x, z), waterLevel) + bob, z), q.setFromAxisAngle(up, facing), s.setScalar(size));
       this.bodies.setMatrixAt(i, m); this.heads.setMatrixAt(i, m);
     });
     this.bodies.instanceMatrix.needsUpdate = true; this.heads.instanceMatrix.needsUpdate = true;
   }
+  /** Where a walker is drawn now (after the last update), for tests and tooltips. */
+  where(id: string) { const kept = this.shown.get(id); return kept ? { x: kept.x, z: kept.z, scale: kept.scale } : null; }
   dispose() { this.bodies.geometry.dispose(); this.heads.geometry.dispose(); (this.bodies.material as THREE.Material).dispose(); (this.heads.material as THREE.Material).dispose(); }
 }
 

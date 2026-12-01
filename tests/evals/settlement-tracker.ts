@@ -39,6 +39,7 @@ export const wholeFiles: Record<string, string> = {
   'packages/sim/settlement-beats-read.ts': 'read-side: beat lookups for the viewer routes',
   'packages/sim/settlement-read.ts': 'read-side: viewer read routes; never writes run state',
   'packages/sim/settlement-history.ts': 'read-side: viewer history summaries; never writes run state',
+  'packages/sim/settlement-words.ts': 'read-side: plain-English wording of records for visitors; no engine decision reads it',
 };
 
 // ---------------------------------------------------------------- the inventory (docs/hardcoded-rules.md)
