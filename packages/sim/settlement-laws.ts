@@ -291,6 +291,23 @@ export const wave10ProfileVersion = 12;
  */
 export const wave11ProfileVersion = 13;
 /**
+ * Wave 12 (Plumbing, version switch): runs recorded from this behavior-profile version on use the wave-12 rules (rules and
+ * compiled forms shown to residents as data, not restated in words; place life and household hunger facts; E38's
+ * corrections that move a resource the way its breach asks; P5's hunger departures only when the land cannot feed the
+ * household), so older saves replay unchanged. Gate any behaviour change of wave 12 on `wave12(world)` in `settlement-world.ts`.
+ */
+export const wave12ProfileVersion = 14;
+/**
+ * E38 (Law, wave 12; profile v14 on): a correction asked for by a bounds breach moves the breached resource the way the
+ * breach asks: below the low bound it may not lower the resource's regrowth or any season's wild yield, nor raise its
+ * spoilage, nor lower what a kind makes of it; above the high bound the reverse. And no correction (any request) cuts a
+ * resource's regrowth or a season's wild yield below `minFactor` of its current value in one step. Live v13 century
+ * (run 2): asked to correct food per person below 0.25, the world wrote food regrowth 0.045 (from 40, its reason said
+ * "adjusted upward"); the pools emptied within a year, eleven people left for hunger in years 38 to 50, and the corrections
+ * after it stepped regrowth back up from 0.045 only by doubling.
+ */
+export const correctionStep = { minFactor: .5 };
+/**
  * P13 (Law fallback, wave 9; profile v11 on): residents found households first (any adult without a seat may start one with
  * `move_household`, taking a partner from any household and their young children). Only when a household has held more
  * than `overShelter` times its shelter, and at least `minPeople` people, for `years` years in a row with nobody leaving it by
@@ -437,6 +454,9 @@ export const birthChance = (shortSeasons: number, crowded: boolean) => .25 * (sh
 /**
  * P5 (Law base): seatless adults up to 40 may leave after 3 short seasons (20% a year) or when crowded past housing + 2 (10%).
  * Someone with a role, or who took an initiative this year, is tied to the place: their chance is halved (`engagedFactor`).
+ * From profile v14 (wave 12) hunger is a last resort: it drives someone away only when the household also holds no food
+ * (at home or in the places it owns) and every hand it has on its best food target would not gather this season's eating
+ * (the land cannot feed it). Live v13 century: run 2's departures for hunger all came once the land's food was gone.
  */
 export const departure = { maxAge: 40, hungerSeasons: 3, hungerChance: .2, crowdChance: .1, crowdMargin: 2, engagedFactor: .5 };
 /** P4 (Law fallback): when nobody has chosen, an unrelated pair aged 18 to 45 sharing a household counts as a couple for births. Residents' own choice (both asking) comes first. */

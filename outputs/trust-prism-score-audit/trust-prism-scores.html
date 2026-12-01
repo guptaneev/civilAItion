@@ -1,0 +1,285 @@
+<div id="trust-prism-scores">
+  <header>
+    <h1>Trust Prism scores</h1>
+    <p class="text-small text-muted">Nov 17–30, 2026 · America/Chicago · 67 participants · 462 sessions · 213 solves</p>
+  </header>
+  <nav class="nav nav-pills" role="tablist" aria-label="Score report">
+    <button id="tp-players-tab" class="nav-link active" role="tab" aria-selected="true" aria-controls="tp-players" type="button">Leaderboard</button>
+    <button id="tp-days-tab" class="nav-link" role="tab" aria-selected="false" aria-controls="tp-days" type="button">Daily trends</button>
+    <button id="tp-review-tab" class="nav-link" role="tab" aria-selected="false" aria-controls="tp-review" type="button">Integrity review</button>
+  </nav>
+  <section id="tp-players" role="tabpanel" aria-labelledby="tp-players-tab">
+    <div class="viz-controls">
+      <label class="form-label">Rank by
+        <select id="tp-sort" class="form-select">
+          <option value="avgPlayed">Average per started run</option>
+          <option value="avgWins">Average per solve</option>
+          <option value="avgAll">Average per logged session</option>
+          <option value="best">Best single score</option>
+          <option value="wins">Most solves</option>
+        </select>
+      </label>
+      <label class="form-label">Minimum runs
+        <select id="tp-min" class="form-select">
+          <option value="3">3 for averages</option>
+          <option value="1">1 for averages</option>
+          <option value="5">5 for averages</option>
+          <option value="10">10 for averages</option>
+        </select>
+      </label>
+    </div>
+    <p class="text-small text-muted">Started runs include zero scores after play began. Logged sessions also include sessions without a play start. Select a player to see their daily averages.</p>
+    <div class="table-responsive" id="tp-ranks"></div>
+  </section>
+  <section id="tp-days" role="tabpanel" aria-labelledby="tp-days-tab" hidden>
+    <div class="viz-controls">
+      <label class="form-label">Daily results for
+        <select id="tp-person" class="form-select"></select>
+      </label>
+    </div>
+    <div id="tp-trend" aria-live="polite">
+      <p id="tp-day-context" class="text-small text-muted"></p>
+      <div id="tp-plot"></div>
+      <div id="tp-days-table" class="table-responsive"></div>
+    </div>
+  </section>
+  <section id="tp-review" role="tabpanel" aria-labelledby="tp-review-tab" hidden>
+    <h2>Three runs to review</h2>
+    <p><strong>a · acfc8e61</strong> posted the top three scores within 38 minutes on Nov 21. The player solved three different cases on the first try with 7–9 clues and no logged detective requests. Every other first-try solve used at least 11 clues. The median across all solves was 23.</p>
+    <div id="tp-flags" class="table-responsive"></div>
+    <p>The score arithmetic matches all 213 server-recorded solves. The game starts charging for time after five minutes, and 71 solves finished within the next 15 seconds. The export contains no recorded solver state at accusation, so it cannot establish whether the clues uniquely determined the answers or whether the player received outside help.</p>
+    <h2>Highest individual scores</h2>
+    <div id="tp-top" class="table-responsive"></div>
+  </section>
+  <footer class="text-small text-muted">Source · trust_prism_mansion_mystery_export.csv</footer>
+</div>
+<style>
+  #trust-prism-scores { display: grid; gap: var(--font-size-base); }
+  #trust-prism-scores header, #trust-prism-scores section, #tp-trend { display: grid; gap: calc(var(--font-size-base) * .5); min-width: 0; }
+  #trust-prism-scores [hidden] { display: none; }
+  #trust-prism-scores .tp-player { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15em .5em; }
+  #trust-prism-scores .tp-axis { fill: var(--muted-foreground); }
+  #trust-prism-scores .tp-legend { margin: 0; padding: 0; list-style: none; gap: .4em 1em; }
+  #trust-prism-scores .tp-legend li { display: flex; gap: .35em; align-items: center; }
+  #trust-prism-scores .tp-key { width: 1em; height: .15em; display: inline-block; }
+  #trust-prism-scores #tp-plot svg { display: block; }
+</style>
+<script type="application/json" id="tp-data">{"players":[{"player":"077f72e9","name":"avi","aliases":["avi"],"sessions":10,"played":8,"wins":4,"best":8396,"avgPlayed":3745.125,"avgWins":7490.25,"avgAll":2996.1,"daily":[{"day":"2026-11-17","count":10,"wins":4,"best":8396,"avgAll":2996.1,"avgWins":7490.25,"played":8,"avgPlayed":3745.125}]},{"player":"e8db5d2e","name":"Isaac J","aliases":["Joo","Isaac","Isaac J","j","i"],"sessions":35,"played":30,"wins":12,"best":9551,"avgPlayed":3704.633333333333,"avgWins":9261.583333333334,"avgAll":3175.4,"daily":[{"day":"2026-11-18","count":21,"wins":3,"best":9488,"avgAll":1237.3333333333333,"avgWins":8661.333333333334,"played":17,"avgPlayed":1528.4705882352941},{"day":"2026-11-19","count":4,"wins":3,"best":9486,"avgAll":7094.25,"avgWins":9459,"played":4,"avgPlayed":7094.25},{"day":"2026-11-24","count":9,"wins":6,"best":9551,"avgAll":6308.666666666667,"avgWins":9463,"played":8,"avgPlayed":7097.25},{"day":"2026-11-30","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"90ba1838","name":"Manasi","aliases":["Manasi"],"sessions":55,"played":51,"wins":44,"best":9665,"avgPlayed":7230.862745098039,"avgWins":8381.227272727272,"avgAll":6704.981818181818,"daily":[{"day":"2026-11-18","count":18,"wins":9,"best":9203,"avgAll":3497.3888888888887,"avgWins":6994.777777777777,"played":14,"avgPlayed":4496.642857142857},{"day":"2026-11-20","count":10,"wins":10,"best":9488,"avgAll":8588.3,"avgWins":8588.3,"played":10,"avgPlayed":8588.3},{"day":"2026-11-21","count":6,"wins":5,"best":9582,"avgAll":7503.666666666667,"avgWins":9004.4,"played":6,"avgPlayed":7503.666666666667},{"day":"2026-11-22","count":7,"wins":6,"best":9636,"avgAll":7220.714285714285,"avgWins":8424.166666666666,"played":7,"avgPlayed":7220.714285714285},{"day":"2026-11-23","count":14,"wins":14,"best":9665,"avgAll":8883.642857142857,"avgWins":8883.642857142857,"played":14,"avgPlayed":8883.642857142857}]},{"player":"0c92cbea","name":"Patrick","aliases":["Patrick"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-18","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"58dac626","name":"Unnamed","aliases":[],"sessions":1,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-18","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"58142573","name":"Ilem","aliases":["Ilem","ilem"],"sessions":18,"played":17,"wins":10,"best":9290,"avgPlayed":5056.058823529412,"avgWins":8595.3,"avgAll":4775.166666666667,"daily":[{"day":"2026-11-18","count":5,"wins":3,"best":8175,"avgAll":4833.4,"avgWins":8055.666666666667,"played":5,"avgPlayed":4833.4},{"day":"2026-11-19","count":10,"wins":4,"best":9290,"avgAll":3473.7,"avgWins":8684.25,"played":9,"avgPlayed":3859.6666666666665},{"day":"2026-11-21","count":1,"wins":1,"best":9109,"avgAll":9109,"avgWins":9109,"played":1,"avgPlayed":9109},{"day":"2026-11-24","count":2,"wins":2,"best":9111,"avgAll":8970,"avgWins":8970,"played":2,"avgPlayed":8970}]},{"player":"790ab73d","name":"Arya","aliases":["Arya","Amin"],"sessions":3,"played":3,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-18","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0},{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0},{"day":"2026-11-26","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"cfc65805","name":"laney","aliases":["Laney","laney","laey"],"sessions":8,"played":7,"wins":4,"best":9284,"avgPlayed":5157,"avgWins":9024.75,"avgAll":4512.375,"daily":[{"day":"2026-11-18","count":3,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":3,"avgPlayed":0},{"day":"2026-11-30","count":5,"wins":4,"best":9284,"avgAll":7219.8,"avgWins":9024.75,"played":4,"avgPlayed":9024.75}]},{"player":"2a5fbd1c","name":"Benjamin","aliases":["Benjamin"],"sessions":7,"played":6,"wins":5,"best":8515,"avgPlayed":5517.333333333333,"avgWins":6620.8,"avgAll":4729.142857142857,"daily":[{"day":"2026-11-18","count":6,"wins":5,"best":8515,"avgAll":5517.333333333333,"avgWins":6620.8,"played":6,"avgPlayed":5517.333333333333},{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"0da5d20c","name":"Nita","aliases":["mn","Nita"],"sessions":3,"played":2,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-18","count":3,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":2,"avgPlayed":0}]},{"player":"7fa85e67","name":"Rick","aliases":["Rick"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"99acd7e3","name":"Najia","aliases":["Najia"],"sessions":11,"played":11,"wins":10,"best":8334,"avgPlayed":6671.181818181818,"avgWins":7338.3,"avgAll":6671.181818181818,"daily":[{"day":"2026-11-19","count":7,"wins":6,"best":8109,"avgAll":5832.428571428572,"avgWins":6804.5,"played":7,"avgPlayed":5832.428571428572},{"day":"2026-11-25","count":3,"wins":3,"best":8334,"avgAll":8170.333333333333,"avgWins":8170.333333333333,"played":3,"avgPlayed":8170.333333333333},{"day":"2026-11-30","count":1,"wins":1,"best":8045,"avgAll":8045,"avgWins":8045,"played":1,"avgPlayed":8045}]},{"player":"1d8d8403","name":"Reginald Snotley","aliases":["Reginald Snotley"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"dbaa8fbd","name":"Pietro","aliases":["Pietro"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"3767656f","name":"Unnamed","aliases":[],"sessions":1,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"ada3d8a9","name":"Igna","aliases":["Igna"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-19","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"52230ac4","name":"Chip Riverside","aliases":["Chip Riverside"],"sessions":9,"played":9,"wins":6,"best":8568,"avgPlayed":4948,"avgWins":7422,"avgAll":4948,"daily":[{"day":"2026-11-20","count":6,"wins":5,"best":8568,"avgAll":6046.666666666667,"avgWins":7256,"played":6,"avgPlayed":6046.666666666667},{"day":"2026-11-22","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0},{"day":"2026-11-25","count":2,"wins":1,"best":8252,"avgAll":4126,"avgWins":8252,"played":2,"avgPlayed":4126}]},{"player":"9301e4d2","name":"Janeiry","aliases":["J","Janeiry"],"sessions":3,"played":3,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-20","count":3,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":3,"avgPlayed":0}]},{"player":"aa741e74","name":"zach","aliases":["z","zach","L","l"],"sessions":33,"played":29,"wins":19,"best":9513,"avgPlayed":5694,"avgWins":8690.842105263158,"avgAll":5003.818181818182,"daily":[{"day":"2026-11-20","count":11,"wins":8,"best":9240,"avgAll":6213.363636363636,"avgWins":8543.375,"played":10,"avgPlayed":6834.7},{"day":"2026-11-21","count":7,"wins":4,"best":9390,"avgAll":5024,"avgWins":8792,"played":7,"avgPlayed":5024},{"day":"2026-11-22","count":3,"wins":2,"best":9384,"avgAll":4949.666666666667,"avgWins":7424.5,"played":2,"avgPlayed":7424.5},{"day":"2026-11-23","count":12,"wins":5,"best":9513,"avgAll":3896.8333333333335,"avgWins":9352.4,"played":10,"avgPlayed":4676.2}]},{"player":"c482b68a","name":"Unnamed","aliases":[],"sessions":1,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-20","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"159db193","name":"Unnamed","aliases":[],"sessions":1,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-20","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"aeb08094","name":"Unnamed","aliases":[],"sessions":5,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-20","count":5,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"6741a758","name":"Gefilte Fishman","aliases":["Gefilte Fishman","Leonarda Freitze","Hensley Reelon"],"sessions":5,"played":3,"wins":1,"best":872,"avgPlayed":290.6666666666667,"avgWins":872,"avgAll":174.4,"daily":[{"day":"2026-11-20","count":4,"wins":1,"best":872,"avgAll":218,"avgWins":872,"played":3,"avgPlayed":290.6666666666667},{"day":"2026-11-21","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"a31ba9aa","name":"Jacob","aliases":["Jacob"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"35bda4dc","name":"Bailey","aliases":["Bailey"],"sessions":3,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":3,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"36876b5a","name":"Adam","aliases":["Adam","Adam Zacharia"],"sessions":6,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":6,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"fb058218","name":"adhitya","aliases":["adhitya","a"],"sessions":2,"played":2,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":2,"avgPlayed":0}]},{"player":"0faa2339","name":"f","aliases":["f"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"aee35357","name":"ada","aliases":["ada"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"d5bb5a96","name":"Sanjana","aliases":["Sanjana"],"sessions":7,"played":3,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":7,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":3,"avgPlayed":0}]},{"player":"dd917df4","name":"Unnamed","aliases":[],"sessions":1,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"88240194","name":"Maddi","aliases":["Maddi"],"sessions":15,"played":8,"wins":4,"best":6798,"avgPlayed":2861.875,"avgWins":5723.75,"avgAll":1526.3333333333333,"daily":[{"day":"2026-11-21","count":5,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null},{"day":"2026-11-22","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0},{"day":"2026-11-23","count":3,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":2,"avgPlayed":0},{"day":"2026-11-28","count":5,"wins":4,"best":6798,"avgAll":4579,"avgWins":5723.75,"played":5,"avgPlayed":4579}]},{"player":"cc64b087","name":"ariaa","aliases":["ariaa","aristotle"],"sessions":2,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"acfc8e61","name":"a","aliases":["detective","a","aw"],"sessions":13,"played":11,"wins":9,"best":9767,"avgPlayed":6436.454545454545,"avgWins":7866.777777777777,"avgAll":5446.2307692307695,"daily":[{"day":"2026-11-21","count":9,"wins":8,"best":9767,"avgAll":6928.222222222223,"avgWins":7794.25,"played":8,"avgPlayed":7794.25},{"day":"2026-11-24","count":4,"wins":1,"best":8447,"avgAll":2111.75,"avgWins":8447,"played":3,"avgPlayed":2815.6666666666665}]},{"player":"e97775fb","name":"JJD84","aliases":["JJD84","JJd84"],"sessions":24,"played":23,"wins":11,"best":9433,"avgPlayed":3733.913043478261,"avgWins":7807.272727272727,"avgAll":3578.3333333333335,"daily":[{"day":"2026-11-21","count":24,"wins":11,"best":9433,"avgAll":3578.3333333333335,"avgWins":7807.272727272727,"played":23,"avgPlayed":3733.913043478261}]},{"player":"b3754f65","name":"c","aliases":["c"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-21","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"0eece33d","name":"a","aliases":["Jasmitha","Jamsitha","jm","Jamitha","j","asdf","adf","a","eeee","A"],"sessions":80,"played":48,"wins":38,"best":9586,"avgPlayed":6244.125,"avgWins":7887.315789473684,"avgAll":3746.475,"daily":[{"day":"2026-11-21","count":11,"wins":2,"best":7185,"avgAll":1301.090909090909,"avgWins":7156,"played":5,"avgPlayed":2862.4},{"day":"2026-11-22","count":9,"wins":5,"best":8433,"avgAll":4052.6666666666665,"avgWins":7294.8,"played":5,"avgPlayed":7294.8},{"day":"2026-11-23","count":6,"wins":3,"best":8881,"avgAll":3674.8333333333335,"avgWins":7349.666666666667,"played":4,"avgPlayed":5512.25},{"day":"2026-11-25","count":8,"wins":5,"best":8431,"avgAll":5110,"avgWins":8176,"played":6,"avgPlayed":6813.333333333333},{"day":"2026-11-26","count":41,"wins":21,"best":9586,"avgAll":4088.512195121951,"avgWins":7982.333333333333,"played":25,"avgPlayed":6705.16},{"day":"2026-11-27","count":5,"wins":2,"best":9540,"avgAll":3674.8,"avgWins":9187,"played":3,"avgPlayed":6124.666666666667}]},{"player":"d99a43db","name":"SA","aliases":["SA"],"sessions":7,"played":5,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-22","count":6,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":4,"avgPlayed":0},{"day":"2026-11-24","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"10493a21","name":"Unnamed","aliases":[],"sessions":2,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-22","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"01bf0600","name":"yoonie the third","aliases":["yoonie the third","Yooniethe2nd"],"sessions":2,"played":2,"wins":1,"best":944,"avgPlayed":472,"avgWins":944,"avgAll":472,"daily":[{"day":"2026-11-22","count":2,"wins":1,"best":944,"avgAll":472,"avgWins":944,"played":2,"avgPlayed":472}]},{"player":"069afe37","name":"Rachel Rivenbark","aliases":["Rachel Rivenbark"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-22","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"b3981840","name":"Haley","aliases":["Haley"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-22","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"3b1dacf4","name":"Prism Detective","aliases":["Prism Detective","Zhiyi"],"sessions":5,"played":4,"wins":3,"best":8124,"avgPlayed":6007.75,"avgWins":8010.333333333333,"avgAll":4806.2,"daily":[{"day":"2026-11-22","count":5,"wins":3,"best":8124,"avgAll":4806.2,"avgWins":8010.333333333333,"played":4,"avgPlayed":6007.75}]},{"player":"91e8584f","name":"Zobbin","aliases":["Zobbin","Zobbin 2"],"sessions":2,"played":2,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-22","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":2,"avgPlayed":0}]},{"player":"b3593be1","name":"rrr","aliases":["rrr"],"sessions":1,"played":0,"wins":0,"best":0,"avgPlayed":null,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-23","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":0,"avgPlayed":null}]},{"player":"a561649d","name":"Sepi","aliases":["Sepi"],"sessions":2,"played":2,"wins":1,"best":7788,"avgPlayed":3894,"avgWins":7788,"avgAll":3894,"daily":[{"day":"2026-11-23","count":2,"wins":1,"best":7788,"avgAll":3894,"avgWins":7788,"played":2,"avgPlayed":3894}]},{"player":"3812518d","name":"gggg","aliases":["ff","eeee","dgg","gggg","ggggg"],"sessions":6,"played":6,"wins":5,"best":8624,"avgPlayed":5853.166666666667,"avgWins":7023.8,"avgAll":5853.166666666667,"daily":[{"day":"2026-11-23","count":6,"wins":5,"best":8624,"avgAll":5853.166666666667,"avgWins":7023.8,"played":6,"avgPlayed":5853.166666666667}]},{"player":"cd669a75","name":"New Detective","aliases":["New Detective"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"0af44e16","name":"vishleshak","aliases":["vishleshak"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"8041ecae","name":"Dr DooaLot","aliases":["Dr DooaLot"],"sessions":1,"played":1,"wins":1,"best":8026,"avgPlayed":8026,"avgWins":8026,"avgAll":8026,"daily":[{"day":"2026-11-24","count":1,"wins":1,"best":8026,"avgAll":8026,"avgWins":8026,"played":1,"avgPlayed":8026}]},{"player":"fb77e326","name":"Percy","aliases":["Percy"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"3291ebd4","name":"WilliamdwaWilidljwa","aliases":["WilliamdwaWilidljwa","William Zuo"],"sessions":2,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"96452379","name":"Jeslyn","aliases":["Jeslyn"],"sessions":5,"played":4,"wins":4,"best":9394,"avgPlayed":9317,"avgWins":9317,"avgAll":7453.6,"daily":[{"day":"2026-11-24","count":5,"wins":4,"best":9394,"avgAll":7453.6,"avgWins":9317,"played":4,"avgPlayed":9317}]},{"player":"d7f06e1c","name":"r","aliases":["r"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"39b40199","name":"Harlanf","aliases":["Harlanf","Harlan"],"sessions":2,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"33a0550c","name":"Vinh","aliases":["Vinh"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-24","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"9ecf0bba","name":"Jaival","aliases":["Jaival"],"sessions":6,"played":3,"wins":3,"best":7693,"avgPlayed":6991.333333333333,"avgWins":6991.333333333333,"avgAll":3495.6666666666665,"daily":[{"day":"2026-11-25","count":6,"wins":3,"best":7693,"avgAll":3495.6666666666665,"avgWins":6991.333333333333,"played":3,"avgPlayed":6991.333333333333}]},{"player":"6a34ad75","name":"nathaniel","aliases":["nathaniel"],"sessions":2,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-25","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"08c13db9","name":"Samarth","aliases":["Samarth"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-25","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"5f68a2fb","name":"mm","aliases":["mm","Mahir Patel"],"sessions":2,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-25","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"31968873","name":"sabba","aliases":["sabba"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-26","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"0b2c1f14","name":"KrishCR7","aliases":["KrishCR7","Krish","Jack","ilu","iol","ee","jj","Jam","jjj","hhh","gg","marcus","hhhh","ggg","rr","FFFW","hh","qq","kkk","uuu","llk","uu","hk","ooo","iiii"],"sessions":27,"played":25,"wins":17,"best":9595,"avgPlayed":5430.56,"avgWins":7986.117647058823,"avgAll":5028.2962962962965,"daily":[{"day":"2026-11-26","count":16,"wins":12,"best":9595,"avgAll":5815.1875,"avgWins":7753.583333333333,"played":15,"avgPlayed":6202.866666666667},{"day":"2026-11-27","count":11,"wins":5,"best":9055,"avgAll":3883.7272727272725,"avgWins":8544.2,"played":10,"avgPlayed":4272.1}]},{"player":"76fed9bc","name":"Zaina","aliases":["Zaina"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-26","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"dffe5e8a","name":"MurDa","aliases":["MurDa"],"sessions":1,"played":1,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-27","count":1,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":1,"avgPlayed":0}]},{"player":"7fb8a61d","name":"Angel","aliases":["Angel"],"sessions":2,"played":2,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-29","count":2,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":2,"avgPlayed":0}]},{"player":"be973d56","name":"Jodie","aliases":["jodie","Jodie"],"sessions":3,"played":3,"wins":0,"best":0,"avgPlayed":0,"avgWins":null,"avgAll":0,"daily":[{"day":"2026-11-29","count":3,"wins":0,"best":0,"avgAll":0,"avgWins":null,"played":3,"avgPlayed":0}]},{"player":"aa3039f6","name":"May","aliases":["May"],"sessions":1,"played":1,"wins":1,"best":3608,"avgPlayed":3608,"avgWins":3608,"avgAll":3608,"daily":[{"day":"2026-11-29","count":1,"wins":1,"best":3608,"avgAll":3608,"avgWins":3608,"played":1,"avgPlayed":3608}]}],"daily":[{"day":"2026-11-17","count":10,"wins":4,"best":8396,"leader":"avi \u00b7 077f72e9","avgAll":2996.1,"avgWins":7490.25,"played":8,"avgPlayed":3745.125},{"day":"2026-11-18","count":59,"wins":20,"best":9488,"leader":"Isaac J \u00b7 e8db5d2e","avgAll":2478.101694915254,"avgWins":7310.4,"played":49,"avgPlayed":2983.8367346938776},{"day":"2026-11-19","count":28,"wins":13,"best":9486,"leader":"Isaac J \u00b7 e8db5d2e","avgAll":3712.1785714285716,"avgWins":7995.461538461538,"played":25,"avgPlayed":4157.64},{"day":"2026-11-20","count":41,"wins":24,"best":9488,"leader":"Manasi \u00b7 90ba1838","avgAll":4667.8536585365855,"avgWins":7974.25,"played":32,"avgPlayed":5980.6875},{"day":"2026-11-21","count":89,"wins":31,"best":9767,"leader":"a \u00b7 acfc8e61","avgAll":2829.7191011235955,"avgWins":8124.032258064516,"played":62,"avgPlayed":4062.016129032258},{"day":"2026-11-22","count":41,"wins":17,"best":9636,"leader":"Manasi \u00b7 90ba1838","avgAll":3093.731707317073,"avgWins":7461.35294117647,"played":30,"avgPlayed":4228.1},{"day":"2026-11-23","count":44,"wins":28,"best":9665,"leader":"Manasi \u00b7 90ba1838","avgAll":5365.659090909091,"avgWins":8431.75,"played":38,"avgPlayed":6212.868421052632},{"day":"2026-11-24","count":31,"wins":14,"best":9551,"leader":"Isaac J \u00b7 e8db5d2e","avgAll":4143.8387096774195,"avgWins":9175.642857142857,"played":26,"avgPlayed":4940.7307692307695},{"day":"2026-11-25","count":24,"wins":12,"best":8431,"leader":"jm \u00b7 0eece33d","avgAll":3942.375,"avgWins":7884.75,"played":17,"avgPlayed":5565.705882352941},{"day":"2026-11-26","count":60,"wins":33,"best":9595,"leader":"hhhh \u00b7 0b2c1f14","avgAll":4344.533333333334,"avgWins":7899.151515151515,"played":43,"avgPlayed":6062.139534883721},{"day":"2026-11-27","count":17,"wins":7,"best":9540,"leader":"a \u00b7 0eece33d","avgAll":3593.823529411765,"avgWins":8727.857142857143,"played":14,"avgPlayed":4363.928571428572},{"day":"2026-11-28","count":5,"wins":4,"best":6798,"leader":"Maddi \u00b7 88240194","avgAll":4579,"avgWins":5723.75,"played":5,"avgPlayed":4579},{"day":"2026-11-29","count":6,"wins":1,"best":3608,"leader":"May \u00b7 aa3039f6","avgAll":601.3333333333334,"avgWins":3608,"played":6,"avgPlayed":601.3333333333334},{"day":"2026-11-30","count":7,"wins":5,"best":9284,"leader":"laney \u00b7 cfc65805","avgAll":6306.285714285715,"avgWins":8828.8,"played":6,"avgPlayed":7357.333333333333}],"runs":[{"id":"530707bd-66ce-4b7c-b4c4-a0dce895d9cc","player":"acfc8e61","name":"a","score":9767,"day":"2026-11-21","end":"2026-11-22T00:56:44+00:00","clues":7,"attempts":1,"time":304,"event_row":31571,"solved_row":31570},{"id":"db5ad984-79c6-47ea-a649-d1ae15783265","player":"acfc8e61","name":"a","score":9765,"day":"2026-11-21","end":"2026-11-22T00:50:29+00:00","clues":7,"attempts":1,"time":305,"event_row":31368,"solved_row":31367},{"id":"a581f943-db25-4ce7-a6d2-abb3ee3fe6a0","player":"acfc8e61","name":"a","score":9763,"day":"2026-11-21","end":"2026-11-22T00:18:47+00:00","clues":9,"attempts":1,"time":306,"event_row":29458,"solved_row":29457},{"id":"dddfee78-11d0-4415-b9ed-954b67b4d797","player":"90ba1838","name":"Manasi","score":9665,"day":"2026-11-23","end":"2026-11-23T23:50:22+00:00","clues":11,"attempts":1,"time":305,"event_row":48068,"solved_row":48067},{"id":"c05e7150-61fa-44a9-bd51-570780c37bb6","player":"90ba1838","name":"Manasi","score":9636,"day":"2026-11-22","end":"2026-11-22T23:09:23+00:00","clues":11,"attempts":1,"time":307,"event_row":40209,"solved_row":40208},{"id":"82a8ef4a-afd0-4dbf-b070-4a3488021640","player":"90ba1838","name":"Manasi","score":9617,"day":"2026-11-23","end":"2026-11-23T17:53:58+00:00","clues":12,"attempts":1,"time":304,"event_row":44054,"solved_row":44053},{"id":"c036e5bc-51cc-4385-9947-368abc2ba3fb","player":"90ba1838","name":"Manasi","score":9615,"day":"2026-11-23","end":"2026-11-24T00:20:10+00:00","clues":12,"attempts":1,"time":305,"event_row":49017,"solved_row":49016},{"id":"74c01ccf-7de1-4eec-9ce6-393f53701cdf","player":"0b2c1f14","name":"hhhh","score":9595,"day":"2026-11-26","end":"2026-11-27T05:34:02+00:00","clues":11,"attempts":1,"time":315,"event_row":66433,"solved_row":66432},{"id":"3dd83d60-80bd-4f33-9677-467c424766b9","player":"0eece33d","name":"a","score":9586,"day":"2026-11-26","end":"2026-11-26T22:59:41+00:00","clues":14,"attempts":1,"time":307,"event_row":62265,"solved_row":62264},{"id":"9909cb9f-cc33-4468-a864-998eac7e84c7","player":"90ba1838","name":"Manasi","score":9582,"day":"2026-11-21","end":"2026-11-22T05:19:17+00:00","clues":14,"attempts":1,"time":309,"event_row":37327,"solved_row":37326},{"id":"3104c292-8bb3-42ad-b325-ecb7e34f4165","player":"0b2c1f14","name":"rr","score":9572,"day":"2026-11-26","end":"2026-11-27T05:55:40+00:00","clues":12,"attempts":1,"time":314,"event_row":66803,"solved_row":66802},{"id":"cdb4cab0-4a27-4b8f-ad01-891697c2a846","player":"e8db5d2e","name":"Isaac J","score":9551,"day":"2026-11-24","end":"2026-11-24T20:22:12+00:00","clues":17,"attempts":1,"time":312,"event_row":52655,"solved_row":52654},{"id":"d70ad477-6c1e-4a17-b537-78033b3ff043","player":"90ba1838","name":"Manasi","score":9540,"day":"2026-11-22","end":"2026-11-22T23:43:50+00:00","clues":14,"attempts":1,"time":305,"event_row":40866,"solved_row":40865},{"id":"6136900d-25e9-40c1-a8fb-57a20af7bc70","player":"90ba1838","name":"Manasi","score":9540,"day":"2026-11-23","end":"2026-11-23T18:31:47+00:00","clues":15,"attempts":1,"time":305,"event_row":44964,"solved_row":44963},{"id":"802d60f2-f02b-4885-9760-8d56b1d69ff0","player":"0eece33d","name":"a","score":9540,"day":"2026-11-27","end":"2026-11-27T22:32:05+00:00","clues":15,"attempts":1,"time":305,"event_row":69159,"solved_row":69158}]}</script>
+<script>
+(() => {
+  const root = document.getElementById('trust-prism-scores');
+  const get = (id) => root.querySelector('#tp-' + id);
+  const data = JSON.parse(document.getElementById('tp-data').textContent);
+  const byId = new Map(data.players.map((player) => [player.player, player]));
+  const format = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+  const dateShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'America/Chicago' });
+  const fmt = (value) => value == null ? '—' : format.format(value);
+  const dayLabel = (day) => dateShort.format(new Date(day + 'T00:00:00Z'));
+  const label = (player) => player.name + ' · ' + player.player;
+
+  function el(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function showTable(host, columns, rows) {
+    const table = el('table', null, 'table table-sm');
+    const head = table.createTHead().insertRow();
+    for (const [name, numeric] of columns) {
+      const th = el('th', name, numeric ? 'text-end' : '');
+      th.scope = 'col';
+      head.append(th);
+    }
+    const body = table.createTBody();
+    for (const row of rows) {
+      const tr = body.insertRow();
+      row.forEach((value, idx) => {
+        const td = tr.insertCell();
+        if (columns[idx][1]) td.className = 'text-end text-nowrap';
+        if (value instanceof Node) td.append(value);
+        else td.textContent = value;
+      });
+    }
+    host.replaceChildren(table);
+  }
+
+  const sort = get('sort');
+  const min = get('min');
+  const person = get('person');
+  const averageBases = { avgPlayed: 'played', avgWins: 'wins', avgAll: 'sessions' };
+  const overall = el('option', 'All participants');
+  overall.value = '';
+  person.append(overall);
+  for (const player of [...data.players].sort((a, b) => a.name.localeCompare(b.name))) {
+    const option = el('option', label(player));
+    option.value = player.player;
+    person.append(option);
+  }
+
+  function remember() {
+    window.openai?.setWidgetState?.({
+      modelContent: { ranking: sort.value, minimum: min.value, participant: person.value },
+    })?.catch(() => {});
+  }
+
+  function playerButton(player) {
+    const button = el('button', null, 'btn btn-ghost tp-player');
+    button.type = 'button';
+    button.append(el('span', player.name), el('span', player.player, 'text-small text-muted'));
+    button.addEventListener('click', () => {
+      person.value = player.player;
+      get('days-tab').click();
+      drawDays();
+      remember();
+    });
+    return button;
+  }
+
+  function drawRanks() {
+    const metric = sort.value;
+    const basis = averageBases[metric];
+    min.disabled = !basis;
+    const list = data.players.filter((p) => basis ? p[basis] >= Number(min.value) : p.wins > 0);
+    list.sort((a, b) => b[metric] - a[metric] || b.wins - a.wins || a.player.localeCompare(b.player));
+    let previous;
+    let rank = 0;
+    const rows = list.map((player, idx) => {
+      if (player[metric] !== previous) rank = idx + 1;
+      previous = player[metric];
+      return [rank, playerButton(player), fmt(player.best), fmt(player.avgPlayed), fmt(player.avgWins), fmt(player.avgAll),
+        fmt(player.wins) + ' / ' + fmt(player.played), fmt(player.sessions)];
+    });
+    showTable(get('ranks'), [['Rank', true], ['Player'], ['Best', true], ['Avg started', true],
+      ['Avg solved', true], ['Avg logged', true], ['Solves / starts', true], ['Logged', true]], rows);
+  }
+
+  const series = [
+    ['best', 'Best score', 'var(--viz-series-1)', ''],
+    ['avgWins', 'Avg solved', 'var(--viz-series-2)', '6 3'],
+    ['avgPlayed', 'Avg started', 'var(--viz-series-3)', '2 3'],
+  ];
+
+  function svgNode(tag, attributes, title) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (title != null) node.textContent = title;
+    return node;
+  }
+
+  function drawPlot(rows) {
+    const host = get('plot');
+    const width = host.clientWidth;
+    if (!width || rows.length < 2) {
+      host.replaceChildren();
+      return;
+    }
+    const height = 190;
+    const left = 47;
+    const top = 21;
+    const right = width - 21;
+    const bottom = height - 35;
+    const days = rows.map((row) => Date.parse(row.day));
+    const x = (i) => left + (right - left) * (days[i] - days[0]) / (days.at(-1) - days[0]);
+    const y = (points) => bottom - (bottom - top) * points / 10000;
+    const svg = svgNode('svg', { width, height, role: 'img', 'aria-label': 'Daily best score, average solved score and average started score in points. Exact values are in the table below.' });
+    const axis = (value, xPos, yPos, anchor) => svgNode('text',
+      { x: xPos, y: yPos, 'text-anchor': anchor, class: 'tp-axis text-small' }, value);
+    svg.append(axis('Score (points)', left, 12, 'start'));
+    for (const n of [0, 5000, 10000]) {
+      svg.append(svgNode('line', { x1: left, x2: right, y1: y(n), y2: y(n), stroke: 'var(--border)' }),
+        axis(fmt(n), left - 7, y(n) + 4, 'end'));
+    }
+    let lastTick = -Infinity;
+    for (let i = 0; i < days.length; i++) {
+      const pos = x(i);
+      if (i === days.length - 1 || (pos - lastTick >= 75 && right - pos >= 75)) {
+        svg.append(axis(dayLabel(rows[i].day), pos, bottom + 16, i === days.length - 1 ? 'end' : 'start'));
+        lastTick = pos;
+      }
+    }
+    svg.append(axis('Finish date (CT)', right, height - 2, 'end'));
+    for (const [key, name, color, dash] of series) {
+      let path = '';
+      let penDown = false;
+      rows.forEach((row, i) => {
+        if (row[key] == null) {
+          penDown = false;
+          return;
+        }
+        path += (penDown ? ' L ' : ' M ') + x(i) + ' ' + y(row[key]);
+        penDown = true;
+      });
+      svg.append(svgNode('path', { d: path, fill: 'none', stroke: color, 'stroke-width': 1.7, 'stroke-dasharray': dash }));
+      rows.forEach((row, i) => {
+        if (row[key] == null) return;
+        svg.append(svgNode('circle', { cx: x(i), cy: y(row[key]), r: 2.5, fill: color,
+          'data-tooltip': dayLabel(row.day) + ' · ' + name + ' · ' + fmt(row[key]) + ' points' }));
+      });
+    }
+    const legend = el('ul', null, 'tp-legend viz-row text-small');
+    for (const [, name, color, dash] of series) {
+      const item = el('li');
+      const mark = el('span', null, 'tp-key');
+      mark.style.borderTop = '2px ' + (dash === '6 3' ? 'dashed' : dash ? 'dotted' : 'solid') + ' ' + color;
+      mark.setAttribute('aria-hidden', 'true');
+      item.append(mark, el('span', name));
+      legend.append(item);
+    }
+    host.replaceChildren(svg, legend);
+  }
+
+  function days() {
+    return byId.get(person.value)?.daily ?? data.daily;
+  }
+
+  function drawDays() {
+    const player = byId.get(person.value);
+    const rows = days();
+    get('day-context').textContent = player && player.aliases.length > 1
+      ? 'Aliases in the export · ' + player.aliases.join(', ')
+      : 'Scores grouped by local finish date';
+    const headers = [['Date'], ['Best', true], ['Avg started', true], ['Avg solved', true], ['Avg logged', true], ['Solves / starts', true], ['Logged', true]];
+    if (!player) headers.splice(1, 0, ['Daily leader']);
+    showTable(get('days-table'), headers, rows.map((row) => {
+      const values = [dayLabel(row.day), row.wins ? fmt(row.best) : '—', fmt(row.avgPlayed),
+        fmt(row.avgWins), fmt(row.avgAll), fmt(row.wins) + ' / ' + fmt(row.played), fmt(row.count)];
+      if (!player) values.splice(1, 0, row.leader);
+      return values;
+    }));
+    drawPlot(rows);
+  }
+
+  function drawReview() {
+    showTable(get('flags'), [['Finish (CT)'], ['Score', true], ['Clues', true], ['Time', true], ['Session ID'], ['Server CSV records']],
+      data.runs.slice(0, 3).map((run) => [clock.format(new Date(run.end)), fmt(run.score), fmt(run.clues),
+        fmt(run.time) + ' s', el('code', run.id), run.solved_row + '–' + run.event_row]));
+    showTable(get('top'), [['Player'], ['Finish (CT)'], ['Score', true], ['Clues', true], ['Attempts', true]],
+      data.runs.map((run) => [run.name + ' · ' + run.player, dayLabel(run.day), fmt(run.score), fmt(run.clues), fmt(run.attempts)]));
+  }
+
+  function restore(state, initial = false) {
+    const saved = state?.modelContent;
+    const previousRank = sort.value + min.value;
+    const previousPerson = person.value;
+    if (saved) {
+      if ([...sort.options].some((o) => o.value === saved.ranking)) sort.value = saved.ranking;
+      if ([...min.options].some((o) => o.value === saved.minimum)) min.value = saved.minimum;
+      if (saved.participant === '' || byId.has(saved.participant)) person.value = saved.participant;
+    }
+    if (initial || previousRank !== sort.value + min.value) drawRanks();
+    if (initial || previousPerson !== person.value) drawDays();
+  }
+
+  sort.addEventListener('change', () => { drawRanks(); remember(); });
+  min.addEventListener('change', () => { drawRanks(); remember(); });
+  person.addEventListener('change', () => { drawDays(); remember(); });
+  window.addEventListener('openai:set_globals', (event) => restore(event.detail?.globals?.widgetState));
+  const resize = new ResizeObserver(() => drawPlot(days()));
+  resize.observe(get('days'));
+  restore(window.openai?.widgetState, true);
+  drawReview();
+})();
+</script>

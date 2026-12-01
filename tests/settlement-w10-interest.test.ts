@@ -105,7 +105,8 @@ test('E22 (v12): a treadmill of teaching (no kind, no resource) asks the world n
 // ---------------------------------------------------------------- treadmill: what a place's life is, in the view
 
 test('V3 (v12): each place in a resident view carries its life: wear without upkeep, years until worn, what a repair restores, a repair under way', () => {
-  const world = withPlaces(setup());
+  // Wave 12 (v14) adds the repair threshold and the year-end conditions (tests/settlement-w12-causes.test.ts); this is v12's and v13's life.
+  const world = withPlaces(setup({ id: 'default', version: '13' }));
   const shed = world.places!['place:shed'];
   shed.condition = .64;
   shed.history.push({ year: st(world).clock.year - 1, season: 3, kind: 'lapsed', text: 'Upkeep lapsed', threads: [] });
@@ -186,7 +187,8 @@ test('O8, O9 (v12): a shared upkeep is paid by the named household and the runne
 });
 
 test('O8, O9 (v12): a wording that compiles to nothing tells its sponsor so, as a fact', () => {
-  for (const [profile, told] of [[v11, false], [undefined, true]] as const) {
+  // Wave 12 (v14) names the rule by its id instead (tests/settlement-w12-causes.test.ts).
+  for (const [profile, told] of [[v11, false], [{ id: 'default', version: '13' }, true]] as const) {
     const world = setup(profile);
     world.settlementRules!['rule:z'] = { id: 'rule:z', kind: 'agreement', text: 'We speak plainly first.', terms: null, parties: ['ari'], places: [], zone: null, start: 0, end: null, thread: null, revisions: [],
       compile: { status: 'pending', key: 'compile:rule:z:r0:a1', attempts: 0, text: 'We speak plainly first.', sponsor: 'ari', thread: null, revision: null, reason: null, requested: { year: 0, season: 0 }, accepted: null, proposal: null } };

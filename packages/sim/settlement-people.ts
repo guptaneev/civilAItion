@@ -10,10 +10,10 @@ import type { Ctx } from './settlement-core.ts';
 import { adultAge, apprenticeLevel, autoCouple, lawPartnering, namingWindowYears, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons,
   householdSplit, practice, uniqueNames, workerShare } from './settlement-laws.ts';
 import { demographyFor, householdShortfalls } from './settlement-needs.ts';
-import { shelterCapacity } from './settlement-economy.ts';
+import { hungerFacts, shelterCapacity } from './settlement-economy.ts';
 import { agencyOf, callable } from './settlement-threads.ts';
 import { loadProfile } from './settlement-profiles.ts';
-import { skillNamed, wave7, wave9, wave10 } from './settlement-world.ts';
+import { skillNamed, wave7, wave9, wave10, wave12 } from './settlement-world.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -301,15 +301,17 @@ export function yearEnd(ctx: Ctx, year: number) {
     const living = house.members.filter(id => world.people![id]?.alive);
     const crowded = living.length > housing(world, house.id) + departure.crowdMargin;
     const short = house.shortSeasons ?? 0;
-    if (short < departure.hungerSeasons && !crowded) continue;
+    // LAW P5 (profile v14): hunger drives people away only as a last resort: the household holds no food and every hand on food would not feed it.
+    const hungry = short >= departure.hungerSeasons && (!wave12(world) || hungerFacts(world, house).landCannotFeed);
+    if (!hungry && !crowded) continue;
     for (const id of living) {
       const person = w(ctx).people![id];
       const age = ageOf(w(ctx), person);
       if (person.seat || age < adultAge || age > departure.maxAge) continue;
       // P5: a role, or an initiative this year, ties a person to the place.
       const engaged = person.roles.length > 0 || person.agency?.initiated === year;
-      const base = short >= departure.hungerSeasons ? departure.hungerChance : departure.crowdChance;
-      if (chance(seed, 'leave:' + id + ':' + year) < base * (engaged ? departure.engagedFactor : 1)) die(ctx, id, short >= departure.hungerSeasons ? 'hunger' : 'no room at home', true);
+      const base = hungry ? departure.hungerChance : departure.crowdChance;
+      if (chance(seed, 'leave:' + id + ':' + year) < base * (engaged ? departure.engagedFactor : 1)) die(ctx, id, hungry ? 'hunger' : 'no room at home', true);
     }
   }
   if (Object.values(w(ctx).households ?? {}).some(house => house.shortSeasons && house.members.some(id => w(ctx).people![id]?.alive))) {

@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { verbs } from '../packages/contracts/settlement.ts';
 import { exampleObjects, literalsOf } from './evals/settlement-lint.ts';
+import { anchoredPhrases } from './evals/settlement-gates.ts';
+import type { InitiativeText } from './evals/settlement-gates.ts';
 
 // Stream G (docs/plan-v3.md section 8.2): no example object in any prompt, feedback string or profile a model sees.
 // One example ("build a raised grain store") anchored a century of grain stores. A rotating list would re-anchor, so
@@ -45,5 +47,19 @@ test('no instruction, feedback or view string in the engine holds an example obj
     for (const literal of literalsOf(readFileSync(new URL(file, root), 'utf8'))) for (const hit of exampleObjects(literal.text, verbs)) found.push(file + ':' + literal.line + ': ' + hit);
   }
   if (found.length) console.log('Example objects in engine strings:\n' + found.map(item => '  ' + item).join('\n'));
+  assert.deepEqual(found, []);
+});
+
+// Wave 12: an anchor need not be an example object. Any multi-word phrase of a profile or engine string that residents
+// write back into more than 2% of their initiatives anchors them (live v13 century run 1: "first hands to" from the view's
+// handsToFoodFirst, "real wear shows" from the compiler's restatement of one rule). The fixture is run 1's 1,106
+// initiatives; tests/settlement-w12-causes.test.ts checks the views themselves.
+test('no current profile or engine string holds a phrase residents reused in more than 2% of a recorded run\'s initiatives', () => {
+  const recorded = JSON.parse(readFileSync(new URL('../tests/fixtures/settlement-anchor-v13-run1.json', import.meta.url), 'utf8')) as { texts: InitiativeText[] };
+  const handed: string[] = [];
+  for (const file of readdirSync(profiles).filter(name => name.endsWith('.json') && !name.includes('@'))) handed.push(...strings(JSON.parse(readFileSync(new URL(file, profiles), 'utf8'))));
+  for (const file of modelFacing) if (existsSync(new URL(file, root))) handed.push(...literalsOf(readFileSync(new URL(file, root), 'utf8')).map(literal => literal.text));
+  const found = anchoredPhrases(handed, recorded.texts);
+  if (found.length) console.log('Anchored phrases:\n' + found.map(item => '  ' + item.phrase + ' (' + item.initiatives + ' initiatives)').join('\n'));
   assert.deepEqual(found, []);
 });

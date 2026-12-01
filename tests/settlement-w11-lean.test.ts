@@ -66,7 +66,8 @@ const shortBySeason = (scenes: Scene[]) => {
 // ---------------------------------------------------------------- the profile
 
 test('profile v13 is current; v12 is archived verbatim; v13 changes no instruction text', () => {
-  assert.equal(defaultProfileRef.version, String(wave11ProfileVersion));
+  // Wave 12 moved the current profile to v14 (tests/settlement-w12-causes.test.ts); v13 stays archived as default@13.json.
+  assert.ok(Number(defaultProfileRef.version) >= wave11ProfileVersion);
   // v12 as it was current at the wave-10 commit (7655d27).
   const head = execFileSync('git', ['show', '7655d27:packages/scenarios/profiles/default.json'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   assert.equal(JSON.parse(head).version, '12');
@@ -80,7 +81,7 @@ test('profile v13 is current; v12 is archived verbatim; v13 changes no instructi
 
 test('a household whose plan names no food and whose winter yields none eats through winter on v13 and goes short on v12; replay verifies', () => {
   const runs = Object.fromEntries((['13', '12'] as const).map(version => {
-    const run = game('lean-winter', version === '12' ? v12 : undefined, leanWinter);
+    const run = game('lean-winter', { id: 'default', version }, leanWinter);
     assert.equal(run.world().settlement!.profile!.version, version);
     run.through(seasonsPerYear);
     assert.equal(run.world().settlement!.clock.year, 1, 'a whole year ran');
@@ -124,7 +125,7 @@ test('v13 reserves for this season and the carry into the lean season; with no l
 
 test('the view lists food first with what one worker gathers each season, and the food to carry into the lean season (v13 only)', () => {
   const read = (world: World) => residentView(world, { id: 'v', person: 'cato', seat: 'seat-3', reasons: [] }).household as unknown as {
-    labourTargets: { target: string; perWorkerThisSeason: { resource: string; amount: number }[]; perWorkerBySeason?: number[] }[]; foodToCarryForLeanSeasons?: number; handsToFoodFirst: number };
+    labourTargets: { target: string; perWorkerThisSeason: { resource: string; amount: number }[]; perWorkerBySeason?: number[] }[]; foodToCarryForLeanSeasons?: number; handsToFoodFirst?: number; subsistenceHands?: number };
   // Resources that sort before food fill the view's cap of 16 targets: v12 lists by id and leaves food out; v13 lists it first.
   const crowd = (world: World) => {
     autumn(world);
@@ -134,7 +135,7 @@ test('the view lists food first with what one worker gathers each season, and th
   assert.equal(now.labourTargets[0].target, 'food');
   assert.deepEqual(now.labourTargets[0].perWorkerBySeason, [3, 3, 3, 0]);
   assert.deepEqual(now.labourTargets[0].perWorkerThisSeason, [{ resource: 'food', amount: 3 }]);
-  assert.ok((now.foodToCarryForLeanSeasons ?? 0) > 0 && now.handsToFoodFirst > 0);
+  assert.ok((now.foodToCarryForLeanSeasons ?? 0) > 0 && (now.subsistenceHands ?? now.handsToFoodFirst ?? 0) > 0);
   assert.ok(!before.labourTargets.some(item => item.target === 'food'), 'v12 cut food at the cap');
   assert.equal(before.foodToCarryForLeanSeasons, undefined);
   assert.ok(before.labourTargets.every(item => item.perWorkerBySeason === undefined));

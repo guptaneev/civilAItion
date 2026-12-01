@@ -10,14 +10,14 @@ import type { Ctx } from './settlement-core.ts';
 import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventAllowance, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
-  labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
+  labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, correctionStep, repairNeededBelow, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
   workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, subsistenceHorizonSeasons, agreedWorkShare,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, pledgedHands, recordApplied, ruleAllows, teachingFactor, upkeepShares } from './settlement-compiler.ts';
 import { newPerson, practise, practiseAtWork, shortfallSeasonEnd, uniqueName, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11 } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12 } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -784,6 +784,9 @@ function applyCorrections(ctx: Ctx, corrections: Correction[], request: EconomyS
       // LAW E35 (profile v9): a repair treadmill is eased, never deepened: a correction of a kind it names must lower its wear or its upkeep and raise neither.
       const easing = wave7(world) && request && repairTreadmill(request) && request.kinds.includes(kind.id) ? easesBurden(kind, next) : null;
       if (easing) { decline('Correction declined: ' + kind.name, easing); continue; }
+      // LAW E38 (profile v14): a bounds correction moves what a kind makes of the breached resource the way the breach asks.
+      const kindWay = wave12(world) && request ? kindDirectionProblem(world, kind, next, request) : null;
+      if (kindWay) { decline('Correction declined: ' + kind.name, kindWay); continue; }
       // PLUMBING E35 (profile v9): what a kind holds names codex resources; entries that name none (a founding camp written with zone ids) are dropped, so they never block a correction.
       if (wave7(world)) next.holds = next.holds.filter(id => !!world.codexResources?.[id]);
       const problems = validateKind(world, draftOf(next));
@@ -800,6 +803,9 @@ function applyCorrections(ctx: Ctx, corrections: Correction[], request: EconomyS
       if (!item.zones.length && ((correction.regrowth ?? 0) > 0 || (correction.wild ?? []).some(value => value > 0))) { decline('Correction declined: ' + item.name, 'Only land resources regrow or can be gathered.'); continue; }
       const next: Resource = { ...item, regrowth: correction.regrowth ?? item.regrowth, wild: correction.wild ?? item.wild, spoilage: correction.spoilage ?? item.spoilage, version: item.version + 1 };
       if (strict && correctionFields.resource.every(field => JSON.stringify(next[field]) === JSON.stringify(item[field]))) { decline('Correction declined: ' + item.name, 'It changes no number.'); continue; }
+      // LAW E38 (profile v14): a correction moves the resource the way its breach asks, and never cuts it to less than half in one step.
+      const way = wave12(world) ? resourceDirectionProblem(world, item, next, request) : null;
+      if (way) { decline('Correction declined: ' + item.name, way); continue; }
       ctx.journal.emit({ category: 'world', title: 'Codex corrected: ' + item.name, detail: correction.reason, subject: 'resource:' + item.id }, draft => {
         draft.codexResources![item.id] = next;
         const key = revision(draft, 'codexResources', item.id, next.version, 'corrected', 'world-turn:' + st(draft).clock.year, correction.reason, { regrowth: item.regrowth, wild: item.wild, spoilage: item.spoilage });
@@ -807,6 +813,44 @@ function applyCorrections(ctx: Ctx, corrections: Correction[], request: EconomyS
       });
     }
   }
+}
+/**
+ * E38 (Law, profile v14): which way a bounds request asks its resources to move: `up` when the metric is below its low
+ * bound (more of the resource), `down` when above its high bound; null for a treadmill or anything else.
+ */
+export function breachWay(request: NonNullable<EconomyState['correction']>): 'up' | 'down' | null {
+  if (request.trigger !== 'bounds') return null;
+  const food = request.metric === foodResource + ' per person';
+  if (food && request.value < monitorBounds.foodPerPerson.low) return 'up';
+  if (request.value > (food ? monitorBounds.foodPerPerson.high : monitorBounds.resourcePerPerson.high)) return 'down';
+  return null;
+}
+/**
+ * E38 (Law, profile v14): the problem with a resource correction, else null. Below the low bound it may not lower the
+ * regrowth or any season's wild yield, nor raise the spoilage; above the high bound the reverse. Under any request it may
+ * not cut the regrowth or a season's wild yield below `correctionStep.minFactor` of what it is now.
+ */
+export function resourceDirectionProblem(world: World, before: Resource, after: Resource, request: EconomyState['correction']) {
+  const way = request ? breachWay(request) : null;
+  const wild = (resource: Resource, season: number) => resource.wild?.[season] ?? 0;
+  const seasons = Array.from({ length: Math.max(before.wild?.length ?? 0, after.wild?.length ?? 0) }, (_, index) => index);
+  const lower = after.regrowth < before.regrowth - tolerance || seasons.some(season => wild(after, season) < wild(before, season) - tolerance);
+  const higher = after.regrowth > before.regrowth + tolerance || seasons.some(season => wild(after, season) > wild(before, season) + tolerance);
+  const facts = 'regrowth ' + before.regrowth + ' a zone-season, wild yield ' + JSON.stringify(before.wild ?? []) + ' a worker, spoilage ' + before.spoilage;
+  if (way === 'up' && (lower || after.spoilage > before.spoilage + tolerance))
+    return 'The request is ' + request!.metric + ' below its bound: a correction may raise ' + before.name + '\'s regrowth or wild yield or lower its spoilage, never the reverse (now ' + facts + ').';
+  if (way === 'down' && (higher || after.spoilage < before.spoilage - tolerance))
+    return 'The request is ' + request!.metric + ' above its bound: a correction may lower ' + before.name + '\'s regrowth or wild yield or raise its spoilage, never the reverse (now ' + facts + ').';
+  const cut = after.regrowth < before.regrowth * correctionStep.minFactor - tolerance || seasons.some(season => wild(after, season) < wild(before, season) * correctionStep.minFactor - tolerance);
+  return cut ? 'A correction may cut ' + before.name + '\'s regrowth or a season\'s wild yield to no less than ' + correctionStep.minFactor + ' of what it is in one step (now ' + facts + ').' : null;
+}
+/** E38 (Law, profile v14): a bounds correction of a kind may not move what it makes of the breached resources against the breach. */
+export function kindDirectionProblem(world: World, before: KindEntry, after: KindEntry, request: NonNullable<EconomyState['correction']>) {
+  const way = breachWay(request);
+  if (!way) return null;
+  const made = (kind: KindEntry, id: string) => kind.outputs.filter(item => item.resource === id).reduce((sum, item) => sum + item.amount, 0);
+  const wrong = correctionResources(world, request).some(id => way === 'up' ? made(after, id) < made(before, id) - tolerance : made(after, id) > made(before, id) + tolerance);
+  return wrong ? 'The request is ' + request.metric + (way === 'up' ? ' below' : ' above') + ' its bound: a correction may not ' + (way === 'up' ? 'lower' : 'raise') + ' what ' + before.name + ' makes of it.' : null;
 }
 /** E35: whether a monitor request is a repair treadmill (one verb, repair, on one kind). */
 // LAW E35: the treadmill metric names the verb first ("treadmill: repair <kind>").
@@ -871,7 +915,13 @@ export function placeLife(world: World, place: Place) {
     upkeepLapsedLastYear: place.history.some(line_ => line_.kind === 'lapsed' && line_.year === year - 1),
     yearsUntilWornWithoutUpkeep: perYear > 0 ? Math.max(0, round2((place.condition - wornBelowCondition) / perYear)) : null,
     repairRestores: kind.repair === null || kind.repair === undefined ? null : percent(kind.repair),
-    repairUnderWay: open ? { project: open.id, status: open.status, waitingOn: open.stall?.waitingOn ?? [] } : null };
+    repairUnderWay: open ? { project: open.id, status: open.status, waitingOn: open.stall?.waitingOn ?? [] } : null,
+    // V3 (wave 12, profile v14): below what condition a repair is taken up (E34), and the condition at the year's end with this
+    // year's upkeep paid in full or not at all (E7, E8: wear each season, mended once a year by the upkeep paid).
+    ...(wave12(world) ? (() => {
+      const wear = perYear / seasonsPerYear, left = seasonsPerYear - st(world).clock.season;
+      return { repairTakenUpBelow: percent(repairNeededBelow), conditionAtYearEnd: { upkeepPaid: percent(Math.min(1, Math.max(0, place.condition - wear * left) + perYear)), upkeepUnpaid: percent(Math.max(0, place.condition - wear * left)) } };
+    })() : {}) };
 }
 /** V3 (wave 10): the yearly upkeep a household owes, by resource: the places it runs (less shares rules put on others) and its shares of others'. */
 export function householdUpkeep(world: World, house: string) {
@@ -1034,6 +1084,34 @@ function leanReserve(world: World, house: Household, hands: number): Reserve | n
   const need = round2(living(world, house).length * foodPerPerson + leanCarry(world, house, hands) / keeps - Math.max(0, amountOf(house.stocks, foodResource)));
   if (need <= tolerance) return null;
   return { target: best.target, land: best.land, hands: round2(Math.min(hands, Math.ceil(need / best.perWorker * percentScale) / percentScale)) };
+}
+/**
+ * P5 (Law facts, wave 12, profile v14): a household's hunger as facts: the seasons it went short this year, the food it
+ * holds (at home and in the places it owns), what its members eat a season, and what every hand it has would gather on
+ * its best food target next season (land pools after regrowth, or a food-making place it runs). `landCannotFeed`: it holds
+ * no food and every hand on food would not gather a season's eating. P5's hunger departures need it (a last resort).
+ */
+export function hungerFacts(world: World, house: Household) {
+  const eats = living(world, house).length * foodPerPerson;
+  const stored = storesFor(world, house.id, foodResource).reduce((sum, place) => sum + amountOf(place.holdings, foodResource), 0);
+  const held = round2(Math.max(0, amountOf(house.stocks, foodResource)) + stored);
+  const hands = handsOf(world, house), next = (st(world).clock.season + 1) % seasonsPerYear;
+  const food = world.codexResources?.[foodResource];
+  let left = hands, land = 0;
+  // PLUMBING P5: what all the hands would gather, zone by zone in the household's gathering order, as advanceSeason gathers.
+  if (food && isLand(world, foodResource)) for (const zone of gatherOrder(world, house.zone)) {
+    if (left <= tolerance) break;
+    if (!food.zones.includes(zone)) continue;
+    const pool = regrown(world, food, zone), rate = gatherRate(world, food, zone, next);
+    if (pool <= 0 || rate <= 0) continue;
+    const take = Math.min(pool, left * rate);
+    left -= take / rate;
+    land += take;
+  }
+  const best = bestSource(world, house, foodResource, next);
+  const gathers = round2(Math.max(land, best && !best.land ? hands * best.perWorker : 0));
+  return { shortSeasonsThisYear: house.shortSeasons ?? 0, foodHeld: held, eatenPerSeason: eats, everyHandOnFoodGathersNextSeason: gathers,
+    landCannotFeed: held <= tolerance && gathers + tolerance < eats };
 }
 /**
  * E37 (Law, profile v10): the hands an agreed project draws from this household's `hands` (those left after E31): the

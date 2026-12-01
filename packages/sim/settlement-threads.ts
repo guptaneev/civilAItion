@@ -14,7 +14,7 @@ import {
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason, peopleLine,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10 } from './settlement-world.ts';
+import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12 } from './settlement-world.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
 // called this round. Residents decide what every turn says and does; this module only records it and decides when
@@ -689,9 +689,11 @@ function reaffirm(ctx: Ctx, person: string, terms: ActionTerms, rule: NonNullabl
     const record = draft.settlementRules![rule.id];
     record.parties = [...new Set([...record.parties, ...terms.people])];
   });
+  // V4 (profile v14): the agreement is named by its id; its words are in the resident's view.
+  const named = wave12(w(ctx)) ? rule.id : '"' + rule.text + '" (' + rule.id + ')';
   // PLUMBING A15: the similarity is shown as a percentage in the feedback only.
-  feedback(ctx, person, amend ? 'Your amendment says what "' + rule.text + '" (' + rule.id + ') already says (' + Math.round(similarity * 100) + '% of the words in common). It was recorded as reaffirming that agreement; it is unchanged.'
-    : 'Your proposal restates the agreement already in force between the same households, "' + rule.text + '" (' + rule.id + '). It was recorded as reaffirming that agreement, not as a new one.', [rule.id]);
+  feedback(ctx, person, amend ? 'Your amendment says what ' + named + ' already says (' + Math.round(similarity * 100) + '% of the words in common). It was recorded as reaffirming that agreement; it is unchanged.'
+    : 'Your proposal restates the agreement already in force between the same households, ' + named + '. It was recorded as reaffirming that agreement, not as a new one.', [rule.id]);
 }
 /**
  * A16 (Plumbing, profile v9): the agreement or custom in force an `amend_agreement` amends, with the share of content

@@ -260,8 +260,9 @@ test('subsistence first: a [timber most, food some] plan on a household with no 
     if (fed) {
       assert.ok((plan.subsistence ?? 0) > 0, 'hands go to food first');
       assert.ok((plan.resources.timber ?? 0) > 0, 'the plan still places the rest');
-      const view = residentView(world(), { id: 'probe', person: 'cato' } as never) as unknown as { household: { handsToFoodFirst: number } };
-      assert.equal(view.household.handsToFoodFirst, plan.subsistence, 'the household sees the hands that go to food first, as a fact');
+      // Wave 12 (v14) renames the fact `subsistenceHands` (tests/settlement-w12-causes.test.ts).
+      const view = residentView(world(), { id: 'probe', person: 'cato' } as never) as unknown as { household: { handsToFoodFirst?: number; subsistenceHands?: number } };
+      assert.equal(view.household.subsistenceHands ?? view.household.handsToFoodFirst, plan.subsistence, 'the household sees the hands that go to food first, as a fact');
     } else assert.equal(plan.subsistence, undefined);
     const start = world().settlement!.counters.seasons;
     for (let index = 0; index < 8 && world().settlement!.counters.seasons === start; index++) play();

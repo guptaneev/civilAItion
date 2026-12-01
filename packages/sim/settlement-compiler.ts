@@ -6,7 +6,7 @@ import {
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { appliedLogCap, compileAttempts, kindBounds, percent, seatCap, stockEpsilon, teachingSpeedRange, termsLimits, tierRank, viewCaps } from './settlement-laws.ts';
-import { wave10 } from './settlement-world.ts';
+import { wave10, wave12 } from './settlement-world.ts';
 import { profileOf } from './settlement-profiles.ts';
 import { consenting, openThread, threadMessage } from './settlement-threads.ts';
 import { succeed } from './settlement-actions.ts';
@@ -330,6 +330,21 @@ export function describeEffect(world: World, effect: CompiledEffect) {
     case 'upkeep': return holderName(world, effect.from) + ' pays ' + percent(effect.amount ?? 0) + '% of the yearly upkeep of ' + (world.places?.[effect.place ?? '']?.name ?? effect.place);
   }
 }
+/**
+ * V4 (Plumbing, wave 12, profile v14): what a compiled form makes the engine do, as data: the effects it enforces and any
+ * change to how the settlement decides. The compiler's restatement of the wording (who, what, how much, when, on a breach)
+ * is not shown to residents: it repeated the residents' own phrases back to everyone as engine text (live v13 century:
+ * "only when real wear shows" reached every view through one compiled rule, and 290 of 1,106 initiatives reused it).
+ */
+export function enforcedForm(world: World, form: Pick<CompiledRule, 'effects' | 'constitution'>) {
+  return { enforces: form.effects.map(effect => describeEffect(world, effect)), decidingChanges: form.constitution ? describeConstitutionChange(world, form.constitution) : null };
+}
+/** V4 (Plumbing, profile v14): a compiled form for an engine message: what is enforced, or that nothing is. */
+const enforcedText = (world: World, form: Pick<CompiledRule, 'effects' | 'constitution'>) =>
+  (form.effects.length ? 'The engine will enforce: ' + form.effects.map(effect => describeEffect(world, effect)).join('; ') + '.' : form.constitution ? '' : 'Nothing for the engine to enforce.')
+  + (form.constitution ? ' The way the settlement decides changes: ' + describeConstitutionChange(world, form.constitution) + '.' : '');
+/** V4 (Plumbing, profile v14): a rule named in feedback and engine messages: its id from v14 (residents see its words in their view), its quoted words before. */
+const ruleNamed = (world: World, ruleId: string, text: string) => wave12(world) ? ruleId : '"' + text + '"';
 export function describeCompiled(world: World, form: Pick<CompiledRule, 'who' | 'what' | 'amount' | 'when' | 'breach' | 'effects' | 'constitution'>) {
   return 'Who: ' + form.who + '. What: ' + form.what + '. How much: ' + form.amount + '. When: ' + form.when + '. On a breach: ' + form.breach + '. '
     + (form.effects.length ? 'The engine will enforce: ' + form.effects.map(effect => describeEffect(world, effect)).join('; ') + '.' : form.constitution ? '' : 'Nothing for the engine to enforce.')
@@ -361,14 +376,14 @@ export function applyCompilations(ctx: Ctx) {
       const attempts = state.attempts + 1;
       if (attempts >= compileAttempts) {
         setCompile(ctx, rule.id, 'Rule could not be compiled: ' + rule.text, result.error ?? 'No answer.', { status: 'failed', attempts, reason: result.error ?? 'no answer' });
-        feedback(ctx, state.sponsor, 'The world could not put "' + state.text + '" into an enforceable form; it stands as a record only.', [rule.id]);
+        feedback(ctx, state.sponsor, 'The world could not put ' + ruleNamed(w(ctx), rule.id, state.text) + ' into an enforceable form; it stands as a record only.', [rule.id]);
       } else setCompile(ctx, rule.id, 'Rule compile retried: ' + rule.text, result.error ?? 'No answer.', { attempts, key: compileKey(rule, attempts + 1) });
       continue;
     }
     const checked = validateCompile(w(ctx), rule, result.value);
     if (!checked.ok) {
       setCompile(ctx, rule.id, 'Compiled form rejected: ' + rule.text, checked.reason, { status: 'rejected', attempts: state.attempts + 1, reason: checked.reason });
-      for (const party of rule.parties) if (w(ctx).people?.[party]?.alive) feedback(ctx, party, 'The compiled form of "' + state.text + '" was rejected: ' + checked.reason + '. It stands as a record only; you may reword it.', [rule.id]);
+      for (const party of rule.parties) if (w(ctx).people?.[party]?.alive) feedback(ctx, party, 'The compiled form of ' + ruleNamed(w(ctx), rule.id, state.text) + ' was rejected: ' + checked.reason + '. It stands as a record only; you may reword it.', [rule.id]);
       continue;
     }
     const value = result.value;
@@ -381,7 +396,7 @@ export function applyCompilations(ctx: Ctx) {
         target.compile = { ...target.compile!, status: 'empty', attempts: state.attempts + 1, proposal };
       });
       // O7 (wave 10, profile v12): the sponsor learns, as a fact, that the wording binds nothing the settlement enforces.
-      if (wave10(w(ctx)) && w(ctx).people?.[state.sponsor]?.alive) feedback(ctx, state.sponsor, 'The world found nothing in "' + state.text + '" for the settlement to enforce; it stands as a record of what was said.', [rule.id]);
+      if (wave10(w(ctx)) && w(ctx).people?.[state.sponsor]?.alive) feedback(ctx, state.sponsor, 'The world found nothing in ' + ruleNamed(w(ctx), rule.id, state.text) + ' for the settlement to enforce; it stands as a record of what was said.', [rule.id]);
       continue;
     }
     showToParties(ctx, rule.id, proposal, checked.parties, checked.scope);
@@ -396,7 +411,8 @@ function showToParties(ctx: Ctx, ruleId: string, proposal: CompiledRule, parties
   if (!sponsor) { setCompile(ctx, ruleId, 'Compiled form has no one to accept it', rule.text, { status: 'failed', reason: 'no living party' }); return; }
   const parties = order(world, [sponsor, ...partiesIn]);
   const terms = confirmTerms(world, rule, parties);
-  const text = 'The world compiled "' + state.text + '". ' + describeCompiled(world, proposal) + ' It takes effect once it is agreed the way the settlement decides ' + scope + ' matters.';
+  // V4 (profile v14): the message names the rule by id and says what is enforced, not the compiler's restatement of the words.
+  const text = 'The world compiled ' + ruleNamed(world, rule.id, state.text) + (wave12(world) ? '. ' + enforcedText(world, proposal) : '. ' + describeCompiled(world, proposal)) + ' It takes effect once it is agreed the way the settlement decides ' + scope + ' matters.';
   const existing: Thread | undefined = state.thread ? world.threads?.[state.thread] : undefined;
   let threadId: string;
   if (existing && existing.status !== 'open') {

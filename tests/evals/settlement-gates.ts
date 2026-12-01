@@ -41,6 +41,8 @@ export const gateThresholds = {
   divergence: .4,
   actionMixDistance: .3, minInitiativesPerResident: 3, citedShare: .8, temperamentDiffers: .5,
   echoShare: .05, echoWords: 3, combinedEchoShare: .1, codexNameWords: 2,
+  /** Wave 12: a phrase of engine or profile text that residents reuse in more than this share of initiatives is an anchor. */
+  anchorShare: .02,
   beatKinds: 6, beatSeeds: 3,
   // Wave 3: near-identical agreements among the same households (content-word Jaccard at least `duplicateSimilarity`;
   // the engine's A15 reaffirmation uses the same 0.6) are a soft failure above `duplicateShare` of agreements.
@@ -261,6 +263,27 @@ export function maskView(text: string, names: string[]) {
   let out = ' ' + words(text.replace(/[\w'-]+(?::[\w'-]+)+/g, ' ' + masked + ' ')).join(' ') + ' ';
   for (const name of names) while (out.includes(' ' + name + ' ')) out = out.replace(' ' + name + ' ', ' ' + masked + ' ');
   return out.trim();
+}
+/** An initiative's own words (object and wording), with how many initiatives used exactly them. */
+export type InitiativeText = { text: string; count?: number };
+/**
+ * Wave 12: the phrases (content n-grams, as `phrases` cuts them) residents reuse in more than `share` of their initiatives,
+ * most used first. Live v13 century run 1: "real wear shows" in 111 of 1,106, "when wear shows" in 92.
+ */
+export function reusedPhrases(items: InitiativeText[], share: number = gateThresholds.anchorShare) {
+  const total = items.reduce((sum, item) => sum + (item.count ?? 1), 0), uses = new Map<string, number>();
+  for (const item of items) for (const gram of phrases(item.text)) uses.set(gram, (uses.get(gram) ?? 0) + (item.count ?? 1));
+  return [...uses].filter(([, count]) => total > 0 && count / total > share).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([phrase, count]) => ({ phrase, initiatives: count, share: round(count / total) }));
+}
+/**
+ * Wave 12: phrases of model-facing text (profile instructions, engine strings, a view's own words) that residents reuse in
+ * more than `share` of their initiatives: wording the engine hands residents and they write back. A phrase residents
+ * coined appears here only when model-facing text repeats it (as the compiler's restatement of a rule did in v13).
+ */
+export function anchoredPhrases(modelText: string[], items: InitiativeText[], share: number = gateThresholds.anchorShare) {
+  const handed = new Set(modelText.flatMap(text => [...phrases(text)]));
+  return reusedPhrases(items, share).filter(item => handed.has(item.phrase));
 }
 export function echoes(text: string, corpus: Set<string>) { return [...phrases(text)].filter(gram => corpus.has(gram)); }
 

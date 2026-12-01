@@ -1,0 +1,2362 @@
+{
+ "source": "live v13 century run 1 (century3.sqlite, baseline study-1), years 0 to 81",
+ "initiatives": 1106,
+ "texts": [
+  {
+   "text": "Finish our shelter",
+   "count": 54
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household",
+   "count": 40
+  },
+  {
+   "text": "Dwelling",
+   "count": 36
+  },
+  {
+   "text": "masonry",
+   "count": 32
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household",
+   "count": 29
+  },
+  {
+   "text": "farming",
+   "count": 26
+  },
+  {
+   "text": "carpentry",
+   "count": 21
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household",
+   "count": 21
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household",
+   "count": 21
+  },
+  {
+   "text": "the inherited shelter",
+   "count": 19
+  },
+  {
+   "text": "our shelter",
+   "count": 16
+  },
+  {
+   "text": "our dwelling",
+   "count": 13
+  },
+  {
+   "text": "dwelling",
+   "count": 11
+  },
+  {
+   "text": "plain watch on Finish our shelter We keep watch on Finish our shelter and speak wear at once, without turning upkeep into a claim.",
+   "count": 9
+  },
+  {
+   "text": "Another shelter for Cato's household",
+   "count": 8
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, say it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 8
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when wear shows, speak it at once; upkeep is not ownership.",
+   "count": 8
+  },
+  {
+   "text": "reed for our household upkeep",
+   "count": 7
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch for the dwelling, and speak at once if real wear or spoilage shows; no one spends wood or reed before need is plain.",
+   "count": 6
+  },
+  {
+   "text": "plain watch for Finish our shelter Keep plain watch for Finish our shelter: when wear shows, speak it at once; upkeep is not ownership.",
+   "count": 6
+  },
+  {
+   "text": "the clearing for a future household place",
+   "count": 6
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the wood and the upkeep needed to keep Finish our shelter sound through winter, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 5
+  },
+  {
+   "text": "Finish our shelter Dara's household may take wood for the repair of Finish our shelter only when the wear is real and only in the amount the work needs; this is upkeep, not ownership, and it does not widen anyone's claim on the place.",
+   "count": 5
+  },
+  {
+   "text": "high-ground for a new household",
+   "count": 5
+  },
+  {
+   "text": "keep the household fed and the shelter sound",
+   "count": 5
+  },
+  {
+   "text": "Riverside Dwelling",
+   "count": 5
+  },
+  {
+   "text": "Riverside Dwelling of my own",
+   "count": 5
+  },
+  {
+   "text": "a steadier roof for our own shelter Dara's household keeps first hands to the wood and upkeep needed to keep this shelter sound, and we put repair before pride when wear shows.",
+   "count": 4
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, Dara's household and Bryn's household may use wood and reed only when real wear shows; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 4
+  },
+  {
+   "text": "inherited shelter",
+   "count": 4
+  },
+  {
+   "text": "plain upkeep for Finish our shelter Dara's household keeps first hands to the wood and reed for Finish our shelter, and any taking from that stock stays tied to real wear only.",
+   "count": 4
+  },
+  {
+   "text": "plain winter care for the inherited shelter",
+   "count": 4
+  },
+  {
+   "text": "reed for household upkeep",
+   "count": 4
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Dara's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Dara's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 4
+  },
+  {
+   "text": "seat-4",
+   "count": 4
+  },
+  {
+   "text": "steady household upkeep Cato's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 4
+  },
+  {
+   "text": "a future household place in the clearing",
+   "count": 3
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep speaking plainly about the household dwelling, and when wear shows they put reed and wood to it before it worsens.",
+   "count": 3
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, Dara's household may take wood only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 3
+  },
+  {
+   "text": "Finish our shelter Keep plain watch on Finish our shelter: speak wear at once, and do not turn upkeep into ownership.",
+   "count": 3
+  },
+  {
+   "text": "Finish our shelter We keep plain watch for Finish our shelter: when wear shows, speak it at once; upkeep is not ownership.",
+   "count": 3
+  },
+  {
+   "text": "high-ground for a new household Elbe’s household claims the high ground for its own dwelling, plainly and without stretching into anyone else’s ground.",
+   "count": 3
+  },
+  {
+   "text": "keep food and shelter ahead of trouble",
+   "count": 3
+  },
+  {
+   "text": "keep food and shelter ahead of trouble Mira and Nell keep food and shelter ahead of trouble by putting first hands to food and the upkeep needed to keep our household sound.",
+   "count": 3
+  },
+  {
+   "text": "keep our household steady",
+   "count": 3
+  },
+  {
+   "text": "keep the household fed and the dwelling sound without spending hands where there is no wear",
+   "count": 3
+  },
+  {
+   "text": "plain upkeep for Finish our shelter Dara's household keeps first hands to the wood and reed for Finish our shelter, and Bryn's household may take some of its stock only when real wear shows. Keep the shelter plain, useful, and not a source of needless quarrel.",
+   "count": 3
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, Bryn’s and Dara’s households may use wood and reed only when real wear shows; upkeep is not ownership; Aruln keeps the plain watch and speaks up when wear shows.",
+   "count": 3
+  },
+  {
+   "text": "plain watch for Finish our shelter When real wear shows, speak it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 3
+  },
+  {
+   "text": "plain watch for the dwelling Maben and Weneln keep plain watch for the dwelling, and speak at once if real wear or spoilage shows; no one spends wood or reed before need is plain.",
+   "count": 3
+  },
+  {
+   "text": "plain watch on Finish our shelter",
+   "count": 3
+  },
+  {
+   "text": "plain watch on the dwelling and stores Mira, Nell, and Zoel keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 3
+  },
+  {
+   "text": "reed for our household",
+   "count": 3
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep speaking plainly about the dwelling, and when wear shows, put reed and wood to it before it worsens.",
+   "count": 3
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 3
+  },
+  {
+   "text": "steady household care",
+   "count": 3
+  },
+  {
+   "text": "steady watch on dwelling and stores Mira, Nell, and Zoel keep plain watch on the dwelling and stores, and speak up early if spoilage, wear, or short supply shows itself; we spend hands on upkeep only when wear truly calls for it.",
+   "count": 3
+  },
+  {
+   "text": "steady watch on the dwelling and stores",
+   "count": 3
+  },
+  {
+   "text": "a household of my own",
+   "count": 2
+  },
+  {
+   "text": "coming of age",
+   "count": 2
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep speaking plainly about the dwelling, and when wear shows they put reed and wood to it before it worsens.",
+   "count": 2
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep speaking plainly about the household dwelling, and when wear shows they mend it with reed and wood before it worsens.",
+   "count": 2
+  },
+  {
+   "text": "dwelling Maben and Weneln keep speaking plainly about the household dwelling, and when wear shows they put reed and wood to it before it worsens.",
+   "count": 2
+  },
+  {
+   "text": "dwelling upkeep",
+   "count": 2
+  },
+  {
+   "text": "finish our shelter",
+   "count": 2
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, Bryn’s and Dara’s households may use wood and reed only when real wear shows; upkeep is not ownership; Aruln keeps the plain watch and speaks up when wear shows.",
+   "count": 2
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the upkeep needed to keep Finish our shelter sound through winter, and repair comes before wear becomes damage.",
+   "count": 2
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the wood and upkeep needed to keep Finish our shelter sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 2
+  },
+  {
+   "text": "Finish our shelter Mend only what wear has honestly called for; keep upkeep separate from ownership.",
+   "count": 2
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, the named households may use wood and reed only when real wear shows; upkeep is not ownership, and we speak plainly when wear shows.",
+   "count": 2
+  },
+  {
+   "text": "first hands for our own shelter Dara's household keeps first hands to the wood and upkeep needed to keep Finish our shelter sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 2
+  },
+  {
+   "text": "grove-edge",
+   "count": 2
+  },
+  {
+   "text": "healing",
+   "count": 2
+  },
+  {
+   "text": "high-ground for our household",
+   "count": 2
+  },
+  {
+   "text": "hold our own shelter steady through winter",
+   "count": 2
+  },
+  {
+   "text": "keep Finish our shelter sound without needless work",
+   "count": 2
+  },
+  {
+   "text": "keep food ahead of the lean and the shelter from slipping Dara's household keeps first hands to food and the upkeep needed to keep Finish our shelter sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 2
+  },
+  {
+   "text": "keep my place in the household steady through winter",
+   "count": 2
+  },
+  {
+   "text": "keep our household steady and the dwelling sound",
+   "count": 2
+  },
+  {
+   "text": "keep the dwelling repair on track",
+   "count": 2
+  },
+  {
+   "text": "keep the household fed and the shelter sound through winter",
+   "count": 2
+  },
+  {
+   "text": "my own seat-keeping and household footing Seat-4 stays plain and steady, not joint property, and if it ever changes hands it should rest with Dara alone and Ren named as heir.",
+   "count": 2
+  },
+  {
+   "text": "name Dajon",
+   "count": 2
+  },
+  {
+   "text": "plain naming for Datan Name the child plainly so the household can speak to them without delay.",
+   "count": 2
+  },
+  {
+   "text": "plain watch for Finish our shelter",
+   "count": 2
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, Bryn's household and Dara's household may use wood and reed only when real wear shows. Aruln keeps the plain watch, and we speak plainly when it does.",
+   "count": 2
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when wear shows, speak it at once; upkeep is not ownership, and no one turns that into claim-talk.",
+   "count": 2
+  },
+  {
+   "text": "plain watch for the shelter and the hands beside it We keep plain watch for Finish our shelter and speak at once when wear shows; we use wood and reed only for real need, and we do not turn upkeep into ownership talk.",
+   "count": 2
+  },
+  {
+   "text": "plain watch on Finish our shelter Keep plain watch for Finish our shelter: when wear shows, speak it at once, and do not turn upkeep into ownership talk.",
+   "count": 2
+  },
+  {
+   "text": "plain watch on Finish our shelter Wear first, no hidden claim, and speak early when real wear shows.",
+   "count": 2
+  },
+  {
+   "text": "plain watch on stores and dwelling wear Linhal, Nell, and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 2
+  },
+  {
+   "text": "plain watch on the dwelling and stores Zoel, Nell, and Mira keep plain watch on the dwelling and stores, and speak up early if spoilage, wear, or short supply shows itself. We do not spend hands on upkeep unless wear truly calls for it.",
+   "count": 2
+  },
+  {
+   "text": "plain watch on the household stores and dwelling wear Linhal, Nell, and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 2
+  },
+  {
+   "text": "plain watch on the inherited shelter Kaga, Ulos, and Linhal keep plain watch on the inherited shelter through winter, and we speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 2
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos and Linhal keep plain winter care for the inherited shelter, and we speak plainly about what the household can spare.",
+   "count": 2
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos, Kaga, and Linhal keep plain winter care for the inherited shelter, and speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 2
+  },
+  {
+   "text": "plain winter care for the inherited shelter We keep the inherited shelter in plain winter care, and we speak early if wear or shortage shows.",
+   "count": 2
+  },
+  {
+   "text": "Riverside Dwelling of my own Weneln’s household keeps first hands to the upkeep needed to keep Riverside Dwelling of my own sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 2
+  },
+  {
+   "text": "seat-4 succession When seat-4 changes hands, it rests with Dara alone, and Ren is named heir.",
+   "count": 2
+  },
+  {
+   "text": "shelter for our household",
+   "count": 2
+  },
+  {
+   "text": "steady hands for the household",
+   "count": 2
+  },
+  {
+   "text": "steady watch on the dwelling and stores Linhal, Nell, and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 2
+  },
+  {
+   "text": "the household dwelling",
+   "count": 2
+  },
+  {
+   "text": "the river side",
+   "count": 2
+  },
+  {
+   "text": "a better shelter for Dara's household We build a better shelter for Dara's household on the grove edge. It belongs to Dara's household, and the household keeps it up.",
+   "count": 1
+  },
+  {
+   "text": "a better shelter for Dara's household We build a stronger shelter for Dara's household at grove-edge. Dara's household owns it and keeps it up. Any wood used belongs to the build, not to any separate claim on the old shelter.",
+   "count": 1
+  },
+  {
+   "text": "a better shelter We build a better shelter on the grove edge for Dara's household. The household owns the result. Arfenn keeps plain watch while the work lasts, and wood from our stock goes in only as far as the work truly needs.",
+   "count": 1
+  },
+  {
+   "text": "a future household place",
+   "count": 1
+  },
+  {
+   "text": "a household shelter",
+   "count": 1
+  },
+  {
+   "text": "a household shelter Build a plain household shelter for Halbe and Halar on the clearing. The shelter belongs to Dara's household, and this is no wider claim on the clearing.",
+   "count": 1
+  },
+  {
+   "text": "a new household of my own",
+   "count": 1
+  },
+  {
+   "text": "a place in the clearing for a future household",
+   "count": 1
+  },
+  {
+   "text": "a small extra shelter for Cato's household",
+   "count": 1
+  },
+  {
+   "text": "a small shelter for Halbe and Halar",
+   "count": 1
+  },
+  {
+   "text": "a steadier roof for our own shelter Dara's household keeps first hands to the upkeep needed to keep Finish our shelter sound through winter, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "another shelter for Cato's household",
+   "count": 1
+  },
+  {
+   "text": "Another shelter for Cato's household Ulos and Tahaln keep plain repair on the inherited shelter, only as wear asks, and we do not waste hands before need shows.",
+   "count": 1
+  },
+  {
+   "text": "Another shelter for Cato's household Ulos and Tahaln keep the inherited shelter in plain repair, mending only what wear asks for, and Cato's household keeps first hands on the upkeep needed to keep it sound.",
+   "count": 1
+  },
+  {
+   "text": "Cato's dwelling",
+   "count": 1
+  },
+  {
+   "text": "choose my own path as an adult",
+   "count": 1
+  },
+  {
+   "text": "choose my own way without a seat",
+   "count": 1
+  },
+  {
+   "text": "come of age and choose my own way",
+   "count": 1
+  },
+  {
+   "text": "come of age as myself",
+   "count": 1
+  },
+  {
+   "text": "coming of age and choosing my formation",
+   "count": 1
+  },
+  {
+   "text": "dwelling At Finish our shelter, Bryn's household and Dara's household keep plain watch together: use wood and reed only when real wear shows, speak it plainly when it does, and let upkeep serve the dwelling rather than names.",
+   "count": 1
+  },
+  {
+   "text": "dwelling care Bryn and Oswin keep speaking plain about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Elbe’s household builds and keeps a dwelling of its own on the high ground. The dwelling belongs to Elbe’s household, and upkeep stays separate from ownership.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Maben and Weneln build and keep the shelter at Finish our shelter for Weneln’s household, with Weneln keeping it up.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Maben and Weneln keep plain watch for the dwelling, and speak at once if real wear or spoilage shows; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch for the dwelling, and when real wear or spoilage shows, they put wood and reed to it before it worsens. The household spends nothing before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch for the dwelling, and when real wear shows they put wood and reed to it before it worsens; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch on the dwelling, and when real wear or spoilage shows, they mend it before it worsens; no wood or reed is spent before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch on the dwelling, and when real wear shows they mend early with wood before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch on the dwelling, and when wear shows they put reed and wood to it before it worsens; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch on the dwelling, and when wear shows we put wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep plain watch on the dwelling, speak at once if real wear or spoilage shows, and spend wood only when need is plain.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Maben and Weneln keep speaking plainly about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben and Weneln keep speaking plainly about the household dwelling, and when wear shows they mend it with wood and reed before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Maben and Weneln keep speaking plainly about their dwelling, and when wear shows they put wood and reed to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Maben and Weneln keep their dwelling sound by mending it when wear shows, and they set aside some wood for upkeep before it is needed in haste.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben, Weneln, and Zoma keep plain watch for the dwelling, and when real wear shows we put wood and reed to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling, and when real wear shows they mend it before it worsens; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling, and when real wear shows we mend early with the wood we have before it worsens. This is a household agreement about upkeep and plain speech, not a claim to new building.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. We spend wood only when real wear is plain, and anyone who sees it speaks at once.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. When real wear shows, we spend the wood needed to keep it sound and speak of it at once.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. Wood is spent only when real wear is plain, and anyone who sees it speaks at once.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Mira and Nell keep first hands to food, and only give upkeep hands when wear or spoilage actually calls for it.",
+   "count": 1
+  },
+  {
+   "text": "dwelling repair Keep the dwelling steady by putting reed and wood to actual wear, and only when wear is real.",
+   "count": 1
+  },
+  {
+   "text": "dwelling upkeep and plain speech Bryn and Oswin keep speaking plain about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "dwelling upkeep and repair timing The households and people bound to Cato's household keep first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "dwelling upkeep attention Ari’s household will leave the dwelling alone unless real wear shows, and will put hands first to food, wood, and reed before any repair talk.",
+   "count": 1
+  },
+  {
+   "text": "dwelling upkeep Bryn and Oswin keep speaking plain about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "dwelling upkeep timing Ari's household keeps first hands to the Riverside Dwelling only when wear or spoilage actually calls for it; steady condition is not a reason to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "dwelling watch and upkeep Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. Any wear or spoilage must be spoken of at once, and wood or reed are spent only when need is plain.",
+   "count": 1
+  },
+  {
+   "text": "dwelling watch Bryn and Oswin keep plain watch for the dwelling: when either of us sees wear, we speak it at once.",
+   "count": 1
+  },
+  {
+   "text": "dwelling watch Bryn and Oswin keep speaking plain about the dwelling, and we call for upkeep only when wear truly shows.",
+   "count": 1
+  },
+  {
+   "text": "dwelling wear",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln and Maben keep speaking plainly about the household dwelling, and when wear shows they put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln and Maben keep speaking plainly about their household dwelling, and when wear shows they put wood and reed to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "dwelling Weneln and Maben keep the dwelling sound by mending it when wear shows, and they speak plainly about the work before it turns to damage.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln’s household keeps first hands to the wood and reed needed to keep its dwelling sound, and Maben and Weneln speak plainly about it before wear grows.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln’s household keeps first hands to the wood and reed needed to keep the dwelling sound through winter, and we put repair before pride when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln’s household keeps plain watch on the dwelling, and when real wear shows we put wood and reed to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln’s household keeps plain watch on the dwelling. When real wear shows, we put wood or reed to it before it worsens, and we spend only what need makes plain.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln's household keeps speaking plainly about Dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Dwelling Weneln’s household keeps watch on the dwelling and spends wood only when real wear is plain; when it is, we put some wood to repair together before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Aruln keeps the plain watch for Finish our shelter: when real wear shows, say it at once; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, Dara's household may take some wood and reed only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, Dara's household may take wood only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership, and Arfenn keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, Dara's household may take wood only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, Dara's household may use wood and reed only when real wear shows; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, the repair is for real wear only, and upkeep does not become ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, the watcher speaks first when real wear shows; upkeep is only for wear, and no one turns it into a claim.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter At Finish our shelter, we keep plain watch and repair only for real wear; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Bryn's household and Dara's household keep plain watch for Finish our shelter: speak wear at once, and spend wood or reed only when wear truly shows.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Bryn's household keeps plain watch for Finish our shelter: when real wear shows, say it at once; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps Finish our shelter in sound repair, with upkeep before outside work.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to food and the upkeep needed to keep Finish our shelter sound through winter; repair comes when wear asks for it, and no extra burden is taken on.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to food and the upkeep needed to keep Finish our shelter sound through winter; upkeep comes before damage, and repair is taken up when wear truly calls for it.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to food and to the upkeep needed to keep Finish our shelter sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the upkeep needed to keep Finish our shelter sound through winter, and food comes ahead of other work.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the upkeep needed to keep Finish our shelter sound through winter, and repair is taken up when real wear makes it necessary.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the upkeep needed to keep Finish our shelter sound through winter, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the upkeep needed to keep Finish our shelter sound through winter; repair is taken up when real wear shows, and ownership is not changed by upkeep.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the wood and reed needed to keep Finish our shelter sound through winter; we repair when wear is real, not before.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the wood and reed needed to keep Finish our shelter sound; repair happens when wear is real, and upkeep is not a claim on the shelter.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the wood and upkeep needed to keep Finish our shelter sound through winter; repair is taken up when wear makes it necessary, and repair is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household keeps first hands to the wood and upkeep needed to keep Finish our shelter sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household may take wood and reed only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Dara's household may take wood and reed only when real wear shows, and only as much as the wear plainly calls for; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Finish our shelter is owned by Weneln's household, and Weneln keeps it up as our own dwelling.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Finish our shelter stays plain: when real wear shows, Bryn’s and Dara’s households may use wood and reed for upkeep, and Aruln keeps the watch and speaks up at once. Upkeep is not ownership, and no one turns repair into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Keep Finish our shelter plain and sound; repair only when wear makes it necessary, and keep food ahead of other work when winter presses.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Keep Finish our shelter plain and sound; repair only when wear makes it necessary.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Keep Finish our shelter plain and sound: use wood and reed only when wear truly shows, speak plainly when it does, and let no one turn upkeep into a claim.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Keep Finish our shelter sound by repairing only what wear has honestly taken; do not spend hands before need is real.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Keep Finish our shelter useful, plain, and free of needless quarrel; speak at once when real wear shows, and spend wood or reed only for real need.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Keep the shelter sound by using wood only where real wear shows, and keep the work plain rather than turned into a claim.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Plain watch means speaking early on real wear, spoilage, or shortage, and nothing more.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair Finish our shelter only when wear is real; keep it about the shelter, not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair only when real wear shows; repair does not settle ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair only when wear is real; repair is not ownership talk.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair stays separate from ownership, and wear is spoken plain when it shows.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair stays tied to real wear, not to pride or ownership talk.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair stays tied to wear, not to ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Repair the shelter where wear is real; repair is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Ulka and Aruln keep Finish our shelter in plain repair when real wear shows, and keep upkeep separate from ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, Bryn's household and Dara's household may take some wood and reed only when real wear shows; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, Bryn's household and Dara's household may take wood and reed only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, Bryn's household and Dara's household may use wood and reed only when real wear shows; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, Dara's household may take wood and reed only for real wear, and only as much as the wear plainly calls for; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, Dara's household may take wood and reed only when real wear shows; upkeep is not ownership, and we speak plainly before hands are spent.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, the households named here may use wood and reed only when real wear shows; upkeep is not ownership, and any use of stock must be spoken plainly at the time it is needed.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, the households named here may use wood and reed only when real wear shows; upkeep is not ownership, and speaking plainly about wear is part of the agreement.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep At Finish our shelter, the named households may use wood and reed only when real wear shows; upkeep is not ownership, and the shelter stays plain and not joint property.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter upkeep Keep Finish our shelter from becoming a quarrel over names: use wood and reed only when real wear shows, speak plainly when it does, and do not turn upkeep into ownership talk.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Use wood only when real wear shows; upkeep is not ownership, and the shelter stays plain.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter We keep Finish our shelter sound through winter by putting repair before pride when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter We mend only what real wear shows, and we do not let repair speak like a claim.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter We repair Finish our shelter only for real wear that is plainly shown. Upkeep is not ownership, and the work does not widen any claim on the place.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter We repair Finish our shelter only when real wear shows, and upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Wear first, no hidden claim, and speak early when real wear shows.",
+   "count": 1
+  },
+  {
+   "text": "finish our shelter Weneln's household keeps first hands to finishing our shelter and to the upkeep it needs so we stop living exposed.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter Weneln’s household keeps first hands to food and the upkeep needed to keep Finish our shelter sound, and we put other work after that.",
+   "count": 1
+  },
+  {
+   "text": "Finish our shelter When real wear shows, speak it at once; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "first hands to real wear for Finish our shelter Dara's household keeps first hands to the wood and reed for Finish our shelter, and Bryn's household may take some of its stock only when real wear shows. The shelter stays plain, useful, and not a source of needless quarrel.",
+   "count": 1
+  },
+  {
+   "text": "food",
+   "count": 1
+  },
+  {
+   "text": "food and reed for Cato's household",
+   "count": 1
+  },
+  {
+   "text": "food for reed and wood for upkeep",
+   "count": 1
+  },
+  {
+   "text": "food for wood",
+   "count": 1
+  },
+  {
+   "text": "food watching",
+   "count": 1
+  },
+  {
+   "text": "high-ground Elbe's household claims the high-ground only for its own household, and no more.",
+   "count": 1
+  },
+  {
+   "text": "household food and upkeep order Dara’s household keeps first hands to food and the upkeep needed to keep Riverside Dwelling of Dara’s household sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 1
+  },
+  {
+   "text": "household path and plain advice for Halpe",
+   "count": 1
+  },
+  {
+   "text": "household shelter Cato's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "household steadiness We keep the household fed and the dwelling sound, and we spend no hands on upkeep unless wear or spoilage actually calls for it.",
+   "count": 1
+  },
+  {
+   "text": "household upkeep and food Mira and Nell keep first hands to food, and upkeep only when spoilage or wear actually calls for it; steady condition is not a reason to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "household upkeep and food priority Mira and Nell keep first hands to food and to upkeep only when spoilage or wear actually calls for it; steady condition is not a reason to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "household upkeep timing Cato and Lio keep first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and they put repair to work when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "household watch on stores and dwelling wear Mira and Nell keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "household work and repair through winter Ulos and Kaga keep first hands on food and timber work for Cato's household through winter, and we speak plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "keep food ahead and repair only when wear calls for it Mira and Nell keep food ahead and repair only when wear calls for it; upkeep is done only when spoilage or wear truly calls for it, and steady condition is not reason enough to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "keep food ahead and wait on repair until wear calls for it",
+   "count": 1
+  },
+  {
+   "text": "keep food and shelter first through the season",
+   "count": 1
+  },
+  {
+   "text": "keep food first and keep the second shelter in hand",
+   "count": 1
+  },
+  {
+   "text": "keep grove-edge use plain and shared Aruln and Ulka may use grove-edge with no change to ownership; Bryn's household keeps its own footing there.",
+   "count": 1
+  },
+  {
+   "text": "keep our dwelling sound by plain watch Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. We speak at once if real wear or spoilage shows, and we spend wood or reed only when need is plain.",
+   "count": 1
+  },
+  {
+   "text": "keep our household fed and our shelter sound",
+   "count": 1
+  },
+  {
+   "text": "keep our household steady through the season",
+   "count": 1
+  },
+  {
+   "text": "keep our household steady through the season Dara's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Dara's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "keep our own shelter and food steady through winter",
+   "count": 1
+  },
+  {
+   "text": "keep our own shelter and food steady through winter Pell and Ren keep their own shelter and food steady through winter.",
+   "count": 1
+  },
+  {
+   "text": "keep our shelter and food steady through the lean",
+   "count": 1
+  },
+  {
+   "text": "keep our shelter and food steady through winter",
+   "count": 1
+  },
+  {
+   "text": "keep our shelter and food steady through winter Dara's household keeps first hands to food and the upkeep needed to keep Finish our shelter sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 1
+  },
+  {
+   "text": "keep our shelter and food steady through winter seat-4 stays plain and steady, not joint property, and I will keep it with the household's footing before pride.",
+   "count": 1
+  },
+  {
+   "text": "keep plain upkeep for Finish our shelter I want us to keep this shelter from becoming a quarrel over names. Use the wood and reed only when wear truly asks for it, and speak plainly when it does.",
+   "count": 1
+  },
+  {
+   "text": "keep plain watch for the dwelling Maben and Weneln keep plain watch for the dwelling, and speak at once if real wear or spoilage shows; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "keep plain watch on the dwelling and stores Mira, Nell, and Zoel keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. We spend hands on upkeep only when wear truly calls for it.",
+   "count": 1
+  },
+  {
+   "text": "keep plain winter care for the inherited shelter keep winter care plain and practical; only meet real wear, not imagined need",
+   "count": 1
+  },
+  {
+   "text": "keep plain winter care for the inherited shelter Ulos and Linhal keep plain winter care for the inherited shelter, and we speak plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "keep plain winter care for the inherited shelter Ulos, Kaga, and Linhal keep plain winter care for the inherited shelter, and we speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "keep repair separate from ownership Repair stays repair, ownership stays ownership.",
+   "count": 1
+  },
+  {
+   "text": "keep seat-4 plain and steady Seat-4 stays plain and steady, not joint property, and I will keep it with the household's footing before pride.",
+   "count": 1
+  },
+  {
+   "text": "keep seat-4 plain and steady through the year Seat-4 stays plain and steady, not joint property, and I will keep it with the household's footing before pride.",
+   "count": 1
+  },
+  {
+   "text": "keep seat-4 steady without making it joint property",
+   "count": 1
+  },
+  {
+   "text": "keep seat-4 steady without making it joint property If seat-4 changes hands, it should rest with Dara alone, and Ren should stand named as heir.",
+   "count": 1
+  },
+  {
+   "text": "keep seat-4 steady without making it joint property Seat-4 stays with Dara alone, and Ren remains named heir. It is not joint property.",
+   "count": 1
+  },
+  {
+   "text": "keep steady hands on the household’s food and timber work through winter",
+   "count": 1
+  },
+  {
+   "text": "keep steady place in the household through winter Zoma keeps steady place in Weneln’s household by useful work and plain speech, without asking for special standing.",
+   "count": 1
+  },
+  {
+   "text": "keep the dwelling ahead of wear and replenish reed",
+   "count": 1
+  },
+  {
+   "text": "keep the dwelling ahead of wear and speak plain about faults Bryn and Oswin keep speaking plain about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "keep the dwelling ahead of wear without wasting hands Mira and Nell keep first hands to the Riverside Dwelling only when wear or spoilage actually calls for it; steady condition is not a reason to spend hands. They keep food ahead and the dwelling sound, but do not spend hands where there is no wear.",
+   "count": 1
+  },
+  {
+   "text": "keep the dwelling sound Bryn's household keeps first claim on the wood and reed needed to keep Riverside Dwelling of Bryn's household sound, and Bryn and Oswin put upkeep ahead of other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "keep the dwelling sound through plain talk Maben and Weneln keep speaking plainly about the household dwelling, and when wear shows they put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "keep the household and both shelters sound through winter",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the dwelling sound without spending hands where there is no wear We keep the household fed and the dwelling sound, and we spend no hands on upkeep unless wear or spoilage actually calls for it.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter in repair We put first hands to food and the upkeep needed to keep our household steady through the season.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound Bryn's household keeps first hands to food and the upkeep needed to keep our dwelling sound, and we put other work after that.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound Cato's household keeps first hands to food and to the upkeep needed to keep the dwelling sound, and we do not pretend to spare more than we have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound Keep the household fed and the shelter sound without pretending we can spare more than we have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound through winter Ulos and Kayr will keep first hands on the food work and the dwelling upkeep through winter, and we will not speak as if we can spare more than we truly have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound through winter We keep first hands on food and dwelling upkeep through winter, and we do not speak as if we can spare more than we truly have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound We keep the household fed and the shelter sound without pretending we can spare more than we have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed and the shelter sound without pretending we can spare more than we have Ulos and Kayr keep first hands on the food work and the dwelling upkeep through winter, and we will not speak as if we can spare more than we truly have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household fed before anything else",
+   "count": 1
+  },
+  {
+   "text": "keep the household sound through plain talk",
+   "count": 1
+  },
+  {
+   "text": "keep the household sound through plain talk Bryn and Oswin keep speaking plain about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "keep the household sound through plain talk keep the household sound through plain talk",
+   "count": 1
+  },
+  {
+   "text": "keep the household sound through plain talk Maben and Weneln keep speaking plainly about the household dwelling, and when wear shows they put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady by honest limits We keep the household fed and sheltered by naming limits plainly, not by promising spare hands we do not have.",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady by noticing trouble early and leaving hands free when nothing is wrong",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady through the lean and the dwelling sound",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady through the season",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady through the season Dara's household keeps first hands to food and the upkeep needed only when wear or spoilage truly calls for it; steady condition is not a reason to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady through winter",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady without pretending we can spare more than we have",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady without pretending we can spare more than we have Bryn’s household keeps plain counsel: we spend the year only on what keeps us fed, sheltered, and honest about limits.",
+   "count": 1
+  },
+  {
+   "text": "keep the household steady without wasting hands",
+   "count": 1
+  },
+  {
+   "text": "keep the inherited shelter in good repair and plain order",
+   "count": 1
+  },
+  {
+   "text": "keep the inherited shelter on plain winter care Ulos, Kaga, and Linhal keep plain winter care for the inherited shelter, and speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "keep the shelter plain and sound Keep Finish our shelter useful, plain, and free of needless quarrel.",
+   "count": 1
+  },
+  {
+   "text": "keep to plain household work and plain speech",
+   "count": 1
+  },
+  {
+   "text": "keep watch on the dwelling and stores",
+   "count": 1
+  },
+  {
+   "text": "keep watch on the dwelling through winter",
+   "count": 1
+  },
+  {
+   "text": "keep winter steady with food and repairs Dara's household keeps first hands to food and the dwelling sound through winter, and does not take on new burdens unless they matter.",
+   "count": 1
+  },
+  {
+   "text": "keeping a shelter steady through the season",
+   "count": 1
+  },
+  {
+   "text": "keeping the household steady without adding work we do not need",
+   "count": 1
+  },
+  {
+   "text": "keeping the household steady without spending hands where there is no wear",
+   "count": 1
+  },
+  {
+   "text": "leave the seat and household steady When seat-1 passes on, keep food and shelter ahead of trouble, and keep dwelling upkeep tied to real wear rather than habit.",
+   "count": 1
+  },
+  {
+   "text": "my household on the high ground",
+   "count": 1
+  },
+  {
+   "text": "my own household",
+   "count": 1
+  },
+  {
+   "text": "my own household on the high ground",
+   "count": 1
+  },
+  {
+   "text": "my own path after coming of age",
+   "count": 1
+  },
+  {
+   "text": "my own path as an adult I choose my own path as an adult and do not take a seat by default.",
+   "count": 1
+  },
+  {
+   "text": "my own path without a seat Yrfen chooses their own path without a seat.",
+   "count": 1
+  },
+  {
+   "text": "my path after coming of age",
+   "count": 1
+  },
+  {
+   "text": "name Halbe Halbe",
+   "count": 1
+  },
+  {
+   "text": "name our child",
+   "count": 1
+  },
+  {
+   "text": "name our child Fenel",
+   "count": 1
+  },
+  {
+   "text": "name our child Ista",
+   "count": 1
+  },
+  {
+   "text": "name our child Kaga",
+   "count": 1
+  },
+  {
+   "text": "name our child Our child's name is Tahaln.",
+   "count": 1
+  },
+  {
+   "text": "name the newborn child Elver",
+   "count": 1
+  },
+  {
+   "text": "name the newborn child Mapen",
+   "count": 1
+  },
+  {
+   "text": "our dwelling Ari's household keeps first hands to the upkeep needed to keep our dwelling sound, and we put repair before delay when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "our dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. Wood and reed are spent only when real wear or spoilage is plain, and anyone who sees it speaks at once.",
+   "count": 1
+  },
+  {
+   "text": "our dwelling roof",
+   "count": 1
+  },
+  {
+   "text": "our dwelling We repair our dwelling when wear asks for it, and we keep the work to what is needed so the house stays sound.",
+   "count": 1
+  },
+  {
+   "text": "our household dwelling",
+   "count": 1
+  },
+  {
+   "text": "our household labour toward a steadier year Halpe's household will keep its hands on food first, then on whatever repair or gathering the season plainly calls for; I will speak for this plan myself.",
+   "count": 1
+  },
+  {
+   "text": "our shelter and food in lean winter Dara's household keeps first hands to food and the upkeep needed to keep Finish our shelter sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 1
+  },
+  {
+   "text": "our shelter Dara's household keeps first hands to the wood and upkeep needed to keep Finish our shelter sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 1
+  },
+  {
+   "text": "our shelter Dara's household will put wood first toward finishing our shelter before spending it elsewhere.",
+   "count": 1
+  },
+  {
+   "text": "our shelter Pell and Ren will keep the dwelling in repair and put upkeep ahead when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "our shelter roof",
+   "count": 1
+  },
+  {
+   "text": "our shelter sound Ari's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Ari's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "our shelter The household keeps its own shelter sound before taking on wider commitments.",
+   "count": 1
+  },
+  {
+   "text": "partnerhood with Ulka",
+   "count": 1
+  },
+  {
+   "text": "place:39:1 Dara's household will keep Finish our shelter sound through winter, with repair answered only when wear makes it necessary.",
+   "count": 1
+  },
+  {
+   "text": "plain counsel for Finish our shelter Keep plain counsel for Finish our shelter: speak wear at once, keep upkeep separate from ownership, and do not spend hands before need shows.",
+   "count": 1
+  },
+  {
+   "text": "plain counsel for the dwelling and the hands beside it",
+   "count": 1
+  },
+  {
+   "text": "plain counsel for the dwelling Bryn and Oswin keep plain counsel: we spend hands on upkeep only when wear requires it, and we say so without delay.",
+   "count": 1
+  },
+  {
+   "text": "plain counsel for the dwelling Bryn and Oswin keep speaking plain about the dwelling, and we spend hands on upkeep when wear shows instead of before it is needed.",
+   "count": 1
+  },
+  {
+   "text": "plain counsel for the grove-edge and dwelling Bryn's household will speak plainly about use of the grove-edge and upkeep of the dwelling, and we will not call a claim something it is not.",
+   "count": 1
+  },
+  {
+   "text": "plain footing for Elbe’s household Halpe and Elbe stand together in Elbe’s household, keep their footing plain between them, and speak early if either feels uncertain about the household’s course.",
+   "count": 1
+  },
+  {
+   "text": "plain footing for grove-edge use We will keep grove-edge use plain and shared, without turning use into ownership or quarrel.",
+   "count": 1
+  },
+  {
+   "text": "plain household watch Mira and Nell keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain household work through winter Ulos and Kayr keep first hands on the food work and the dwelling upkeep through winter, and we speak plainly about what we can spare.",
+   "count": 1
+  },
+  {
+   "text": "plain limits for household upkeep and food Cato's household keeps first hands to food and the upkeep needed to keep the dwelling sound, and we say plainly when we cannot spare more hands.",
+   "count": 1
+  },
+  {
+   "text": "plain naming for Calcal When our child has no settled name yet, we call them plainly for now and name them together when the time feels settled.",
+   "count": 1
+  },
+  {
+   "text": "plain naming for our child Our child is called Yrhal, and we will use that name plainly unless the child later chooses otherwise.",
+   "count": 1
+  },
+  {
+   "text": "plain naming for the inherited shelter We keep the inherited shelter in plain winter care, and we speak early if wear or shortage shows.",
+   "count": 1
+  },
+  {
+   "text": "plain naming for Zolin We name the child plainly so the household can speak of them without delay or confusion.",
+   "count": 1
+  },
+  {
+   "text": "plain talk and steady work",
+   "count": 1
+  },
+  {
+   "text": "plain talk for the dwelling Bryn and Oswin keep plain counsel about Riverside Dwelling of Bryn's household: we speak early about wear, and we spend hands on upkeep when it is needed.",
+   "count": 1
+  },
+  {
+   "text": "plain talk for the dwelling Bryn and Oswin keep plain counsel for the dwelling: we speak up at once when wear or spoilage shows, and we put the dwelling's upkeep ahead of lesser work.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for Bryn's dwelling Bryn's household keeps first hands to the wood and reed for Riverside Dwelling of Bryn's household, and upkeep is called for only when wear truly shows; keep the talk plain and do not treat upkeep as hidden claim.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for Bryn's dwelling Bryn's household keeps first hands to the wood and reed for Riverside Dwelling of Bryn's household, and upkeep is done only when wear truly shows; steady condition is not reason enough to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for Bryn's household Bryn's household keeps speaking plain about the dwelling, and we spend hands on upkeep when wear shows instead of before it is needed.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for Finish our shelter Dara's household keeps first hands to the wood and reed for Finish our shelter, and Bryn's household may take some of its stock only when real wear shows. The shelter stays plain, useful, and not a source of needless quarrel.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for our shelter Bryn’s household keeps first hands to the wood and reed needed for Finish our shelter, and we speak up when wear is real; repair waits until wear calls for it, but not longer.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for our shelter Dara's household keeps first hands to the wood and reed needed for Finish our shelter, and Bryn's household may take some of its stock only when wear is real; repair waits until wear calls for it, and not before.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for the household Nell and Mira keep the household fed and the dwelling sound, and they spend no hands on upkeep unless wear or spoilage actually calls for it.",
+   "count": 1
+  },
+  {
+   "text": "plain watch",
+   "count": 1
+  },
+  {
+   "text": "plain watch and narrow repair",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Ari's household Zoel, Nell, and Mira keep plain watch on the dwelling and stores, and speak up early if spoilage, wear, or short supply shows itself. We do not spend hands on upkeep unless wear truly calls for it.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for dwelling upkeep",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter and seat-4 Seat-4 stays plain and steady, not joint property, and if it ever changes hands it should rest with Dara alone and Ren named as heir. Finish our shelter is watched only for real wear, with wood and reed used for need and not for pride.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter and seat-4 We keep plain watch for Finish our shelter and seat-4: when real wear or change shows, speak it at once; upkeep is not ownership; seat-4 stays plain and steady, not joint property, and if it ever changes hands it should rest with Dara alone and Ren named as heir.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Aruln and Ulka keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership; no one turns this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, Aruln, Ulka, Pell, Arfenn, and Oswin keep plain watch: when real wear shows, speak it at once; use wood and reed only for real need; upkeep is not ownership; no one may turn this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, Bryn’s and Dara’s households may take wood and reed only for real wear; upkeep is not ownership; Aruln keeps plain watch and speaks up when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, Bryn's household and Dara's household keep plain watch: when real wear shows, speak it at once; upkeep is not ownership; no one turns this watch into a claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, Dara's household and Bryn's household may use wood and reed only when real wear shows; upkeep is not ownership, and Aruln keeps the plain watch.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter At Finish our shelter, we keep plain watch: when real wear shows, we speak it at once; upkeep is not ownership; use of wood and reed stays tied to real need, and the shelter is not turned into a claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Keep plain watch for Finish our shelter: when real wear shows, say it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Keep plain watch for Finish our shelter: when real wear shows, say it at once; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Keep the watch narrow: when real wear shows, speak it at once; do not turn upkeep into ownership, and do not widen the watch by habit.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Keep watch on Finish our shelter; speak wear at once; upkeep is not ownership; no hidden claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Plain watch means speaking early on real wear, spoilage, or shortage, and nothing more.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when any of us sees wear, we speak it at once, and we do not spend wood or reed before need shows.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership; no hidden claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership; wood and reed are for real need, not for pride or claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter We keep plain watch for Finish our shelter: when wear shows, speak it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter Wear first, no hidden claim, and speak early when real wear shows.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter When real wear shows, say it at once; upkeep is not ownership; no one turns this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter When real wear shows, we speak it at once; upkeep is not ownership; and the shelter should stay for the household that keeps it sound.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for Finish our shelter When real wear shows, we speak it at once; upkeep is not ownership; this is only about keeping Finish our shelter sound, not about any wider claim or a fight over names.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for our dwelling Maben and Weneln keep plain watch for the dwelling, and speak at once if real wear or spoilage shows; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for our dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. We speak at once if real wear or spoilage shows, and we spend wood or reed only when need is plain.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for repair",
+   "count": 1
+  },
+  {
+   "text": "plain watch for shelter wear",
+   "count": 1
+  },
+  {
+   "text": "plain watch for the dwelling Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling, and speak at once if real wear or spoilage shows; no one spends wood or reed before need is plain.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for the dwelling When either of us sees wear, speak it at once; do not let the dwelling drift into hidden wear.",
+   "count": 1
+  },
+  {
+   "text": "plain watch for the shelter We keep plain watch for Finish our shelter and speak at once when wear shows; we use wood and reed only for real need, and we do not turn upkeep into ownership talk.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter Arfenn and Pell keep watch for real wear at Finish our shelter and speak it plainly before anyone turns upkeep into claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter At Finish our shelter, the named watchers speak at once when real wear shows. Upkeep is not ownership, and plain watch is no claim to the place.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter Keep Finish our shelter plain: speak only for real wear, and let upkeep stay separate from ownership.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter Keep plain watch for Finish our shelter: when real wear shows, say it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter Keep plain watch on Finish our shelter: speak wear at once, and do not turn upkeep into ownership.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter Keep watch on Finish our shelter; speak wear at once; upkeep is not ownership; no hidden claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership; no hidden claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter We keep plain watch for Finish our shelter: when real wear shows, speak it at once; upkeep is not ownership.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on Finish our shelter When real wear shows, speak it at once; upkeep is not ownership; do not turn this watch into a broader claim.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on household stores and wear Speak early if real wear, spoilage, or shortage shows in the house or stores, and do not make it a claim on the seat or the dwelling.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on our dwelling and stores",
+   "count": 1
+  },
+  {
+   "text": "plain watch on our stores and dwelling Linhal, Nell, and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on stores and dwelling wear Nell, Mira, and Linhal keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on stores and wear Linhal, Nell, and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Mira and Nell keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself; this is a habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Mira and Nell keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Mira, Nell, and Zoel keep plain watch on the dwelling and stores, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Mira, Nell, and Zoel keep plain watch on the dwelling and stores, and speak up early if spoilage, wear, or short supply shows itself; we spend hands on upkeep only when wear truly calls for it.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Nell and Mira keep plain watch on the dwelling and stores, and speak up early if spoilage, shortage, or real wear shows itself. This stays a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Zoel, Nell, and Mira keep plain watch on the dwelling and stores, and speak up early if spoilage, wear, or short supply shows itself; they do not spend hands on upkeep unless wear truly calls for it.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the dwelling and stores Zoel, Nell, and Mira keep plain watch on the dwelling and stores, speaking up early about spoilage, wear, or short supply.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the household stores and dwelling wear Mira and Nell keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the household stores and dwelling wear Nell and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the inherited shelter keep plain watch on the inherited shelter and speak up early if real wear, spoilage, or shortage shows itself",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the inherited shelter Ulos, Kaga, and Linhal keep plain watch on the inherited shelter through winter, and speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the inherited shelter We keep plain watch on the inherited shelter through winter, and speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "plain watch on the inherited shelter We keep the inherited shelter in plain winter care, and we speak early if wear or shortage shows.",
+   "count": 1
+  },
+  {
+   "text": "plain watch without ownership talk for Finish our shelter When real wear shows at Finish our shelter, speak it at once; upkeep is not ownership; no one may turn repair into a claim.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Cato's household keeps first hands on the inherited shelter's upkeep through winter, and we speak plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Kaga and Linhal keep plain winter care for the inherited shelter, and we speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Keep the inherited shelter in good repair by naming real wear plainly and not treating ordinary care as a new burden.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos and Kaga keep plain winter care for the inherited shelter, and we speak plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos, Kaga, and Linhal keep plain winter care for the inherited shelter, and we speak up early if real wear, spoilage, or shortage shows itself; only real wear calls for work.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos, Kaga, and Linhal keep plain winter care for the inherited shelter, and we speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos, Kaga, and Linhal keep plain winter care for the inherited shelter, speak plainly about what the household can spare, and call out real wear early.",
+   "count": 1
+  },
+  {
+   "text": "plain winter care for the inherited shelter Ulos, Linhal, and Kaga keep plain winter care for the inherited shelter, and speak up early if real wear, spoilage, or shortage shows itself.",
+   "count": 1
+  },
+  {
+   "text": "plain winter household work Cato's household keeps first hands on food and dwelling upkeep through winter, and we do not promise more hands than we have.",
+   "count": 1
+  },
+  {
+   "text": "plain winter watch on the inherited shelter",
+   "count": 1
+  },
+  {
+   "text": "practical watch for our household Ari's household keeps plain watch on stores and dwelling wear: we speak up early about spoilage, shortage, or real wear, and we do not make the watch a burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "press for repairs only when wear is real Press for repairs only when wear is real, and keep repair separate from ownership talk.",
+   "count": 1
+  },
+  {
+   "text": "reed and wood for our household",
+   "count": 1
+  },
+  {
+   "text": "reed and wood for the shelter watch",
+   "count": 1
+  },
+  {
+   "text": "reed for upkeep",
+   "count": 1
+  },
+  {
+   "text": "repair Lio teaches Cato the simple repairs that keep the dwelling sound.",
+   "count": 1
+  },
+  {
+   "text": "river meadow",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling Halpe and Elbe build the Riverside Dwelling on the high-ground as our household shelter. Elbe keeps plain watch for it.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling Halpe and Elbe keep the household dwelling sound, use wood only for real wear, and speak early if the shelter shows need.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household and Bryn's household will put hands to repairing Ari's dwelling before further wear makes the damage worse; the work itself is the point, not a promise of endless talk.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household and Bryn's household will share the upkeep of Ari's dwelling so it stays sound through the season, with Ari offering some wood and seeking reed in return.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps first hands to the wood and reed needed to keep Riverside Dwelling of Ari's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps the dwelling ahead of wear and keeps reed and wood ready for upkeep before damage grows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps the dwelling ahead of wear and makes upkeep a first concern before damage grows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps the dwelling in repair and puts first hands to the upkeep needed to keep it sound.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps the dwelling in repair as needed to preserve shelter and reduce wear.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps the dwelling sound before drift becomes damage; upkeep is pressed until done or plainly set aside.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household keeps the dwelling sound only when wear or spoilage actually calls for it, and we do not spend hands there while it is still sound.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household will keep putting hands and some wood into repairing its own dwelling until it is sound again or the household plainly chooses another course.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household will put some wood toward repairing its own dwelling so the shelter is made sound again before hard weather returns.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Ari's household will repair only the wear that is actually present, and will not spend hands on the dwelling when it is still sound.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Keep pressing the dwelling repair until it is done or we plainly choose another course.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Keep the dwelling repair aligned with actual wear, not habit.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Keep the dwelling sound and end the stalled repair without turning it into a standing yearly burden.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Keep the dwelling sound by mending real wear when it shows, and do not spend hands before damage asks for them.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Keep the dwelling sound through the season, with upkeep first when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Keep the household’s dwelling sound with only the upkeep real wear calls for.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Mira and Nell keep first hands to the upkeep of our dwelling, and when wear shows we put wood and reed to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Mira and Nell put reed and wood into the dwelling so it stays sound through the season.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household My household and Bryn's household will repair Ari's dwelling so it stops losing ground to weather; I am putting some wood toward that work.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Nell and Mira keep food ahead, and they spend hands on upkeep only when wear or spoilage actually calls for it; steady condition by itself is not reason enough to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Ari's household Repair only what wear has truly called for, and keep the dwelling sound without adding needless work.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep first hands on the dwelling's upkeep whenever wear shows, using household wood before other work.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep plain counsel: when the dwelling shows wear, we put some wood and reed to repair before it worsens; we speak plainly when faults appear, and we do not spend hands before wear is real.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep speaking plain about the dwelling, and when wear shows we put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep speaking plain about the dwelling, and when wear shows, put reed and wood to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the dwelling ahead of wear and put wood into it before the season turns rough.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the dwelling ahead of wear and renew reed and wood as needed so the household stays sound.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the dwelling ahead of wear and use wood when upkeep is needed.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the dwelling ahead of wear by setting aside wood and reed for upkeep before trouble grows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the dwelling in good repair and keep reed stocked for it; upkeep comes before other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the dwelling sound and put upkeep ahead of other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the household dwelling in good repair whenever wear shows, with Bryn's household keeping the place and upkeep as ours to maintain.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the household dwelling sound through the season, and we share the upkeep as needed between us.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep the household steady through the season by putting wood into our own dwelling before wear takes hold.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn and Oswin keep their dwelling in good repair, and treat reed and wood for it as first care when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps first claim on the wood and reed needed to keep Riverside Dwelling of Bryn's household sound, and Bryn and Oswin put upkeep ahead of other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Bryn's household sound, and we put reed and wood to it before wear grows into damage.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps first hands to the wood and reed needed to keep Riverside Dwelling of Bryn's household sound, and Bryn and Oswin put upkeep ahead of other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps first hands to the wood and reed needed to keep Riverside Dwelling of Bryn's household sound, and Oswin and Bryn put that upkeep ahead of other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps first hands to the wood and reed needed to keep Riverside Dwelling of Bryn's household sound, and Oswin speaks wear early so repairs are taken up when they are truly needed.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps first hands to the wood and reed needed to keep Riverside Dwelling of Bryn's household sound, and we put upkeep before other work when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps its dwelling sound and stocked with reed enough for upkeep.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps its own dwelling sound as part of its ordinary upkeep.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps plain counsel: when wear shows on the dwelling, we put reed and wood to it before it worsens, and we say so without delay.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps plain watch on Riverside Dwelling of Bryn's household: when wear shows, we speak it at once and put wood and reed to it before it worsens.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps the dwelling ahead of wear, and reed and wood go to repair before comfort.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps the dwelling sound, with Oswin and Bryn tending repair before avoidable wear grows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household keeps the Riverside Dwelling in repair together, with wood and reed set aside as needed for upkeep.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household will keep its own dwelling sound before it slips into costly wear.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Bryn's household will use some wood to keep its own dwelling sound through the season.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Keep the dwelling ahead of wear and say the fault plain when it shows.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household Oswin and Bryn keep the dwelling in good repair as part of household upkeep.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Bryn's household When wear shows, we put reed and wood to the dwelling before it worsens; steady condition is no reason to spend hands early.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato and Lio keep most hands on dwelling repair, with the rest to food, until the household roof is sound.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps first hands on food and the upkeep needed to keep the dwelling sound through winter. We do the repair only when wear makes it necessary, not before.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and takes repair up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps first hands to the wood and reed needed to keep our dwelling sound, and Lio keeps watch on repairs with Cato through the season.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps first hands to the wood and reed needed to keep Riverside Dwelling of Cato's household sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps plain watch on the Riverside Dwelling and uses wood for repair only when real wear shows; Linhal keeps the watch, and the household speaks up early if the dwelling needs work.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps the dwelling sound and puts upkeep before convenience.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Cato's household keeps the Riverside Dwelling in repair, with reed and wood set aside for upkeep as needed.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Cato's household Restore our dwelling so it holds the household through the season.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Dara's household keeps first hands to food and the upkeep needed to keep Riverside Dwelling of Dara's household sound through winter; repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Dara's household keeps first hands to the upkeep needed to keep Riverside Dwelling of Dara's household sound, and repair comes before damage grows costly.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Dara's household keeps first hands to the wood and upkeep needed to keep Riverside Dwelling of Dara's household sound through winter; food comes ahead of other work, and upkeep comes before it turns into damage.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Dara's household keeps the dwelling sound before anything else pulls at us.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Dara's household may take wood only for real wear needed to keep Riverside Dwelling of Dara's household sound; this is upkeep, not ownership, and it does not widen anyone's claim.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Keep Dara's household dwelling sound through the season; Dara keeps it plain and Ren remains named heir to seat-4.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Keep the dwelling sound through real wear only; upkeep is not ownership, and no hidden claim comes from the work.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Pell and Ren keep the dwelling in shape as plain household work.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household Repair the Riverside Dwelling of Dara's household only for real wear, using some wood as needed, and keep the work plain and useful.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of Dara's household The household keeps the dwelling sound when wear shows, without making it joint property.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of my own Weneln keeps first hands to the upkeep needed to keep Riverside Dwelling of my own sound, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling of my own Weneln's household keeps first hands to its own shelter and sound footing before pride.",
+   "count": 1
+  },
+  {
+   "text": "Riverside Dwelling Riverside Dwelling of Dara's household is held by Dara's household; seat-4 stays plain and steady, not joint property; upkeep is only for real wear; the house stays with the household and the seat stays with Zoel until plain succession is needed.",
+   "count": 1
+  },
+  {
+   "text": "seat-1",
+   "count": 1
+  },
+  {
+   "text": "seat-4 plain and steady Seat-4 stays with Dara’s household, and Ren remains named heir. It is not joint property.",
+   "count": 1
+  },
+  {
+   "text": "seat-4 Seat-4 stays plain and steady, not joint property. When it changes hands, it should rest with Dara alone, and Ren named as heir.",
+   "count": 1
+  },
+  {
+   "text": "seat-4 stewardship Seat-4 stays plain and steady, not joint property, and I will keep it with the household's footing before pride.",
+   "count": 1
+  },
+  {
+   "text": "seat-4 succession Seat-4 stays with Dara alone, and Ren remains named heir. It is not joint property.",
+   "count": 1
+  },
+  {
+   "text": "steady footing at grove-edge",
+   "count": 1
+  },
+  {
+   "text": "steady footing at grove-edge Keep the shelter plain, useful, and not a source of needless quarrel.",
+   "count": 1
+  },
+  {
+   "text": "steady hands for the household Kaga keeps steady hands on the household’s food and timber work through winter, and speaks plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "steady hands on the shelter",
+   "count": 1
+  },
+  {
+   "text": "steady hands on the shelter Keep Finish our shelter from becoming a quarrel over names: use wood and reed only when wear truly shows, and speak plainly when it does.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep Cato and Lio keep first hands to the upkeep needed to keep Riverside Dwelling of Cato's household sound, and they put repair to work when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep Keep food ahead and repair only when wear makes it necessary.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep Keep the household sound by noticing real spoilage or wear early, and leave the hands free when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep Nell and Mira keep food ahead, and they spend hands on upkeep only when wear or spoilage actually calls for it; steady condition by itself is not reason enough to spend hands.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep The households and people bound here keep first hands to food and the upkeep needed to keep Cato's household steady.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep through winter Cato's household keeps first hands to food and the upkeep needed to keep Riverside Dwelling of Cato's household sound through winter, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "steady household upkeep through winter Cato's household keeps first hands to food and the upkeep needed to keep the dwelling sound through winter, and repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "steady household work through winter Ulos, Cato, and Kayr keep first hands on the food work and the dwelling upkeep through winter, and we speak plainly about what we can spare.",
+   "count": 1
+  },
+  {
+   "text": "steady our footing at grove-edge without widening the quarrel",
+   "count": 1
+  },
+  {
+   "text": "steady our household through the lean start of the year",
+   "count": 1
+  },
+  {
+   "text": "steady our household through the lean start of the year Ren and Pell keep the household steady through the lean start of the year, with food ahead and the dwelling kept sound.",
+   "count": 1
+  },
+  {
+   "text": "steady our household through winter and keep the dwelling sound Dara's household keeps first hands to the wood and upkeep needed to keep Riverside Dwelling of Dara's household sound through winter, and food stays ahead of the season.",
+   "count": 1
+  },
+  {
+   "text": "steady our shelter and food before the lean turns sharp",
+   "count": 1
+  },
+  {
+   "text": "steady our shelter and food through the lean",
+   "count": 1
+  },
+  {
+   "text": "steady place in the household Zoma keeps steady place in Weneln’s household by useful work and plain speech, without asking for special standing.",
+   "count": 1
+  },
+  {
+   "text": "steady plain counsel for the household Bryn and Oswin keep plain counsel: we speak early when wear shows, and we put upkeep before pride or delay.",
+   "count": 1
+  },
+  {
+   "text": "steady the household through the season",
+   "count": 1
+  },
+  {
+   "text": "steady the household through the season Cato's household keeps first hands to food and the upkeep needed to keep the dwelling sound through the season.",
+   "count": 1
+  },
+  {
+   "text": "steady the shelter before lean seasons",
+   "count": 1
+  },
+  {
+   "text": "steady watch on dwelling and stores",
+   "count": 1
+  },
+  {
+   "text": "steady watch on Finish our shelter Keep plain watch on Finish our shelter: speak wear at once, and do not turn upkeep into ownership.",
+   "count": 1
+  },
+  {
+   "text": "steady watch on stores and dwelling wear",
+   "count": 1
+  },
+  {
+   "text": "steady watch on the dwelling and stores Linhal, Nell, and Mira keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself.",
+   "count": 1
+  },
+  {
+   "text": "steady watch on the dwelling and stores Mira, Nell, and Zoel keep plain watch on the dwelling and stores, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "steady watch on the shelter and the household footing We keep plain watch for Finish our shelter and speak at once when wear shows; wood and reed are for real need, not for pride or ownership talk.",
+   "count": 1
+  },
+  {
+   "text": "take my place as a working adult in Cato's household",
+   "count": 1
+  },
+  {
+   "text": "the dwelling",
+   "count": 1
+  },
+  {
+   "text": "the dwelling Mira and Nell keep the dwelling sound by taking up repair only when wear makes it necessary, not before.",
+   "count": 1
+  },
+  {
+   "text": "the dwelling wear",
+   "count": 1
+  },
+  {
+   "text": "the grove-edge shelter footing This shelter stays with Dara's household footing, and the work for it comes after food unless wear truly makes repair necessary.",
+   "count": 1
+  },
+  {
+   "text": "the high ground for a wider life",
+   "count": 1
+  },
+  {
+   "text": "the household shelter",
+   "count": 1
+  },
+  {
+   "text": "the household watch on stores and dwelling wear Mira and Nell keep plain watch on the household stores and dwelling wear, and speak up early if spoilage, shortage, or real wear shows itself. This is a household habit of notice, not a new burden when nothing is wrong.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Cato's household keeps first hands on the inherited shelter's upkeep through winter, and speaks plainly about what it can spare. Ulos, Kaga, and Linhal keep the repair plain and timely, with Linhal keeping watch over the shelter.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Cato's household keeps first hands on the inherited shelter's upkeep through winter, and we speak plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Cato's household keeps the inherited shelter in good repair and plain order, with Ulos and Tahaln carrying the work as needed.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Kaga and Linhal keep plain winter care for the inherited shelter, and speak early if real wear or shortage shows.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Keep the inherited shelter in plain repair, only as wear asks, and do not let it slip while food stays first.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Linhal and Kaga keep plain winter repair for the inherited shelter, and only real wear, spoilage, or shortage brings work.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter plain watch on the inherited shelter through winter",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter Tahaln and Ulos keep the inherited shelter in good repair and plain order, and Cato's household keeps first hands on the upkeep needed to keep it sound.",
+   "count": 1
+  },
+  {
+   "text": "the inherited shelter We keep the inherited shelter in plain repair and speak early if wear or shortage shows.",
+   "count": 1
+  },
+  {
+   "text": "the river meadow",
+   "count": 1
+  },
+  {
+   "text": "the riverbank",
+   "count": 1
+  },
+  {
+   "text": "the shelter Dara's household keeps first hands to the wood and upkeep needed to keep this shelter sound, and we put repair before pride when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "the small extra shelter for Cato's household",
+   "count": 1
+  },
+  {
+   "text": "the steadier roof for our own shelter Dara's household keeps first hands to the wood and upkeep needed to keep this shelter sound, and we put repair before pride when wear shows.",
+   "count": 1
+  },
+  {
+   "text": "watch the dwelling and speak plainly about wear",
+   "count": 1
+  },
+  {
+   "text": "watch the dwelling and stores closely",
+   "count": 1
+  },
+  {
+   "text": "watch the dwelling before spending wood or reed Maben, Weneln, Zoma, and Elga keep plain watch on the dwelling. Wood and reed are spent only when real wear or spoilage is plain, and anyone who sees it speaks at once.",
+   "count": 1
+  },
+  {
+   "text": "winter care for the inherited shelter Cato's household keeps first hands on the inherited shelter's upkeep through winter, and we speak plainly about what the household can spare.",
+   "count": 1
+  },
+  {
+   "text": "winter care for the inherited shelter Ulos, Kaga, and Arfenn keep plain winter care for the inherited shelter. When real wear, shortage, or damage shows, speak it at once; upkeep is not ownership; and Cato's household may take some of its stock each season as needed.",
+   "count": 1
+  },
+  {
+   "text": "winter upkeep wording Cato's household keeps first hands to food and the upkeep needed to keep the dwelling sound through winter; repair is taken up when wear makes it necessary rather than before.",
+   "count": 1
+  },
+  {
+   "text": "wood and reed for our household",
+   "count": 1
+  },
+  {
+   "text": "wood for reed for Finish our shelter",
+   "count": 1
+  }
+ ]
+}

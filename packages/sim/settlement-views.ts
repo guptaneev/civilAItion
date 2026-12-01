@@ -6,10 +6,10 @@ import type { Place, SettlementRule } from '../contracts/settlement.ts';
 import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
-import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11 } from './settlement-world.ts';
-import { allocateLabour, correctionResources, economyTotals, eventCeiling, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
-import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps } from './settlement-laws.ts';
+import { describeCompiled, enforcedForm, procedureView } from './settlement-compiler.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12 } from './settlement-world.ts';
+import { allocateLabour, breachWay, correctionResources, economyTotals, hungerFacts, eventCeiling, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
+import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps, correctionStep, departure } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
 import type { LabourOption } from '../contracts/settlement.ts';
@@ -111,6 +111,8 @@ export function residentView(world: World, request: TurnRequest) {
       /** Wave 3/4 (Stream A): the household's food for the coming season, as facts: held now, gathered and made under the plan in force (yours or the default), eaten, spoiled, the change, what is left at the season's end and how far short it falls. */
       foodNextSeason: (({ season: _season, ...balance }) => balance)(foodBalance(world, house.id)),
       shortLastSeason: house.unmet, shelter: shelterCapacity(world, house.id),
+      /** P5 (wave 12, profile v14): the household's hunger as numbers, and after how many short seasons in a year hunger may drive someone away (only when it holds no food and every hand on food would not feed it). */
+      ...(wave12(world) ? { hunger: (({ landCannotFeed: _cannot, ...facts }) => ({ ...facts, leaveAfterShortSeasons: departure.hungerSeasons }))(hungerFacts(world, house)) } : {}),
       /** P13 (wave 9, profile v11): how many people live in your household (the members list is capped), against its shelter, and since when it has held more than the custom's bound (null: not past it). */
       ...(wave9(world) ? { peopleHere: house.members.filter(id => people[id]?.alive).length, pastShelterSince: house.crowdedSince ?? null,
         founded: house.founded ? { year: house.founded.year, by: house.founded.by, from: house.founded.from ? world.households?.[house.founded.from]?.name ?? house.founded.from : null } : null } : {}),
@@ -124,7 +126,8 @@ export function residentView(world: World, request: TurnRequest) {
       /** Wave 4: the household's workers this season (adults 1, the young and old less), and how many the plan in force puts on each target. */
       hands: round2(handsOf(world, house)),
       /** Wave 5 (E31, profile v7): hands that go to food before the plan places the rest this season (enough to cover next season's eating, less the food held). */
-      ...(wave5Consistency(world) ? { handsToFoodFirst: plan.subsistence ?? 0 } : {}),
+      // V4 (wave 12, profile v14): named `subsistenceHands`; v13's key ("hands to food first") was echoed as "first hands to" in run 1's wordings.
+      ...(wave5Consistency(world) ? (wave12(world) ? { subsistenceHands: plan.subsistence ?? 0 } : { handsToFoodFirst: plan.subsistence ?? 0 }) : {}),
       /** Wave 11 (E31, profile v13): the food the household must hold when next season starts to eat through the lean seasons of the coming year with every hand on food; handsToFoodFirst gathers it. */
       ...(wave11(world) ? { foodToCarryForLeanSeasons: leanCarry(world, house, handsOf(world, house)) } : {}),
       /** Wave 8 (E37, profile v10): hands working this season toward an agreed project stalled for materials, before the plan places the rest: the project, what it waits on, and where those hands go. */
@@ -179,8 +182,9 @@ export function residentView(world: World, request: TurnRequest) {
       ...(wave10(world) ? { life: placeLife(world, place) } : {}) })),
     rules: ranked(Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null), ruleScore, viewCaps.rules).map(rule => ({ id: rule.id, kind: rule.kind, text: rule.text, places: rule.places, zone: rule.zone,
       // Stream C: the compiled form in force, and a proposed one awaiting its parties' acceptance.
-      compiled: rule.compiled ? describeCompiled(world, rule.compiled) : null,
-      proposed: rule.compile?.proposal && (rule.parties.includes(me.id) || rule.compile.sponsor === me.id) ? describeCompiled(world, rule.compile.proposal) : null })),
+      // V4 (wave 12, profile v14): as data (what the engine enforces), not the compiler's restatement of the words.
+      compiled: rule.compiled ? (wave12(world) ? enforcedForm(world, rule.compiled) : describeCompiled(world, rule.compiled)) : null,
+      proposed: rule.compile?.proposal && (rule.parties.includes(me.id) || rule.compile.sponsor === me.id) ? (wave12(world) ? enforcedForm(world, rule.compile.proposal) : describeCompiled(world, rule.compile.proposal)) : null })),
     threads: threads.slice(0, viewCaps.threads).map(thread => ({ id: thread.id, topic: thread.topic, tier: thread.tier, kind: thread.kind, awaitingYou: thread.awaiting.includes(me.id) && threadDue(world, thread),
       roundsLeft: Math.max(0, roundCap(thread, s.thrift) - thread.rounds), parties: thread.parties,
       current: { by: thread.revisions.at(-1)!.by, terms: thread.revisions.at(-1)!.terms, summary: describeTerms(world, thread.revisions.at(-1)!.terms) },
@@ -252,7 +256,12 @@ export function worldTurnView(world: World) {
     // E28 (wave 3): the request carries the facts about the breached metric's resources, and only those may be revised.
     correction: correction ? { ...correction, resources: correctionResources(world, correction), facts: correctionFacts(world, correctionResources(world, correction)),
       // E35 (profile v9): the law a repair-treadmill correction is held to, and the named kinds' places as facts (condition, upkeep paid or not).
-      ...(wave7(world) && repairTreadmill(correction) ? { rule: 'A repair treadmill is corrected by lowering the wear or the upkeep of the kinds it names; a correction that raises either is declined.', places: repairFacts(world, correction.kinds) } : {}) } : null,
+      ...(wave7(world) && repairTreadmill(correction) ? { rule: 'A repair treadmill is corrected by lowering the wear or the upkeep of the kinds it names; a correction that raises either is declined.', places: repairFacts(world, correction.kinds) } : {}),
+      // E38 (wave 12, profile v14): no correction cuts a regrowth or a season's wild yield below this share of what it is, in one step.
+      ...(wave12(world) ? { oneStepFloor: correctionStep.minFactor } : {}),
+      // E38 (wave 12, profile v14): the law a bounds correction is held to.
+      ...(wave12(world) && breachWay(correction) ? { rule: 'This request asks for ' + (breachWay(correction) === 'up' ? 'more' : 'less') + ' of its resources: a correction may ' + (breachWay(correction) === 'up' ? 'raise regrowth or wild yield or lower spoilage' : 'lower regrowth or wild yield or raise spoilage')
+        + ', never the reverse, and never cuts a regrowth or a season\'s wild yield below ' + correctionStep.minFactor + ' of what it is in one step; any other is declined.' } : {}) } : null,
   };
 }
 /**
