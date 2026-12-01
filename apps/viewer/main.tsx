@@ -18,7 +18,10 @@ import './style.css';
 import './prod.css';
 import { applyTheme, Gallery, storedTheme } from './Gallery.tsx';
 import { RunPage } from './RunPage.tsx';
-import { useRoute } from './router.ts';
+import { developerFlag, navigate, useRoute } from './router.ts';
+import { CreatePage } from './CreatePage.tsx';
+import { ensureSession } from './gallery.ts';
+import { isPublic } from './api.ts';
 
 const MapView = lazy(() => import('./Map.tsx'));
 type Dialog = 'new' | 'variant' | 'provider' | 'fork' | 'event' | null;
@@ -358,14 +361,23 @@ function App() {
   </>;
 }
 
-/** Routes: the gallery (`#/`), a public run page (`#/run/<id>`), and the studio (`#/studio[/<id>]`). */
+/** The studio on a public server opens only with `?dev=1`; visitors go to "Start your own" instead. */
+function StudioGate({ children }: { children: React.ReactNode }) {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => { ensureSession().then(() => setAllowed(!isPublic() || developerFlag())).catch(() => setAllowed(true)); }, []);
+  useEffect(() => { if (allowed === false) navigate('#/create'); }, [allowed]);
+  return allowed ? <>{children}</> : null;
+}
+
+/** Routes: the gallery (`#/`), a public run page (`#/run/<id>`), "Start your own" (`#/create`), and the studio (`#/studio[/<id>]`). */
 function Root() {
   const route = useRoute();
   if (route.page === 'run') return <RunPage key={route.id} id={route.id}/>;
+  if (route.page === 'create') return <CreatePage/>;
   if (route.page === 'studio') {
     // Opening a run in the studio from a run page: the studio opens the run this tab last had open.
     if (route.id) { try { sessionStorage.setItem('civil:save', route.id); } catch { /* The studio opens its default run. */ } }
-    return <App key={route.id ?? ''}/>;
+    return <StudioGate><App key={route.id ?? ''}/></StudioGate>;
   }
   return <Gallery/>;
 }

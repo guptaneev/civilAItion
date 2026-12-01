@@ -21,13 +21,13 @@ On a run page you can:
 
 ## Generate your own
 
-Choose **Start your own** to open the studio. Then:
+Choose **Start your own** (the `#/create` page):
 
-1. Select **Connect OpenAI key** and paste your own OpenAI project key (`sk-…`).
-2. Set a **spend cap** for your session, in US dollars. The default is $2; the server allows at most $50 unless the owner changes it. Calls stop before they would pass your cap.
-3. Choose **New settlement**, pick a scenario, a seed, a timeline and the founders, then **Create paused settlement** and **Play**.
+1. **Your key.** Paste your own OpenAI project key (`sk-…`) and choose a dollar cap for your session (default $2, at most $50 unless the server owner changes it), then **Connect and verify**. Calls stop before they would pass your cap.
+2. **Your world.** Start from River Bend, Terraced Bank, Divided Founders or a blank world; edit the four founders (name, age, values, temperament, traits, skills, household); pick a terrain preset or describe the land in one line; choose the hazard level and 25, 50 or 100 years. The page shows an estimate (roughly $12–18 and 35–45 minutes per century).
+3. **Watch.** **Found it and watch** opens your run as it generates, year by year, with a spend meter. If it reaches your cap it pauses and offers to raise it.
 
-You can also fork a curated run from any scene into a run of your own. Your key pays for it.
+On any curated run, **What if one founder were different?** forks it with one founder changed, from the founding or from the year you are viewing. Your key pays for the fork.
 
 Your key is used only for your own runs. It stays in the server's memory for your tab's session. It is never stored, logged or exported, and it is dropped when you disconnect, close the tab, or stay idle for 20 minutes.
 
@@ -71,7 +71,7 @@ env -u OPENAI_API_KEY CIVIL_PUBLIC_ORIGIN=https://civil.example.com CIVIL_TRUST_
 
 ## Studio (developer console)
 
-The studio (`#/studio`) is the full console: scene playback, forks, compare runs, exports and limits. The rest of this README documents the studio, the engine and the studies behind it.
+The studio (`#/studio`) is the full developer console: scene playback, forks, compare runs, exports and limits. It is linked as **Developer** on local servers; on a public server it is hidden unless the URL has `?dev=1`. The rest of this README documents the studio, the engine and the studies behind it.
 
 ### Play in the studio
 

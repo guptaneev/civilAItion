@@ -1,8 +1,8 @@
-import { ArrowLeft, BookOpen, Bug, Clapperboard, Gavel, Home, Landmark, LoaderCircle, MessageSquare, Sparkles, Users, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Bug, Clapperboard, Gavel, GitFork, Home, Landmark, LoaderCircle, MessageSquare, Sparkles, Users, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Run } from '../../packages/contracts/index.ts';
 import type { ErasResponse, PeopleResponse, PlaceDetail, ThreadDetail } from '../../packages/contracts/settlement.ts';
-import { isPublic, settlementBeats, settlementCodex, settlementEras, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlace, settlementPlaceViews, settlementThread } from './api.ts';
+import { settlementBeats, settlementCodex, settlementEras, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlace, settlementPlaceViews, settlementThread } from './api.ts';
 import type { MomentView, PlacesView, PlaceView } from './api.ts';
 import { label, prose } from './display.ts';
 import { listRuns, placeName, runFacts, runTitle, loadCuration } from './gallery.ts';
@@ -17,8 +17,10 @@ import { conditionLabel, whenLabel } from './settlement.ts';
 import type { MapMoment } from './SettlementMap.tsx';
 import { milestoneIcons, Timeline } from './Timeline.tsx';
 import { CodexPanel, LawsPanel } from './WorldPanels.tsx';
-import { Brand, ThemeToggle } from './Gallery.tsx';
+import { Brand, DeveloperLink, ThemeToggle } from './Gallery.tsx';
 import { navigate } from './router.ts';
+import { LivePanel } from './LiveRun.tsx';
+import { ForkFounder } from './ForkFounder.tsx';
 
 const SettlementMap = lazy(() => import('./SettlementMap.tsx'));
 const message = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback;
@@ -51,7 +53,7 @@ function derivedMoment(milestone: Milestone, people: PeopleResponse | null, plac
 function readQuery() {
   const query = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const number = (key: string) => { const value = query.get(key); return value === null || value === '' || !/^\d+$/.test(value) ? null : Number(value); };
-  return { year: number('year'), season: number('season'), moment: query.get('moment'), debug: query.get('debug') === '1' };
+  return { year: number('year'), season: number('season'), moment: query.get('moment'), debug: query.get('debug') === '1', play: query.get('play') === '1' };
 }
 
 type Tab = 'story' | 'people' | 'places' | 'codex';
@@ -64,7 +66,11 @@ export function RunPage({ id }: { id: string }) {
   const [error, setError] = useState('');
   const [curation, setCuration] = useState<Curation | null>(null);
   useEffect(() => { listRuns().then(setRuns).catch(failure => setError(message(failure, 'The runs could not load.'))); loadCuration().then(setCuration); }, []);
-  const run = runs?.find(item => item.id === id) ?? null;
+  // A live run's head moves as its years are written (LivePanel follows the feed); everything keyed on the head reloads.
+  const [liveHead, setLiveHead] = useState<number | null>(null);
+  const listed = runs?.find(item => item.id === id) ?? null;
+  const run = listed && liveHead !== null && liveHead > listed.head ? { ...listed, head: liveHead } : listed;
+  const [forking, setForking] = useState(false);
   const head = useLoad<PlacesView>(run ? 'head:' + run.id + '@' + run.head : null, () => settlementPlaceViews(run!.id, { at: run!.head }));
   const headYear = head.value?.year ?? 0;
   const [pinned, setPinned] = useState<number | null>(initial.year);
@@ -98,7 +104,7 @@ export function RunPage({ id }: { id: string }) {
   const [playing, setPlaying] = useState<MapMoment | null>(null);
   const [active, setActive] = useState<Milestone | null>(null);
   const serial = useRef(0);
-  const openMilestone = useCallback(async (milestone: Milestone, options: { pin?: boolean } = {}) => {
+  const openMilestone = useCallback(async (milestone: Milestone, options: { pin?: boolean; follow?: boolean } = {}) => {
     const mine = ++serial.current;
     if (options.pin !== false) setPinned(pinYear(milestone.year, headYear));
     setActive(milestone);
@@ -116,7 +122,7 @@ export function RunPage({ id }: { id: string }) {
       if (serial.current !== mine) return;
       // A milestone dated by its decision (a new kind agreed in year 2) can play the build that finished later (year 4):
       // follow the moment forward so the map and the caption show the same year.
-      if (moment && options.pin !== false && moment.year > milestone.year) setPinned(pinYear(moment.year, headYear));
+      if (moment && options.pin !== false && options.follow !== false && moment.year > milestone.year) setPinned(pinYear(moment.year, headYear));
       if (moment) setPlaying(previous => ({ moment: moment!, run: (previous?.run ?? 0) + 1, effect: milestone.effect, label: milestoneLabels[milestone.kind] }));
     } catch (failure) { if (serial.current === mine) setError(message(failure, 'The moment could not load.')); }
   }, [id, headYear, headPeople.value, shown]);
@@ -205,7 +211,10 @@ export function RunPage({ id }: { id: string }) {
       if (target.closest('input, textarea, select, [contenteditable]') && !(target as HTMLInputElement).classList?.contains('tl-range')) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === ']') { const next = nextMilestone(milestones.filter(item => item.year <= headYear), year); if (next) void openMilestone(next); }
-      else if (event.key === '[') { const previous = previousMilestone(milestones, year); if (previous) void openMilestone(previous); }
+      else if (event.key === '[') {
+        // Stepping back stays at the milestone's own year (a kind agreed in year 7 and built in year 8 shows year 7), so [ never lands forward.
+        const previous = previousMilestone(milestones, active ? Math.min(active.year, year) : year); if (previous) void openMilestone(previous, { follow: false });
+      }
       else if (event.key === ' ' && !target.closest('button, a, summary')) { event.preventDefault(); togglePlay(); }
       else if (event.key === 'Escape') closeMoment();
       else return;
@@ -265,6 +274,8 @@ export function RunPage({ id }: { id: string }) {
     <div className="pv-timeline-wrap">
       <Timeline year={year} head={headYear} horizon={run?.settlement?.years ?? headYear} eras={bands} milestones={milestones} playing={history}
         change={scrub} open={milestone => { setHistory(false); void openMilestone(milestone); }} play={togglePlay}/>
+      {run?.mode === 'live' && <LivePanel key={run.id} run={run} headYear={headYear} horizon={run.settlement?.years ?? headYear} autoplay={initial.play}
+        follow={next => setLiveHead(previous => previous === null || next > previous ? next : previous)} open={(record, inYear) => void playRecord(record, inYear)}/>}
     </div>
     <main className="pv-content">
       <div className="pv-main-col">
@@ -281,6 +292,11 @@ export function RunPage({ id }: { id: string }) {
             : shown ? <PlaceGrid places={shown.places} select={setSelected}/> : <Loading what="places"/>)}
           {tab === 'codex' && <div className="pv-legacy"><CodexPanel codex={codex.value} error={codex.error} play={record => void playRecord(record, null)} open={record => void playRecord(record, null)}/></div>}
         </div>
+        {run?.mode === 'recorded' && <section className="pv-card pv-what-if" aria-label="Fork this run">
+          <h2>What if one founder were different?</h2>
+          <p className="pv-muted">Change a founder and let the residents write a new history, on your own OpenAI key.</p>
+          <button type="button" className="pv-button" onClick={() => setForking(true)}><GitFork size={15}/> Change a founder</button>
+        </section>}
       </div>
       <aside className="pv-side">
         <ThisYear year={year} milestones={yearMilestones} active={active} open={milestone => void openMilestone(milestone)}
@@ -288,6 +304,7 @@ export function RunPage({ id }: { id: string }) {
         {debug && <DebugPanel run={run} view={shown} head={head.value} milestones={milestones.length} markers={index.value?.markers.length ?? 0} laws={laws}/>}
       </aside>
     </main>
+    {forking && run && <ForkFounder run={run} title={title} year={year} scene={shown && shown.year === year ? shown.revision : null} horizon={run.settlement?.years ?? headYear} close={() => setForking(false)}/>}
   </div>;
 }
 // Kept outside the component: `history` is a state name there.
@@ -301,7 +318,8 @@ function TopBar({ title, debug, toggleDebug }: { title?: string; debug?: boolean
     <span className="pv-spacer"/>
     {toggleDebug && <button type="button" className="pv-ghost-button" aria-pressed={!!debug} onClick={toggleDebug} title="Show the developer details"><Bug size={15}/><span>Details</span></button>}
     <ThemeToggle/>
-    <a className="pv-ghost-button" href="#/studio"><span>{isPublic() ? 'Start your own' : 'Studio'}</span></a>
+    <DeveloperLink/>
+    <a className="pv-button pv-start" href="#/create"><Sparkles size={14}/><span>Start your own</span></a>
   </div></header>;
 }
 function HeroPlaceholder() {
