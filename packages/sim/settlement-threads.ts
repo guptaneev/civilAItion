@@ -11,10 +11,10 @@ import { claimOrder, execute, nameHeir } from './settlement-actions.ts';
 import { askPartner, closeOutDying, formPerson, nameChildren, needsFormation, residentEffort, varietyOf } from './settlement-people.ts';
 import {
   amendMatch, conflictHouseholds, eraYears, legacyRoleWords, maxRoundsPerSeason, memoryCaps, peopleReviewCap, reaffirmSimilarity, seasonsPerYear, turnCaps, reopenLimitPerEra, reviewEvery, roundCaps, threadRoundsPerSeason, thriftConsequentialRounds, tierRank,
-  trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason,
+  trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason, peopleLine,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9 } from './settlement-world.ts';
+import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10 } from './settlement-world.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
 // called this round. Residents decide what every turn says and does; this module only records it and decides when
@@ -35,10 +35,15 @@ export function reviewDue(world: World) {
 /** A routine thread gets one round a season; consequential and contested threads may run up to three in one season (G5). */
 // PLUMBING G5 (Stream B): rounds per season per thread come from settlement-laws.ts `threadRoundsPerSeason`.
 export function threadDue(world: World, thread: Thread) {
+  // PLUMBING G11 (wave 10, profile v12): replies to a thread opened this season wait for the next season's first round
+  // (contested threads still settle within the season), so a fresh proposal no longer opens an extra round of its own.
+  if (wave10(world) && thread.tier !== 'contested' && openedThisSeason(world, thread)) return false;
   if (thread.lastRound !== world.minute) return true;
   const used = thread.seasonRounds?.minute === world.minute ? thread.seasonRounds.count : 1;
   return used < threadRoundsPerSeason[thread.tier];
 }
+/** G11: whether a thread was opened in the current season. */
+export const openedThisSeason = (world: World, thread: Thread) => { const clock = st(world).clock; return thread.opened.year === clock.year && thread.opened.season === clock.season; };
 // PLUMBING A15 (wave 3): runs recorded from profile v5 on; older saves replay with the rules they were recorded with.
 export const wave3 = (world: World) => Number(st(world).profile?.version ?? 0) >= wave3ProfileVersion;
 /** A thread with terms on the table. A talk thread (no terms) never wakes anyone: its parties answer at their next call. */
@@ -65,7 +70,16 @@ export function reviewOwed(world: World, person: string) {
   return year > 0 && record.agency?.reviewed !== year && season >= yearlyReviewSeason;
 }
 /** G2: standalone review calls left on the people line (folded reviews are free). */
-const peopleLeft = (world: World) => { const reviews = st(world).agency?.reviews; return !reviews || reviews.standalone < reviews.cap; };
+const peopleLeft = (world: World) => {
+  const reviews = st(world).agency?.reviews;
+  if (!reviews) return true;
+  if (!wave10(world)) return reviews.standalone < reviews.cap;
+  // G2 (wave 10, profile v12): the people line is a yearly rate that grows with the adults who hold no seat (`peopleLine`).
+  const year = st(world).clock.year, used = reviews.year === year ? reviews.thisYear ?? 0 : 0;
+  // LAW G2 (wave 10): the yearly people line grows with the adults who hold no seat.
+  const seatless = Object.values(world.people ?? {}).filter(person => person.alive && !person.seat && isAdult(world, person)).length;
+  return used < peopleLine(st(world).settings.years, reviews.cap, seatless);
+};
 /** G2: a seat holder may take an initiative in any turn; anyone else once a year. */
 export function mayInitiate(world: World, person: string) {
   const record = world.people?.[person];
@@ -130,7 +144,7 @@ export function governBusiness(world: World) {
       // Standalone yearly reviews wait for a later season of the year (they stay owed until the person is called).
       if (over() && st(world).clock.season < seasonsPerYear - 1) {
         const alone = new Set(kept.filter(item => item.cls === 'people' && kept.every(other => other.person !== item.person || other.cls === 'people')).map(item => item.person));
-        for (const person of order(world, alone).reverse()) { if (!over()) break; kept = kept.filter(item => item.person !== person); }
+        for (const person of shedOrder(world, alone)) { if (!over()) break; kept = kept.filter(item => item.person !== person); }
       }
       if (over() && st(world).clock.year % reviewEvery(true) !== 0) kept = kept.filter(item => item.cls !== 'review');
       if (over()) {
@@ -139,6 +153,9 @@ export function governBusiness(world: World) {
       }
     }
   }
+  // G2 (wave 10, profile v12): standalone yearly reviews ride along with a round that happens anyway. A season whose only
+  // business is reviews opens no round before the year's last season, where the reviews still owed are taken together.
+  if (wave10(world) && st(world).clock.season < seasonsPerYear - 1 && kept.every(item => item.cls === 'people') && !staleThreads(world).length) kept = [];
   const called = new Set(kept.filter(item => callable(world, item.person)).map(item => item.person));
   // A called resident handles all of their business in one call: deferred items and talk threads ride along for free.
   const reasons = new Map<string, string[]>();
@@ -155,6 +172,17 @@ export function governBusiness(world: World) {
   const dropped = raw.filter(item => !keptSet.has(item));
   const consequential = [...new Set(raw.filter(item => item.cls === 'consequential' && called.has(item.person)).map(item => item.thread!))];
   return { reasons, raw, kept, dropped, called, consequential, reviewSkipped: raw.some(item => item.cls === 'review') && !kept.some(item => item.cls === 'review') };
+}
+/**
+ * The order standalone reviews are shed in when the allowance runs short. Before profile v12: by the household order,
+ * last first. From v12 (wave 10): those who initiated most recently go first (then those reviewed most recently), so the
+ * people line rotates across adults instead of favouring the same voices.
+ */
+function shedOrder(world: World, people: Iterable<string>) {
+  const ordered = order(world, people).reverse();
+  if (!wave10(world)) return ordered;
+  const recent = (id: string) => [world.people?.[id]?.agency?.initiated ?? -1, world.people?.[id]?.agency?.reviewed ?? -1] as const;
+  return [...ordered].sort((a, b) => recent(b)[0] - recent(a)[0] || recent(b)[1] - recent(a)[1]);
 }
 /** Who has business this round, after pacing: called residents and every reason they are handling. */
 export function pendingBusiness(world: World) {
@@ -174,7 +202,8 @@ export function callable(world: World, person: string) {
   if (!record?.alive) return false;
   if (record.seat) return true;
   if (!isAdult(world, record)) return false;
-  if (comingOfAgeWake(world, person)) return exemptLeft(world) || st(world).wakes.some(item => item.person === person && item.kind !== 'coming_of_age');
+  // Wave 10 (profile v12): once the exempt pool is spent, a coming of age is called from the people line.
+  if (comingOfAgeWake(world, person)) return exemptLeft(world) || (wave10(world) && peopleLeft(world)) || st(world).wakes.some(item => item.person === person && item.kind !== 'coming_of_age');
   if (st(world).wakes.some(item => item.person === person)) return true;
   if (reviewOwed(world, person) && peopleLeft(world)) return true;
   // Stream C (H1): a thread awaiting someone the constitution makes a decider (a council member, an adult in an assembly)
@@ -798,8 +827,16 @@ export function runRound(ctx: Ctx) {
       if (person.dying || (!person.seat && comingOfAgeWake(ctx.frozen, turn.person) && exemptLeft(ctx.frozen))) s.exempt = { cap: s.exempt?.cap ?? 0, used: (s.exempt?.used ?? 0) + 1 };
       else if (!person.seat && items.some(item => item.thread) && !items.some(item => item.wake !== undefined || item.cls === 'people')) s.voices = { cap: s.voices?.cap ?? 0, used: (s.voices?.used ?? 0) + 1 };
       // G2: any call counts as the person's yearly review; one with no other business is a standalone call on the people line.
+      // Wave 10: a coming of age called from the people line (the exempt pool spent) is charged to it.
+      const fromPeopleLine = wave10(ctx.frozen) && !person.seat && comingOfAgeWake(ctx.frozen, turn.person) && !exemptLeft(ctx.frozen)
+        && !st(ctx.frozen).wakes.some(item => item.person === turn.person && item.kind !== 'coming_of_age');
+      const charge = () => {
+        agency.reviews.standalone++;
+        if (wave10(ctx.frozen)) agency.reviews = { ...agency.reviews, year: s.clock.year, thisYear: (agency.reviews.year === s.clock.year ? agency.reviews.thisYear ?? 0 : 0) + 1 };
+      };
+      if (fromPeopleLine && !(reviewOwed(ctx.frozen, turn.person) || (isAdult(ctx.frozen, person) && person.agency?.reviewed !== s.clock.year))) charge();
       if (reviewOwed(ctx.frozen, turn.person) || (isAdult(ctx.frozen, person) && person.agency?.reviewed !== s.clock.year)) {
-        if (items.length && items.every(item => item.cls === 'people')) agency.reviews.standalone++; else agency.reviews.folded++;
+        if (fromPeopleLine || items.length && items.every(item => item.cls === 'people')) { charge(); } else agency.reviews.folded++;
         draft.people![turn.person].agency = { ...draft.people![turn.person].agency, reviewed: s.clock.year };
       }
     }

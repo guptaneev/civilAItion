@@ -27,8 +27,13 @@ export const grainStoreFoundersR3: FounderProfile[] = [
 ];
 /** The current scenario's founders: the same people, with Ari's first value about the household rather than an object. */
 export const grainStoreFounders: FounderProfile[] = grainStoreFoundersR3.map(founder => founder.name === 'Ari' ? { ...founder, values: ['no one in the household going hungry', 'keeping promises'] } : founder);
-/** The seed the scripted scenario is recorded on (store rolls success, the flood damages Cato's field). */
-export const grainStoreSeed = 'grain-14';
+/**
+ * The seed the scripted scenario is recorded on (store rolls success, the flood damages Cato's field). Wave 10 (profile
+ * v12): `grain-1`, since G11 moves fresh-thread replies to the next season and with them scene numbers and rolls.
+ */
+export const grainStoreSeed = 'grain-1';
+/** The seed the frozen rules '3' recording was made with (tests/fixtures/settlement-r3-saves.json). */
+export const grainStoreSeedR3 = 'grain-14';
 export const grainStoreSetup: SettlementSetup = { years: 8, hazard: 'normal', founders: grainStoreFounders, script: 'grain-store' };
 /** The setup the rules '3' recording was made with. */
 export const grainStoreSetupR3: SettlementSetup = { ...grainStoreSetup, founders: grainStoreFoundersR3 };

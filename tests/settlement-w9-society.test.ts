@@ -26,7 +26,9 @@ const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object'
 const v10 = { id: 'default', version: String(wave8ProfileVersion) };
 const quiet: WorldTurn = { events: [], note: '' };
 
-function setup(seed: string, profile?: { id: string; version: string }, years = 30, hazard: 'calm' | 'normal' | 'harsh' = 'normal') {
+/** Wave 10: these are the wave-9 rules' tests, so runs default to profile v11 (v12 adds a good-fortune allowance these storms would draw on). */
+const v11 = { id: 'default', version: String(wave9ProfileVersion) };
+function setup(seed: string, profile: { id: string; version: string } = v11, years = 30, hazard: 'calm' | 'normal' | 'harsh' = 'normal') {
   return initialSettlement(seed, { years, hazard, founders: defaultFounders, startingStocks: { food: 60, timber: 40, stone: 10, reeds: 10, clay: 5, tools: 2 }, ...(profile ? { profile } : {}) });
 }
 function game(world: World, worldTurn: (world: World) => WorldTurn = () => quiet) {
@@ -50,7 +52,7 @@ const storm = (patch: Partial<WorldTurn['events'][number]> = {}): WorldTurn => (
 // ---------------------------------------------------------------- the profile
 
 test('profile v11 is current, v10 is archived verbatim, and only the resident and world-turn instructions changed', () => {
-  assert.equal(defaultProfileRef.version, String(wave9ProfileVersion));
+  assert.ok(Number(defaultProfileRef.version) >= wave9ProfileVersion);
   assert.equal(setup('v11').settlement!.profile!.version, '11');
   assert.equal(JSON.parse(readFileSync(new URL('../packages/scenarios/profiles/default@10.json', import.meta.url), 'utf8')).version, '10');
   const now = loadProfile('default', '11'), before = loadProfile('default', '10');

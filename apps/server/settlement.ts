@@ -5,8 +5,8 @@ import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlem
 import type { RuleCompile } from '../../packages/contracts/settlement.ts';
 import type { ProfileRef, ResidentEffort, TerrainSpec } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
-import { effortMax, maxParallel, providerSchema, settlementReserve } from '../../packages/agency/provider.ts';
-import type { Provider, SettlementShape } from '../../packages/agency/provider.ts';
+import { effortMax, maxParallel, providerSchema, rateTable, settlementReserve } from '../../packages/agency/provider.ts';
+import type { Effort, Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
 import { scripts, scriptedSettlementInput } from '../../packages/scenarios/grain-store.ts';
 import { baseline, runScene } from '../../packages/sim/index.ts';
@@ -45,8 +45,25 @@ const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'purpose
 const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
 
-type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; effort?: ResidentEffort; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
+/**
+ * Wave 10: what a call is for, for the per-purpose model and reasoning settings and the prompt-cache key. A resident turn
+ * whose only business is replying to routine threads is a `reply`; other resident turns are `resident`.
+ */
+type CallClass = 'resident' | 'reply' | 'world' | 'narrator';
+type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; effort?: Effort; cls: CallClass; cacheKey: string; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
 export type StepResult = { revision: number; blocked: boolean; reason?: string };
+/** Wave 10: the prompt-cache key for a call: its shape, and for residents the person (their calls share the most prefix). */
+export const cacheKey = (shape: SettlementShape, person?: string) => 'civ:' + shape + (person ? ':' + digest(person).slice(0, 12) : '');
+/**
+ * Wave 10: the reasoning effort a call is sent with. A run's `reasoning` setting (live only; absent by default) may lower a
+ * purpose class to `none`; a resident whose recorded effort is above low keeps it. Without the setting: the person's
+ * recorded effort for residents (absent: low) and low for world calls, as before.
+ */
+export function callEffort(run: Run, request: Pick<Request, 'cls' | 'effort'>): Effort | undefined {
+  const setting = run.settlement?.reasoning?.[request.cls] ?? (request.cls === 'reply' ? run.settlement?.reasoning?.resident : undefined);
+  if (!setting || request.effort && request.effort !== 'low') return request.effort;
+  return setting;
+}
 
 export class SettlementRunner {
   store: Store;
@@ -109,6 +126,8 @@ export class SettlementRunner {
       }
     }
     const models = { ...defaultModels, ...setup.models };
+    // Wave 10: a reply model is only worth naming when its spend can be reserved (a pinned rate); else every reply would be refused.
+    if (models.reply && !rateTable[models.reply]) throw new StoreError('invalid_setup', 'No rate is pinned for the reply model ' + models.reply + '; pin its rate in the provider first.');
     return this.store.create({ ...input, engine: 'settlement-v1', settlement: setup, protocol: settlementProtocol, models, ...(spendCap === undefined ? {} : { spendCap }) },
       [baseline(currentEngine.initialSettlement(input.seed, setup))]);
   }
@@ -139,28 +158,30 @@ export class SettlementRunner {
     const { residentView, rulingView, narratorView, worldTurnView } = engine;
     // Stream C: rule compilations ride along with any scene (rules '4' and later); answers apply after the scene.
     const compilations: Request[] = engine.compileRequests(world).map(request => ({ binding: request.id, shape: 'rule_compile' as const,
-      instructions: compilerInstructionsFor(world), view: engine.compileView(world, request.rule), category: { kind: 'normal' as const },
+      instructions: compilerInstructionsFor(world), view: engine.compileView(world, request.rule), category: { kind: 'normal' as const }, cls: 'world' as const, cacheKey: cacheKey('rule_compile'),
       slot: input => input.compilations?.[request.key], save: (input, result) => { input.compilations = { ...input.compilations, [request.key]: result as CallResult<RuleCompile> }; } }));
     if (plan.kind === 'round') return [...compilations, ...plan.turns.map((turn): Request => {
       const contested = turn.reasons.map(reason => /thread ([\w:-]+)/.exec(reason)?.[1]).find(id => id && world.threads?.[id]?.tier === 'contested');
       // Succession, handovers and coming of age draw on the exempt pool.
       const category: Category = turn.reasons.some(reason => /succession|heir|hand over|came of age|now hold seat/i.test(reason)) ? { kind: 'exempt' } : contested ? { kind: 'crisis', id: contested } : { kind: 'normal' };
       // Stream B (L4): the reasoning effort recorded on the person (absent: low).
+      const routineReplies = turn.reasons.length > 0 && turn.reasons.every(reason => { const id = /^Reply in thread ([\w:-]+)/.exec(reason)?.[1]; return !!id && world.threads?.[id]?.tier === 'routine'; });
       return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category, effort: engine.rules === currentEngine.rules ? residentEffort(world, turn.person) : undefined,
+        cls: routineReplies ? 'reply' as const : 'resident' as const, cacheKey: cacheKey('resident_turn', turn.person),
         slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = result; } };
     })];
     const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: instructions.ruling, view: rulingView(world, request),
-      category: { kind: 'normal' as const }, slot: input => input.rulings[request.key], save: (input, result) => { input.rulings[request.key] = result; } }));
+      category: { kind: 'normal' as const }, cls: 'world' as const, cacheKey: cacheKey('world_ruling'), slot: input => input.rulings[request.key], save: (input, result) => { input.rulings[request.key] = result; } }));
     requests.push(...compilations);
     if (plan.narration) {
       const era = plan.narration.era;
-      requests.push({ binding: plan.narration.id, shape: 'narrator', instructions: instructions.narrator, view: narratorView(world, era), category: { kind: 'exempt' },
+      requests.push({ binding: plan.narration.id, shape: 'narrator', instructions: instructions.narrator, view: narratorView(world, era), category: { kind: 'exempt' }, cls: 'narrator', cacheKey: cacheKey('narrator'),
         slot: input => input.narration, save: (input, result) => { input.narration = result; } });
     }
     if (plan.worldTurn) {
       const threatened = Object.values(world.households ?? {}).some(house => house.unmet > 0);
       requests.push({ binding: plan.worldTurn.id, shape: 'world_turn', instructions: instructions.worldTurn, view: worldTurnView(world),
-        category: threatened ? { kind: 'crisis', id: 'world:' + world.settlement!.clock.year } : { kind: 'normal' },
+        category: threatened ? { kind: 'crisis', id: 'world:' + world.settlement!.clock.year } : { kind: 'normal' }, cls: 'world', cacheKey: cacheKey('world_turn'),
         slot: input => input.worldTurn, save: (input, result) => { input.worldTurn = result; } });
     }
     return requests;
@@ -207,7 +228,7 @@ export class SettlementRunner {
         save();
         return;
       }
-      const estimate = settlementReserve(Buffer.byteLength(JSON.stringify(request.view)) + request.instructions.length + 6000, effortMax(request.shape, request.effort));
+      const estimate = settlementReserve(Buffer.byteLength(JSON.stringify(request.view)) + request.instructions.length + 6000, effortMax(request.shape, callEffort(run, request)));
       const decision = planCall(config, this.store.bucketSpend(run.lineage), budget.era, request.category, estimate);
       if (!decision.ok) {
         // Only the hard dollar stop pauses a run. A spent envelope makes the run thriftier instead: the call is skipped
@@ -217,9 +238,9 @@ export class SettlementRunner {
         save();
         return;
       }
-      const chosen = request.shape === 'resident_turn' ? models.resident : request.shape === 'narrator' ? models.narrator : models.world;
+      const chosen = request.cls === 'reply' ? models.reply ?? models.resident : request.cls === 'resident' ? models.resident : request.cls === 'narrator' ? models.narrator : models.world;
       const result = await this.provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
-        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort: request.effort });
+        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort: callEffort(run, request), cacheKey: request.cacheKey });
       if (!result.ok && !result.attempts.length && blocking.includes(result.code)) {
         blocked ??= result.detail;
         // A call refused because the step lost its lease (the viewer paused or left) is a viewer pause, not a provider fault.

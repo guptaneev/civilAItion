@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { settlementVersions } from '../packages/contracts/settlement.ts';
 import { Provider } from '../packages/agency/provider.ts';
-import { grainStoreFoundersR3, grainStoreSeed, grainStoreSetup, grainStoreSetupR3, playScripted } from '../packages/scenarios/grain-store.ts';
+import { grainStoreFoundersR3, grainStoreSeed, grainStoreSeedR3, grainStoreSetup, grainStoreSetupR3, playScripted } from '../packages/scenarios/grain-store.ts';
 import { defaultProfileRef } from '../packages/sim/settlement-profiles.ts';
 import { digest } from '../packages/scenarios/index.ts';
 import { compareReplays } from '../packages/sim/index.ts';
@@ -44,7 +44,7 @@ test('rules 3 settlement saves recorded at the freeze still import, verify and r
 test('the frozen rules 3 engine still plays the grain-store scenario to the recorded hashes', () => {
   // The recording's founders, kept apart from the current scenario's (whose Ari no longer values an object).
   assert.deepEqual(saved.grainStore.run.settlement.founders, grainStoreFoundersR3);
-  const scenes = playScripted(grainStoreSeed, grainStoreSetupR3, undefined, 4000, '3');
+  const scenes = playScripted(grainStoreSeedR3, grainStoreSetupR3, undefined, 4000, '3');
   assert.deepEqual(scenes.map(scene => scene.hash), saved.grainStore.scenes.map(scene => scene.hash));
   assert.deepEqual(scenes.map(scene => digest(scene.events)), saved.grainStore.scenes.map(scene => scene.journalHash));
   assert.equal(compareReplays(scenes).valid, true);
@@ -61,7 +61,7 @@ test('new runs record the current rules and profile, and never disturb a rules 3
   assert.deepEqual(head.settlement!.profile, defaultProfileRef);
   assert.equal(engineFor(head).rules, currentEngine.rules);
   assert.equal(compareReplays(live).valid, true);
-  const r3 = playScripted(grainStoreSeed, grainStoreSetupR3, undefined, 4000, '3');
+  const r3 = playScripted(grainStoreSeedR3, grainStoreSetupR3, undefined, 4000, '3');
   assert.deepEqual(r3.map(scene => scene.hash), saved.grainStore.scenes.map(scene => scene.hash));
   assert.deepEqual(r3.map(scene => digest(scene.events)), saved.grainStore.scenes.map(scene => scene.journalHash));
   assert.equal(r3.at(-1)!.state.settlement!.versions.rules, '3');

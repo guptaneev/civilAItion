@@ -5,7 +5,8 @@ import {
   clamp, constitutionOf, decidersOf, feedback, householdName, householdVoice, isAdult, nameOf, order, ownersHouseholds, placeOwnerVoices, round2, seatHolders, seatOrder, st, voiceOf, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { appliedLogCap, compileAttempts, seatCap, stockEpsilon, teachingSpeedRange, termsLimits, tierRank, viewCaps } from './settlement-laws.ts';
+import { appliedLogCap, compileAttempts, kindBounds, percent, seatCap, stockEpsilon, teachingSpeedRange, termsLimits, tierRank, viewCaps } from './settlement-laws.ts';
+import { wave10 } from './settlement-world.ts';
 import { profileOf } from './settlement-profiles.ts';
 import { consenting, openThread, threadMessage } from './settlement-threads.ts';
 import { succeed } from './settlement-actions.ts';
@@ -42,6 +43,64 @@ const compileKey = (rule: SettlementRule, attempt: number) => 'compile:' + rule.
 export const inEffect = (rule: SettlementRule) => rule.end === null && !!rule.compiled && rule.compiled.acceptedBy.length > 0;
 const isStockMove = (kind: CompiledEffect['kind']) => kind === 'stock_move' || kind === 'stock_move_yearly' || kind === 'stock_move_once';
 const isSeat = (kind: CompiledEffect['kind']) => kind === 'seat_grant' || kind === 'seat_hold' || kind === 'seat_remove';
+/** O7 (wave 10): effect kinds that exist from profile v12 on. */
+const wave10Kinds = new Set<CompiledEffect['kind']>(['labour', 'upkeep']);
+/** A standing place whose kind needs workers and makes something (E18's workplace), read from the codex. */
+function isWorkplace(world: World, placeId: string) {
+  const place = world.places?.[placeId];
+  const kind = place?.kind ? world.codexKinds?.[place.kind] : undefined;
+  // PLUMBING E25: a workplace is a standing place (in use or damaged).
+  return !!place && ['in_use', 'damaged'].includes(place.status) && !!kind && (kind.operators ?? 0) > 0 && kind.outputs.length > 0;
+}
+/** The households an effect binds: the one it names, else each party household (living households only). */
+function boundHouses(world: World, rule: SettlementRule, effect: CompiledEffect) {
+  const houses = effect.from ? [effect.from] : [...new Set(rule.parties.filter(id => world.people?.[id]?.alive).map(id => world.people![id].household))];
+  return houses.filter(house => (world.households?.[house]?.members ?? []).some(id => world.people?.[id]?.alive)).sort();
+}
+/**
+ * O8 (Law, wave 10, profile v12): the hands rules in force commit this household to workplaces each season, in rule order
+ * (by id). A pledge to a place that no longer stands as a workplace commits nothing.
+ */
+export function pledgedHands(world: World, house: string): { rule: string; place: string; hands: number }[] {
+  if (!wave10(world)) return [];
+  const out: { rule: string; place: string; hands: number }[] = [];
+  for (const rule of Object.values(world.settlementRules ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (!inEffect(rule)) continue;
+    for (const effect of rule.compiled!.effects) if (effect.kind === 'labour' && effect.place && isWorkplace(world, effect.place) && boundHouses(world, rule, effect).includes(house)) out.push({ rule: rule.id, place: effect.place, hands: effect.amount ?? 0 });
+  }
+  return out;
+}
+/** O9 (Law, wave 10, profile v12): the shares of a place's yearly upkeep that rules in force put on households (each capped so the shares sum to at most 1). */
+export function upkeepShares(world: World, placeId: string): { rule: string; house: string; share: number }[] {
+  if (!wave10(world)) return [];
+  const out: { rule: string; house: string; share: number }[] = [];
+  let left = 1;
+  for (const rule of Object.values(world.settlementRules ?? {}).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (!inEffect(rule)) continue;
+    for (const effect of rule.compiled!.effects) {
+      if (effect.kind !== 'upkeep' || effect.place !== placeId) continue;
+      for (const house of boundHouses(world, rule, effect)) {
+        const share = round2(Math.min(left, effect.amount ?? 0));
+        if (share <= 0) continue;
+        out.push({ rule: rule.id, house, share });
+        left = round2(left - share);
+      }
+    }
+  }
+  return out;
+}
+/**
+ * O8, O9 (wave 10): records, inside a journal draft, what a labour or upkeep effect did this season. A shortfall is a breach that
+ * wakes the parties when it begins (not again while the same household keeps falling short), as a stock move's does.
+ */
+export function recordApplied(draft: World, ruleId: string, entry: Pick<RuleApplication, 'effect' | 'place' | 'amount' | 'from' | 'breach'>, owed: number) {
+  const target = draft.settlementRules?.[ruleId];
+  if (!target) return;
+  const continuing = [...(target.applied ?? [])].reverse().find(item => item.effect === entry.effect && item.from === entry.from && item.place === entry.place)?.breach === true;
+  target.applied = [...(target.applied ?? []), { ...when(draft), resource: null, to: null, seat: null, ...entry }].slice(-appliedLogCap);
+  if (entry.breach && !continuing) for (const party of target.parties) if (draft.people?.[party]?.alive) wake(draft, party, 'Breach of "' + target.text + '": ' + holderName(draft, entry.from) + ' owed '
+    + (entry.effect === 'labour' ? owed + ' hands at ' : percent(owed) + '% of the upkeep of ') + (draft.places?.[entry.place ?? '']?.name ?? entry.place) + ' and gave ' + (entry.effect === 'labour' ? entry.amount : percent(entry.amount ?? 0) + '%') + '.', ruleId, null, 'broken_promise');
+}
 
 /** Marks a rule for compilation (inside a journal draft). The previous accepted form stays in force until a new one is accepted. */
 export function requestCompile(draft: World, ruleId: string, sponsor: string, text: string, thread: string | null) {
@@ -72,7 +131,9 @@ export function compileView(world: World, ruleId: string) {
     parties: parties.map(id => ({ id, name: nameOf(world, id), household: world.people![id].household, seat: world.people![id].seat })),
     households: Object.values(world.households ?? {}).filter(house => house.members.some(id => world.people?.[id]?.alive))
       .map(house => ({ id: house.id, name: house.name, members: house.members.filter(id => world.people?.[id]?.alive).length, stocks: house.stocks })),
-    places: places.slice(-viewCaps.places).map(place => ({ id: place.id, name: place.name, purpose: place.purpose, owners: place.owners, holdings: place.holdings, status: place.status })),
+    places: places.slice(-viewCaps.places).map(place => ({ id: place.id, name: place.name, purpose: place.purpose, owners: place.owners, holdings: place.holdings, status: place.status,
+      // O7 (wave 10, profile v12): whether hands can be put to work there, and its yearly upkeep (what labour and upkeep effects may name).
+      ...(wave10(world) ? { workplace: isWorkplace(world, place.id), upkeepPerYear: world.codexKinds?.[place.kind ?? '']?.upkeep ?? [] } : {}) })),
     seats: seatOrder(world).map(id => ({ id, holder: st(world).seats[id].holder })), seatCap,
     people: Object.values(world.people ?? {}).filter(person => isAdult(world, person)).slice(0, viewCaps.places).map(person => ({ id: person.id, name: person.name, household: person.household, seat: person.seat })),
     resources,
@@ -101,7 +162,9 @@ export function nextSeatId(world: World, taken: Set<string> = new Set()) {
 /** Checks a compiled form against the world: allowed effect kinds only, known ids, sane amounts, the seat cap. */
 export function validateCompile(world: World, rule: SettlementRule, value: unknown): Checked {
   const raw = value as { effects?: { kind?: unknown }[] } | undefined;
-  const foreign = raw?.effects?.find(effect => !(compiledEffectKinds as readonly unknown[]).includes(effect?.kind));
+  // LAW O8 (wave 10): labour and upkeep effects (O8, O9) exist from profile v12; older runs refuse them as before.
+  const known = (kind: unknown) => (compiledEffectKinds as readonly unknown[]).includes(kind) && (wave10(world) || !wave10Kinds.has(kind as CompiledEffect['kind']));
+  const foreign = raw?.effects?.find(effect => !known(effect?.kind));
   if (foreign) return { ok: false, reason: 'an effect of kind "' + String(foreign.kind) + '" is not something a rule can enforce (only stocks, seats, access and teaching speed)' };
   const parsed = ruleCompileSchema.safeParse(value);
   if (!parsed.success) return { ok: false, reason: 'the compiled form did not match the allowed shape (' + parsed.error.issues[0]?.path.join('.') + ')' };
@@ -151,6 +214,19 @@ export function validateCompile(world: World, rule: SettlementRule, value: unkno
     } else if (effect.kind === 'teaching_speed') {
       if (effect.amount === null || effect.amount < teachingSpeedRange.min || effect.amount > teachingSpeedRange.max)
         return { ok: false, reason: 'a teaching speed lies between ' + teachingSpeedRange.min + ' and ' + teachingSpeedRange.max };
+    } else if (effect.kind === 'labour' || effect.kind === 'upkeep') {
+      // O7 (wave 10, profile v12): hands committed to a workplace, or a share of a place's yearly upkeep, by named households.
+      const place = effect.place ? world.places?.[effect.place] : undefined;
+      // PLUMBING E25: hands and upkeep go to a place that stands (not a ruin, not an unbuilt site).
+      if (!place || place.status === 'abandoned' || place.status === 'planned') return { ok: false, reason: 'unknown or unbuilt place ' + effect.place };
+      if (effect.kind === 'labour' && !isWorkplace(world, place.id)) return { ok: false, reason: place.name + ' (' + place.id + ') is not a workplace: hands go to a place whose kind has workers and outputs' };
+      if (effect.kind === 'upkeep' && !(world.codexKinds?.[place.kind ?? '']?.upkeep.length)) return { ok: false, reason: place.name + ' (' + place.id + ') has no upkeep to share' };
+      if (effect.kind === 'labour' && !(effect.amount !== null && effect.amount > 0 && effect.amount <= kindBounds.maxOperators)) return { ok: false, reason: 'labour is a number of hands above 0 and at most ' + kindBounds.maxOperators };
+      if (effect.kind === 'upkeep' && !(effect.amount !== null && effect.amount > 0 && effect.amount <= 1)) return { ok: false, reason: 'an upkeep share is a fraction above 0 and at most 1' };
+      if (effect.from !== null && !world.households?.[effect.from]) return { ok: false, reason: 'unknown household ' + effect.from };
+      if (effect.from === null && !partyHouses.length) return { ok: false, reason: 'no party household to take from' };
+      for (const house of effect.from ? [effect.from] : partyHouses) { const voice = householdVoice(world, house); if (voice) parties.add(voice); }
+      for (const voice of placeOwnerVoices(world, place)) parties.add(voice);
     }
   }
   const removed = parsed.data.effects.filter(effect => effect.kind === 'seat_remove').length;
@@ -250,6 +326,8 @@ export function describeEffect(world: World, effect: CompiledEffect) {
     case 'access': return (effect.to ? householdName(world, effect.to) : 'every household') + ' may take a fraction ' + effect.amount + ' of the '
       + (effect.resource ?? 'stock') + ' at ' + (world.places?.[effect.place ?? '']?.name ?? effect.place) + ' each season';
     case 'teaching_speed': return 'teaching ' + (effect.skill ?? 'any skill') + ' goes at ' + effect.amount + ' times the usual pace';
+    case 'labour': return holderName(world, effect.from) + ' puts ' + effect.amount + ' hands to work at ' + (world.places?.[effect.place ?? '']?.name ?? effect.place) + ' every season';
+    case 'upkeep': return holderName(world, effect.from) + ' pays ' + percent(effect.amount ?? 0) + '% of the yearly upkeep of ' + (world.places?.[effect.place ?? '']?.name ?? effect.place);
   }
 }
 export function describeCompiled(world: World, form: Pick<CompiledRule, 'who' | 'what' | 'amount' | 'when' | 'breach' | 'effects' | 'constitution'>) {
@@ -302,6 +380,8 @@ export function applyCompilations(ctx: Ctx) {
         const target = draft.settlementRules![rule.id];
         target.compile = { ...target.compile!, status: 'empty', attempts: state.attempts + 1, proposal };
       });
+      // O7 (wave 10, profile v12): the sponsor learns, as a fact, that the wording binds nothing the settlement enforces.
+      if (wave10(w(ctx)) && w(ctx).people?.[state.sponsor]?.alive) feedback(ctx, state.sponsor, 'The world found nothing in "' + state.text + '" for the settlement to enforce; it stands as a record of what was said.', [rule.id]);
       continue;
     }
     showToParties(ctx, rule.id, proposal, checked.parties, checked.scope);

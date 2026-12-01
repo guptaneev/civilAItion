@@ -75,8 +75,8 @@ test('the wall clock is the sum of each scene’s slowest call; all-low and targ
   assert.match(readableWallClock(value).join('\n'), /resident:medium 20 calls p50 12 s.*per century: measured 106\.7, projected 106\.7, all residents low 46\.7/s);
 });
 
-test('settlement rounds may run 16 calls at once (wave 3), and the current profile runs residents at low effort', () => {
-  assert.equal(maxParallel, 16);
+test('settlement rounds may run 32 calls at once (wave 3: 16; wave 10: 32, shared by concurrent study runs), and the current profile runs residents at low effort', () => {
+  assert.equal(maxParallel, 32);
   assert.equal(settlementConcurrency, maxParallel);
   assert.deepEqual(loadProfile(defaultProfileRef.id, defaultProfileRef.version).residentVariety?.efforts, ['low']);
   const world = initialSettlement('efforts', { years: 25, hazard: 'calm', founders: defaultFounders });

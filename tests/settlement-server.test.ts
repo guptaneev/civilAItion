@@ -45,14 +45,14 @@ test('the server runs the scripted grain-store scenario and exposes place histor
     const places = await get<PlacesResponse>('/saves/' + run.id + '/places');
     const store = places.places.find(place => place.archetype === 'store')!;
     assert.ok(store.threads >= 2);
-    // G5 (intended): the meadow claim is consequential, so it may take up to 3 rounds inside the founding season. It
-    // settles in year 0, and the fields are planned and built at the start of year 1 (under rules '3' it took a round a season).
+    // G5 (intended): the meadow claim is consequential, so it may take up to 3 rounds a season. G11 (wave 10): its first
+    // replies come in the season after it opened, so it settles in year 0's second season, and the fields stand by year 2.
     const founding = await get<PlacesResponse>('/saves/' + run.id + '/places?year=0');
     assert.ok(founding.year <= 0, 'a year resolves to the last scene at or before it');
     assert.equal(founding.places.filter(place => place.archetype === 'field').length, 0, 'the fields are not there in the founding year');
-    const early = await get<PlacesResponse>('/saves/' + run.id + '/places?year=1');
-    assert.ok(early.year <= 1);
-    assert.ok(early.places.some(place => place.archetype === 'field'), 'the claim settled in the founding season, so the fields stand in year 1');
+    const early = await get<PlacesResponse>('/saves/' + run.id + '/places?year=2');
+    assert.ok(early.year <= 2);
+    assert.ok(early.places.some(place => place.archetype === 'field'), 'the claim settled in the founding year, so the fields stand by year 2');
     const detail = await get<PlaceDetail>('/saves/' + run.id + '/places/' + encodeURIComponent(store.id));
     const built = detail.history.find(line => line.kind === 'built')!;
     const changed = detail.history.find(line => line.kind === 'rule' && /changed/.test(line.text))!;

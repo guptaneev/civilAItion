@@ -18,8 +18,8 @@ const terms = (patch: Partial<ActionTerms> & Pick<ActionTerms, 'verb' | 'object'
 type Turns = Record<string, Partial<ResidentTurn>>;
 
 /** Plays scenes one at a time with scripted turns; `budget` is the note a live server would record. */
-function game(seed: string) {
-  const scenes: Scene[] = [baseline(initialSettlement(seed, { years: 25, hazard: 'normal', founders: defaultFounders }))];
+function game(seed: string, profile?: { id: string; version: string }) {
+  const scenes: Scene[] = [baseline(initialSettlement(seed, { years: 25, hazard: 'normal', founders: defaultFounders, ...(profile ? { profile } : {}) }))];
   const world = () => scenes.at(-1)!.state;
   const play = (turns: Turns = {}, budget?: BudgetNote): ReturnType<typeof prepareSettlement> => {
     const previous = scenes.at(-1)!;
@@ -96,7 +96,8 @@ test('conversation threads and social messages wake nobody; their recipients ans
 });
 
 test('the governor defers routine rounds first, caps consequential rounds, and keeps priority business when the envelope is spent', () => {
-  const { play, world, thread } = game('governor');
+  // Recorded on profile v11, where a thread's first replies may come in the season it opened (from v12, G11 below).
+  const { play, world, thread } = game('governor', { id: 'default', version: '11' });
   // Founding round: each seat proposes something to another.
   play({
     ari: { initiative: terms({ verb: 'build', object: 'a well', people: ['ari', 'bryn'], zone: 'clearing' }) },
@@ -131,6 +132,56 @@ test('the governor defers routine rounds first, caps consequential rounds, and k
   const later = play({ bryn: { replies: [{ thread: thread(/well/).id, kind: 'accept', text: 'Yes.', terms: null }] } }, roomy);
   assert.ok(called(later).includes('bryn'), 'the deferred routine round runs in a later season');
   assert.equal(world().threads![thread(/well/).id].status, 'agreed');
+});
+
+test('G11 (wave 10): replies to a thread opened this season wait for the next season; contested threads settle within it', () => {
+  const { play, world, thread, scenes } = game('fresh-threads');
+  play({
+    ari: { initiative: terms({ verb: 'build', object: 'a well', people: ['ari', 'bryn'], zone: 'clearing' }) },
+    bryn: { initiative: terms({ verb: 'form_agreement', object: 'help at harvest', people: ['bryn', 'cato'] }) },
+    cato: { initiative: terms({ verb: 'hand_over_role', object: 'heir to my seat', people: ['cato', 'dara'] }) },
+  });
+  const opened = world().minute;
+  assert.equal(thread(/well/).tier, 'routine');
+  assert.equal(thread(/heir/).tier, 'contested');
+  assert.deepEqual([...governBusiness(world()).called], ['dara'], 'only the contested succession is asked in its opening season');
+  const round = play({ dara: { replies: [{ thread: thread(/heir/).id, kind: 'accept', text: 'I will.', terms: null }] } });
+  assert.deepEqual(called(round), ['dara']);
+  assert.equal(world().threads![thread(/heir/).id].status, 'agreed');
+  assert.equal(play().kind, 'season', 'no extra round for the fresh threads: the season advances');
+  assert.equal(world().minute, opened + 1);
+  const next = play({ bryn: { replies: [{ thread: thread(/well/).id, kind: 'accept', text: 'Yes.', terms: null }] }, cato: { replies: [{ thread: thread(/harvest/).id, kind: 'accept', text: 'Yes.', terms: null }] } });
+  assert.deepEqual(called(next).sort(), ['bryn', 'cato'], 'both are answered in the next season’s first round');
+  assert.equal(world().threads![thread(/well/).id].status, 'agreed');
+  assert.equal(world().threads![thread(/harvest/).id].status, 'agreed');
+  assert.equal(compareReplays(scenes).valid, true);
+  // Older saves keep the rules they were recorded with: on v11 the fresh threads are due in their opening season.
+  const old = game('fresh-threads', { id: 'default', version: '11' });
+  old.play({ ari: { initiative: terms({ verb: 'build', object: 'a well', people: ['ari', 'bryn'], zone: 'clearing' }) } });
+  assert.ok(governBusiness(old.world()).called.has('bryn'));
+});
+
+test('G2 (wave 10): standalone yearly reviews ride along with a round that happens anyway, else wait for the year’s last season', () => {
+  const { play, world } = game('ride-along');
+  play();
+  // Quiet until year 1: every adult owes a review, and nothing else is on the table.
+  while (world().settlement!.clock.year < 1) play();
+  const clock = () => world().settlement!.clock;
+  assert.equal(clock().season, 0);
+  const owed = governBusiness(world());
+  assert.ok(owed.raw.some(item => item.cls === 'people'), 'reviews are owed');
+  assert.equal(owed.called.size, 0, 'reviews alone open no round before the year’s last season');
+  assert.equal(prepareSettlement(world(), 99).kind, 'season');
+  let plan = play();
+  while (plan.kind === 'season' && clock().year === 1) plan = play();
+  assert.equal(plan.kind, 'round', 'the reviews still owed are taken together');
+  assert.equal(clock().season, 3, 'in the year’s last season');
+  assert.ok(called(plan).length >= 4);
+  // On v11 they open a round in the first season of the year.
+  const old = game('ride-along', { id: 'default', version: '11' });
+  old.play();
+  while (old.world().settlement!.clock.year < 1) old.play();
+  assert.ok(governBusiness(old.world()).called.size > 0);
 });
 
 test('the season allowance spreads the era’s remaining dollars over its remaining seasons, with one season of carry-over', () => {

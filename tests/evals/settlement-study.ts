@@ -15,7 +15,7 @@ import type { Spend } from '../../packages/sim/settlement-budget.ts';
 import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
 import { chattyAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
 import { duplicateAgreements, failedGates, fallbackShares, populationOf, readablePopulation, societyGates, softFailures } from './settlement-gates.ts';
-import { readableWallClock, targetResidentCalls, wallClock } from './settlement-latency.ts';
+import { readableWallClock, speedProjections, targetResidentCalls, tokenColumns, tokenUse, wallClock } from './settlement-latency.ts';
 import { settlementConcurrency } from '../../apps/server/settlement.ts';
 import type { GateRun } from './settlement-gates.ts';
 
@@ -36,6 +36,10 @@ export type StudyOptions = {
   retryMs?: number;
   /** Replay-verify each run at the end (default true). */
   verify?: boolean;
+  /** Wave 10: per-purpose reasoning for live calls (absent: as recorded per person, low). An A/B arm for `none`, never a default. */
+  reasoning?: SettlementSetup['reasoning'];
+  /** Wave 10: a model for turns that only reply to routine threads (needs a pinned rate in the provider). */
+  replyModel?: string;
 };
 /** The live phase 3 average cost per call on gpt-5.4-mini, used to project a century from a measured call rate. */
 export const liveCallCost = .0044;
@@ -59,7 +63,8 @@ export const variantFounder = { values: ['what you build is yours alone', 'never
 export function planRuns(options: StudyOptions) {
   const base = scenarioById(options.scenario);
   if (!base) throw new Error('Unknown scenario ' + options.scenario + '.');
-  const setup: SettlementSetup = { ...base.setup, years: options.years, ...(options.hazard ? { hazard: options.hazard } : {}), ...(options.narrator ? { narrator: true } : {}) };
+  const setup: SettlementSetup = { ...base.setup, years: options.years, ...(options.hazard ? { hazard: options.hazard } : {}), ...(options.narrator ? { narrator: true } : {}),
+    ...(options.reasoning && Object.keys(options.reasoning).length ? { reasoning: options.reasoning } : {}), ...(options.replyModel ? { models: { ...base.setup.models, reply: options.replyModel } } : {}) };
   const runs: { label: string; seed: string; arm: 'baseline' | 'variant'; repeat: number; setup: SettlementSetup }[] = [];
   for (const seed of options.seeds) for (let repeat = 1; repeat <= options.repeats; repeat++) {
     runs.push({ label: 'baseline ' + seed + (options.repeats > 1 ? ' #' + repeat : ''), seed, arm: 'baseline', repeat, setup });
@@ -114,7 +119,7 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const bindings = store.attemptsForRun(run.id).map(row => String(row.binding));
   const duplicateBindings = bindings.length - new Set(bindings).size;
   const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status),
-    binding: String(row.binding), elapsed: row.elapsed === null || row.elapsed === undefined ? null : Number(row.elapsed) }));
+    binding: String(row.binding), elapsed: row.elapsed === null || row.elapsed === undefined ? null : Number(row.elapsed), ...tokenColumns(row) }));
   const scenes = gateHistory(store, run.id, head.number);
   return { plan, run: store.run(run.id)!, world: head.state, scenes, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
 }
@@ -207,7 +212,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
       lateVsEarlyCallCost: lastEra > 0 && mean(byEra(0)) ? round(mean(byEra(lastEra)) / mean(byEra(0)), 3) : null,
       trace: traceShare(result.world), demography: s.demography ?? null,
       // H3 (wave 2): how often each Law fallback decided the outcome of its kind (fired / all outcomes of that kind).
-      fallbacks: fallbackShares(result.world), population, latency, agreements: duplicateAgreements(result.world), narratedEras: Object.values(s.narrations ?? {}).filter(item => item.summary).length, verified: result.verified, verifySeconds: round(result.verifyMs / 1000, 2),
+      fallbacks: fallbackShares(result.world), population, latency, tokens: tokenUse(result.attempts), speed: speedProjections(result.attempts, years, settlementConcurrency), agreements: duplicateAgreements(result.world), narratedEras: Object.values(s.narrations ?? {}).filter(item => item.summary).length, verified: result.verified, verifySeconds: round(result.verifyMs / 1000, 2),
     };
   });
   const baselines = results.filter(result => result.plan.arm === 'baseline');
@@ -293,6 +298,13 @@ export async function runSettlementStudy(options: StudyOptions) {
   } catch (error) { throw lockedError(error, options.database); } finally { await built.app.close(); }
 }
 
+/** `--reasoning resident=none,reply=none`: per-purpose reasoning for live calls (wave 10). */
+export function parseReasoning(text: string | undefined): SettlementSetup['reasoning'] {
+  if (!text) return undefined;
+  const entries = text.split(',').map(item => item.trim()).filter(Boolean).map(item => item.split('=').map(part => part.trim()));
+  for (const [purpose, effort] of entries) if (!['resident', 'reply', 'world', 'narrator'].includes(purpose) || !['none', 'low'].includes(effort)) throw new Error('--reasoning takes purpose=effort pairs: resident, reply, world or narrator; none or low.');
+  return Object.fromEntries(entries) as SettlementSetup['reasoning'];
+}
 /** A clear message for a database another process (usually `npm run dev`) holds. */
 function lockedError(error: unknown, database: string | undefined) {
   const message = error instanceof Error ? error.message : String(error);
@@ -311,7 +323,7 @@ export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>)
     if (run.governor) lines.push('  governor: allowance ' + run.governor.meanAllowance + ' calls/season (min ' + run.governor.minAllowance + ', max ' + run.governor.maxAllowance + ') over ' + run.governor.seasons + ' paced seasons, ' +
       run.governor.deferrals + ' deferrals, ' + run.governor.thriftSeasons + ' thrift seasons, ' + run.governor.rationedSeasons + ' rationed seasons, ' + run.governor.exhaustedSeasons + ' very thrifty seasons, ' + run.governor.reviewsSkipped + ' reviews moved to the 4-year cadence');
     lines.push('  fallbacks (fired / outcomes of that kind): ' + (run.fallbacks ? Object.entries(run.fallbacks).map(([row, item]) => row + ' ' + item.fired + '/' + item.outcomes + ' (' + Math.round(item.share * 100) + '%' + (item.agentsReported ? '' : ', no agent-decided outcomes reported') + ')').join(', ') || 'none fired' : 'not recorded'));
-    lines.push(...readableWallClock(run.latency));
+    lines.push(...readableWallClock(run.latency, run.tokens, run.speed));
     lines.push('  agreements: ' + run.agreements.agreements + ' written, ' + run.agreements.duplicates + ' restating an earlier one among the same households, ' + run.agreements.emptyCompiled + ' compiled to nothing enforceable');
     if (Object.keys(run.resumed).length) lines.push('  resumed: ' + Object.entries(run.resumed).map(([code, count]) => count + ' × ' + code).join(', '));
   }
@@ -331,7 +343,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const { values } = parseArgs({ options: {
     seeds: { type: 'string', default: '3' }, 'seed-list': { type: 'string' }, years: { type: 'string', default: '25' }, 'max-dollars': { type: 'string' },
     repeats: { type: 'string', default: '1' }, 'variant-seat': { type: 'string' }, scenario: { type: 'string', default: 'riverbank' }, hazard: { type: 'string' },
-    live: { type: 'boolean', default: false }, database: { type: 'string' }, parallel: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
+    live: { type: 'boolean', default: false }, database: { type: 'string' }, parallel: { type: 'boolean' }, sequential: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
+    reasoning: { type: 'string' }, 'reply-model': { type: 'string' },
     chatty: { type: 'boolean', default: false }, 'project-at': { type: 'string' },
     output: { type: 'string' }, json: { type: 'boolean', default: false },
   } });
@@ -344,7 +357,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (values['max-dollars'] === undefined) throw new Error('Pass --max-dollars: the study refuses to run without an explicit total cap.');
   const options: StudyOptions = { seeds, years, repeats, maxDollars: Number(values['max-dollars']), variantSeat: values['variant-seat'] === undefined ? null : Number(values['variant-seat']),
     scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, key: process.env.OPENAI_API_KEY, database: values.database ?? studyDatabase(),
-    parallel: values.parallel!, narrator: values.narrator!, log: line => console.error(line), agents: values.chatty ? 'chatty' : 'study',
+    // Wave 10: every run of a study plays at the same time (a two-seed century takes one century's wall clock), unless --sequential.
+    parallel: values.parallel ?? !values.sequential, narrator: values.narrator!, reasoning: parseReasoning(values.reasoning), replyModel: values['reply-model'], log: line => console.error(line), agents: values.chatty ? 'chatty' : 'study',
     ...(values['project-at'] ? { projectAt: Number(values['project-at']) } : {}) };
   if (options.variantSeat !== null && !(options.variantSeat >= 0 && options.variantSeat <= 3)) throw new Error('--variant-seat is 0 to 3.');
   const result = await runSettlementStudy(options);

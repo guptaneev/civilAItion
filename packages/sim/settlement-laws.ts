@@ -168,6 +168,15 @@ export const yearlyReview = { initiativesPerYear: 1 };
 export const yearlyReviewSeason = 0;
 /** G2 (Plumbing, for cost): standalone yearly-review calls from the people line, 600 a century (about 6 a year); folded reviews are free. */
 export const peopleReviewCap = (years: number) => Math.max(4, Math.round(600 * years / 100));
+/**
+ * G2 (Plumbing, for cost; wave 10, profile v12): the people line becomes a yearly rate: standalone review calls a year
+ * (coming of age called from it once the exempt pool is spent included) up to the even pace of `peopleReviewCap`, or one
+ * for every three adults without a seat when that is more. Live century2 (v11): the fixed 600 a century ran out (596 and
+ * 549 used) while seatless adults grew to 45 to 60, so later generations got 0.3 to 1 call a year against the founders' 2.
+ * From v12 standalone reviews also ride along with rounds that happen anyway (no round of their own before the year's last
+ * season), so the extra calls add almost no wall clock; their dollars stay under the pacing governor.
+ */
+export const peopleLine = (years: number, cap: number, seatlessAdults: number) => Math.max(Math.ceil(cap / Math.max(1, years)), Math.ceil(seatlessAdults / 3));
 /** G2 (Law): a physical shortfall that lasts this many seasons in a row wakes the household's voice. */
 export const shortfallWakeSeasons = 2;
 /** G2 / P8 (Plumbing): exempt turns (a dying holder's last turn, a youth's coming of age), 50 a century. */
@@ -269,6 +278,12 @@ export const wave8ProfileVersion = 10;
  * age, rule wordings compared normalized), so older saves replay unchanged.
  */
 export const wave9ProfileVersion = 11;
+/**
+ * Wave 10 (Plumbing, version switch): runs recorded from this behavior-profile version on use the wave-10 rules (pacing of
+ * thread replies across seasons and merged resident calls for a faster live century, and the economy's wave-10 changes),
+ * so older saves replay unchanged. Gate any behaviour change of wave 10 on `wave10(world)` in `settlement-world.ts`.
+ */
+export const wave10ProfileVersion = 12;
 /**
  * P13 (Law fallback, wave 9; profile v11 on): residents found households first (any adult without a seat may start one with
  * `move_household`, taking a partner from any household and their young children). Only when a household has held more

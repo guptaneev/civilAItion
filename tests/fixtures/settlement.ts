@@ -9,7 +9,7 @@ export const settlementUsage = { input_tokens: 6000, input_tokens_details: { cac
 export const settlementCallCost = Math.ceil(4000 * .75 + 2000 * .075 + 1500 * 4.5);
 /** Usage that costs about $0.0044 per call at the pinned gpt-5.4-mini rates: the live phase 3 average. */
 export const liveLikeUsage = { input_tokens: 3000, input_tokens_details: { cached_tokens: 1000 }, output_tokens: 627, output_tokens_details: { reasoning_tokens: 200 } };
-export type Recorded = { name: string; input: unknown; at: number; model: string };
+export type Recorded = { name: string; input: unknown; at: number; model: string; cacheKey?: string; effort?: string };
 
 /**
  * Scripted answers by settlement shape. The transport routes on the provider's own shape names (`shapeName`), so a
@@ -34,7 +34,7 @@ function answer(shape: Routed, agents: ScriptedAgents, view: any): unknown {
     case 'world_ruling': return { kind: null, newKind: null, newResources: null, ...agents.ruling(view) };
     case 'world_turn': {
       const turn = agents.worldTurn(view);
-      return { corrections: null, ...turn, events: turn.events.map(event => ({ reach: null, damage: null, effects: null, arrivals: null, trade: null, ...event })) };
+      return { corrections: null, ...turn, events: turn.events.map(event => ({ reach: null, damage: null, effects: null, arrivals: null, trade: null, discovery: null, ...event })) };
     }
     case 'narrator': if (agents.narrator) return agents.narrator(view); break;
     // Rule compiles (Stream C): the script's compiler, else an empty compiled form (the same hook scripted runs use).
@@ -54,7 +54,7 @@ export function settlementTransport(agents: ScriptedAgents = scripts['grain-stor
     const body = JSON.parse(String(init?.body));
     const name: string = body.text.format.name;
     const view = JSON.parse(body.input);
-    options.log?.push({ name, input: view, at: Date.now(), model: body.model });
+    options.log?.push({ name, input: view, at: Date.now(), model: body.model, cacheKey: body.prompt_cache_key, effort: body.reasoning?.effort });
     options.onCall?.(name);
     if (options.delay) await new Promise(resolve => setTimeout(resolve, options.delay));
     const shape = routes.get(name);

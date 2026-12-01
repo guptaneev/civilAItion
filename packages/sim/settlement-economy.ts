@@ -14,10 +14,10 @@ import {
   workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, agreedWorkShare,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
-import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
+import { applyCompiledRules, pledgedHands, recordApplied, ruleAllows, teachingFactor, upkeepShares } from './settlement-compiler.ts';
 import { newPerson, practise, practiseAtWork, shortfallSeasonEnd, uniqueName, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9 } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10 } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -560,6 +560,16 @@ function worldTurn(ctx: Ctx, result: CallResult<WorldTurn> | undefined) {
   const s = st(w(ctx));
   let allowed = eventsPerTurn(s.settings.hazard);
   for (const event of result.value.events) {
+    // LAW W7 (wave 10, profile v12): an event of pure good fortune (no damage, no loss: arrivals, traders, a find, a good
+    // season) draws on its own allowance, paced like the hazard budget, so a run's luck is not spent only on hazards.
+    const fortune = wave10(w(ctx)) && isFortune(event);
+    if (fortune && allowed > 0) {
+      if ((st(w(ctx)).events.fortuneUsed ?? 0) >= fortuneCeiling(w(ctx))) { ctx.journal.emit({ category: 'world', title: 'Event declined: ' + event.kind, detail: 'This era\u2019s share of good fortune is used; what is left opens with the next era.' }, () => undefined); continue; }
+      if (event.zone && !s.zones[event.zone]) { ctx.journal.emit({ category: 'world', title: 'Event declined: ' + event.kind, detail: 'Unknown zone.' }, () => undefined); continue; }
+      allowed--;
+      applyEvent(ctx, event, true);
+      continue;
+    }
     if (allowed <= 0 || st(w(ctx)).events.used >= eventCeiling(w(ctx))) {
       ctx.journal.emit({ category: 'world', title: 'Event declined: ' + event.kind, detail: wave9(w(ctx)) && st(w(ctx)).events.used < st(w(ctx)).events.budget && allowed > 0
         ? 'This era\u2019s share of the event budget is used; what is left opens with the next era.' : 'Over the per-turn or per-run event budget.' }, () => undefined);
@@ -578,8 +588,41 @@ export function eventCeiling(world: World) {
   const s = st(world);
   return wave9(world) ? eventAllowance(s.events.budget, s.settings.years, s.clock.year) : s.events.budget;
 }
+/** W7 (Plumbing, wave 10, profile v12): the good-fortune allowance, paced across eras like the hazard budget and of the same size. */
+export function fortuneCeiling(world: World) {
+  const s = st(world);
+  return eventAllowance(s.events.budget, s.settings.years, s.clock.year);
+}
 type WorldEvent = WorldTurn['events'][number];
-function applyEvent(ctx: Ctx, event: WorldEvent) {
+/**
+ * W7 (wave 10): good fortune: an event that damages nothing and takes nothing away (every effect a gain or a factor of at
+ * least 1) and brings something (newcomers, traders, a find or a gain). An event that does nothing at all is not fortune.
+ */
+export function isFortune(event: WorldEvent) {
+  if ((event.damage ?? 0) > 0 && (event.reach ?? 'none') !== 'none') return false;
+  const effects = event.effects ?? [];
+  if (!effects.every(effect => effect.kind === 'modifier' ? (effect.factor ?? 1) >= 1 : (effect.amount ?? 0) > 0)) return false;
+  return effects.some(effect => effect.kind === 'modifier' ? (effect.factor ?? 1) > 1 : true) || !!event.arrivals?.length || !!event.trade || !!event.discovery;
+}
+/**
+ * W9 (Law, wave 10, profile v12): a land resource found in the event's zone is bounded by the land as the world described
+ * it: its pool, regrowth and yield per worker at most the largest of any land resource the codex holds (a known resource
+ * found in a new zone keeps its own numbers). Null when the find is refused, with the reason.
+ */
+export function discoveryProblem(world: World, event: WorldEvent): string | null {
+  const find = event.discovery;
+  if (!find) return null;
+  if (!event.zone || !st(world).zones[event.zone]) return 'a find needs a zone';
+  const known = world.codexResources?.[find.id];
+  if (known) return known.zones.length === 0 ? find.id + ' is made, not found in the land' : known.zones.includes(event.zone) ? find.id + ' already grows on the ' + st(world).zones[event.zone].name : null;
+  const land = Object.values(world.codexResources ?? {}).filter(item => item.zones.length);
+  const most = (value: (item: Resource) => number) => Math.max(0, ...land.map(value));
+  if (find.pool > most(item => item.pool ?? 0) + tolerance) return 'a find holds at most ' + most(item => item.pool ?? 0) + ' a zone, as the richest land here does';
+  if (find.regrowth > most(item => item.regrowth) + tolerance) return 'a find regrows at most ' + most(item => item.regrowth) + ' a season, as the richest land here does';
+  if (find.wild.some((value, index) => value > most(item => item.wild?.[index] ?? 0) + tolerance)) return 'one worker gathers no more from a find than from the richest land here';
+  return null;
+}
+function applyEvent(ctx: Ctx, event: WorldEvent, fortune = false) {
   const world = w(ctx);
   const s = st(world);
   const id = 'event:' + s.clock.year + ':' + s.clock.season + ':' + (s.events.used + 1);
@@ -602,13 +645,18 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
   const trade = event.trade && (known(event.trade.wants).length || known(event.trade.offers).length)
     ? { wants: known(event.trade.wants), offers: known(event.trade.offers), seasons: event.trade.seasons } : null;
   const affectedPeople = new Set<string>();
+  // W9 (wave 10): a find within the law's bounds, else declined with the reason (the rest of the event still happens).
+  const findProblem = wave10(world) ? discoveryProblem(world, event) : null;
+  const find = wave10(world) && event.discovery && !findProblem ? event.discovery : null;
+  if (findProblem) ctx.journal.emit({ category: 'world', title: 'Find declined: ' + event.discovery!.name, detail: findProblem + '.' }, () => undefined);
   const damaged = results.some(item => item.result !== 'survived');
   const momentKind: MomentKind | null = (momentKinds as readonly string[]).includes(hazard) && (damaged || arrivals.length || effects.length) ? hazard as MomentKind
     : arrivals.length ? 'arrival' : damaged ? 'damage' : null;
   ctx.journal.emit({ category: 'world', title: event.kind.replace(/_/g, ' ') + (event.zone ? ' on the ' + s.zones[event.zone].name.toLowerCase() : ''), detail: event.text, subject: id, links: [id, ...results.map(item => item.place)],
     ...(momentKind ? { moment: { kind: momentKind, record: id } } : {}) }, draft => {
     const state = st(draft);
-    state.events.used++;
+    if (fortune) state.events.fortuneUsed = (state.events.fortuneUsed ?? 0) + 1;
+    else state.events.used++;
     for (const item of results) {
       const place = draft.places![item.place];
       for (const house of ownersHouseholds(place)) for (const member of draft.households![house]?.members ?? []) affectedPeople.add(member);
@@ -657,7 +705,9 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
       draft.households![house] = { id: house, name: 'Household of ' + (wave9(draft) ? draft.people![members[0]].name : arrivals[0].name), members, stocks: Object.fromEntries(Object.keys(draft.codexResources ?? {}).map(key => [key, 0])) as Stocks, home: null, zone: '', unmet: 0, shortSeasons: 0,
         ...(wave9(draft) ? { founded: { year: state.clock.year, by: 'arrival' as const, from: null } } : {}) };
       const names = (wave9(draft) ? members.map(member => draft.people![member].name) : arrivals.map(item => item.name)).join(', ');
-      for (const holder of seatHolders(draft)) wake(draft, holder, 'Newcomers arrived: ' + names + ' (' + house + '). They have not settled in any zone.', house, id, 'arrival');
+      // W6 (wave 10, profile v12): the wake says what the newcomers can do (their ages and skills), as facts.
+      const skills = wave10(draft) ? ' ' + members.map(member => draft.people![member].name + ' (' + (state.clock.year - draft.people![member].born) + (Object.keys(draft.people![member].skills).length ? ', ' + Object.entries(draft.people![member].skills).map(([skill, item]) => skill + ' ' + item.level).join(', ') : '') + ')').join('; ') + '.' : '';
+      for (const holder of seatHolders(draft)) wake(draft, holder, 'Newcomers arrived: ' + names + ' (' + house + '). They have not settled in any zone.' + skills, house, id, 'arrival');
     }
     // E12: outsiders who come to trade, with what they want and offer (the world's); residents decide whether and on what terms to trade.
     if (trade) {
@@ -666,6 +716,24 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
         { event: id, kind: event.kind, zone: event.zone, wants: trade.wants, offers: trade.offers, until: state.counters.seasons + trade.seasons }];
       const where = event.zone ? ' on the ' + state.zones[event.zone].name.toLowerCase() : '';
       for (const holder of seatHolders(draft)) wake(draft, holder, 'Outsiders came to trade' + where + ' for ' + trade.seasons + ' seasons. They want ' + (trade.wants.join(', ') || 'nothing') + ' and offer ' + (trade.offers.join(', ') || 'nothing') + '.', id, id, 'arrival');
+    }
+    // W9 (wave 10, profile v12): a find in the land. The engine records it; who works it, and who controls it, is the residents'.
+    if (find) {
+      const zone = event.zone!, known = draft.codexResources![find.id];
+      if (known) {
+        known.zones = [...known.zones, zone];
+        known.version++;
+        revision(draft, 'codexResources', find.id, known.version, 'corrected', id, 'Found on the ' + state.zones[zone].name + ': ' + event.text);
+      } else {
+        draft.codexResources![find.id] = { ...initialResources([{ ...find, zones: [zone] }])[0], createdBy: id };
+        revision(draft, 'codexResources', find.id, 1, 'created', id, 'Found on the ' + state.zones[zone].name + ': ' + event.text);
+      }
+      const economy = state.economy!;
+      economy.pools[zone] = { ...(economy.pools[zone] ?? {}), [find.id]: known ? known.pool ?? 0 : find.pool };
+      const claimed = state.zones[zone].claimedBy.filter(house => draft.households?.[house]).map(house => draft.households![house].name);
+      const text = (known ? known.name : find.name) + ' was found on the ' + state.zones[zone].name + (claimed.length ? ' (claimed by ' + claimed.join(' and ') + ').' : ' (no household claims it).');
+      const voices = new Set([...seatHolders(draft), ...Object.keys(draft.households!).map(house => householdVoice(draft, house)).filter((item): item is string => !!item)]);
+      for (const voice of voices) wake(draft, voice, text, id, id, 'arrival');
     }
     draft.settlementEvents![id] = { id, kind: event.kind, zone: event.zone, severity, text: event.text, ...when(draft), places: results.map(({ loss: _loss, ...item }) => item), people: [] };
   });
@@ -785,6 +853,38 @@ function canAccess(world: World, place: Place, house: string, resource: string) 
 }
 /** Who runs and pays for a place: its active keeper's household, else its first owner household. */
 const runnerOf = (place: Place) => place.maintainers.find(item => item.to === null)?.by.id ?? ownersHouseholds(place)[0];
+/**
+ * V3 (wave 10, profile v12): a standing place's life as facts: the condition it loses a year when its upkeep goes unpaid
+ * (its kind's wear at its exposure), its yearly upkeep, whether last year's upkeep lapsed, the years until it is worn
+ * (below `wornBelowCondition`) if nothing is paid or mended, what a repair restores, and any repair already under way.
+ * Live v11 centuries: residents re-proposed repairs of places already being repaired, and of places that the unpaid upkeep wore
+ * down again within a year; none of these numbers was in their view.
+ */
+export function placeLife(world: World, place: Place) {
+  const kind = kindOf(world, place);
+  if (!kind || !isStanding(place)) return null;
+  const perYear = kind.wear * (1 + exposureWear * place.exposure) * seasonsPerYear;
+  const year = st(world).clock.year;
+  // PLUMBING E34: the one repair under way is an open repair (awaiting its ruling, building or stalled) of this place.
+  const open = Object.values(world.settlementProjects ?? {}).find(project => project.verb === 'repair' && project.place === place.id && ['awaiting_ruling', 'building', 'stalled'].includes(project.status));
+  return { conditionLostPerYearWithoutUpkeep: percent(perYear), upkeepPerYear: kind.upkeep.map(item => ({ resource: item.resource, amount: item.amount })),
+    upkeepLapsedLastYear: place.history.some(line_ => line_.kind === 'lapsed' && line_.year === year - 1),
+    yearsUntilWornWithoutUpkeep: perYear > 0 ? Math.max(0, round2((place.condition - wornBelowCondition) / perYear)) : null,
+    repairRestores: kind.repair === null || kind.repair === undefined ? null : percent(kind.repair),
+    repairUnderWay: open ? { project: open.id, status: open.status, waitingOn: open.stall?.waitingOn ?? [] } : null };
+}
+/** V3 (wave 10): the yearly upkeep a household owes, by resource: the places it runs (less shares rules put on others) and its shares of others'. */
+export function householdUpkeep(world: World, house: string) {
+  const out: Record<string, number> = {};
+  for (const place of Object.values(world.places ?? {}).filter(isStanding)) {
+    const kind = kindOf(world, place);
+    if (!kind?.upkeep.length) continue;
+    const shares = upkeepShares(world, place.id);
+    const mine = shares.filter(item => item.house === house).reduce((sum, item) => sum + item.share, 0) + (runnerOf(place) === house ? Math.max(0, 1 - shares.reduce((sum, item) => sum + item.share, 0)) : 0);
+    if (mine > 0) for (const item of kind.upkeep) out[item.resource] = round2((out[item.resource] ?? 0) + item.amount * mine);
+  }
+  return out;
+}
 /** Places a household could put a resource into: standing places it owns whose kind holds it. */
 const storesFor = (world: World, house: string, resource: string) => Object.values(world.places ?? {}).filter(place => isStanding(place) && ownersHouseholds(place).includes(house) && kindOf(world, place)?.holds.includes(resource))
   .sort((a, b) => a.id.localeCompare(b.id));
@@ -826,9 +926,26 @@ export function labourProblem(world: World, house: Household, target: string): s
 type Reserve = { target: string; land: boolean; hands: number };
 /** E37: hands an agreed project stalled for materials draws this season: the project, the missing resource, and where the hands go. */
 export type AgreedWork = Reserve & { project: string; resource: string };
-export type LabourAllocation = { planned: boolean; places: Record<string, number>; resources: Record<string, number>; idle: number; defaulted: number; subsistence?: number; agreed?: AgreedWork };
+export type LabourAllocation = { planned: boolean; places: Record<string, number>; resources: Record<string, number>; idle: number; defaulted: number; subsistence?: number; agreed?: AgreedWork;
+  /** O8 (wave 10, profile v12): hands rules in force commit to workplaces this season (`hands` owed, `given` after subsistence). */
+  pledged?: { rule: string; place: string; hands: number; given: number }[] };
 const handsAt = (plan: { places: Record<string, number>; resources: Record<string, number> }, reserve: Reserve) => (reserve.land ? plan.resources : plan.places)[reserve.target] ?? 0;
+/**
+ * A household's hands this season. O8 (Law, wave 10, profile v12): hands that rules in force commit to workplaces go there
+ * first, but only from the hands left once E31's subsistence reserve is covered (a pledge never takes food from the
+ * household's mouths); the household's own plan places the rest.
+ */
 export function allocateLabour(world: World, house: Household, hands: number): LabourAllocation {
+  const pledges = pledgedHands(world, house.id);
+  if (!pledges.length || hands <= 0) return allocateOwnLabour(world, house, hands);
+  let free = round2(Math.max(0, hands - (subsistenceReserve(world, house, hands)?.hands ?? 0)));
+  const pledged = pledges.map(item => { const given = round2(Math.min(item.hands, free)); free = round2(free - given); return { ...item, given }; });
+  const rest = allocateOwnLabour(world, house, round2(hands - pledged.reduce((sum, item) => sum + item.given, 0)));
+  const places = { ...rest.places };
+  for (const item of pledged) if (item.given > 0) places[item.place] = round2((places[item.place] ?? 0) + item.given);
+  return { ...rest, places, pledged };
+}
+function allocateOwnLabour(world: World, house: Household, hands: number): LabourAllocation {
   if (!wave3Economy(world)) return allocateLabourV4(world, house, hands);
   const plain = allocateLabourV5(world, house, hands, []);
   if (!wave5Consistency(world)) return plain;
@@ -1046,6 +1163,8 @@ function advanceSeason(ctx: Ctx) {
     // H2: each household's hands go where its own labour plan says; only a household with no plan gets the day-0 default (Law E18, counted).
     const labour = new Map(houses.map(house => [house.id, allocateLabour(draft, house, workers.get(house.id) ?? 0)]));
     for (const house of houses) countFallbackOn(draft, labourDefaultRow, !labour.get(house.id)!.planned);
+    // O8 (wave 10, profile v12): what each labour pledge in force gave this season (a shortfall is a breach).
+    for (const house of houses) for (const item of labour.get(house.id)!.pledged ?? []) recordApplied(draft, item.rule, { effect: 'labour', place: item.place, amount: item.given, from: house.id, breach: item.given + tolerance < item.hands }, item.hands);
     // E31 (profile v7): counted when subsistence first changed a household's allocation.
     if (wave5Consistency(draft)) for (const house of houses) countFallbackOn(draft, 'E31', (labour.get(house.id)!.subsistence ?? 0) > 0);
     // E37 (profile v10): counted when agreed work changed a household's allocation.
@@ -1174,7 +1293,37 @@ function advanceSeason(ctx: Ctx) {
       const kind = kindOf(draft, place);
       const wear = (kind?.wear ?? 0) * (1 + exposureWear * place.exposure);
       let mended = 0;
-      if (season === lastSeason && kind?.upkeep.length) {
+      const shares = season === lastSeason && kind?.upkeep.length ? upkeepShares(draft, place.id) : [];
+      if (shares.length) {
+        // LAW O9 (wave 10, profile v12): households a rule in force names pay their shares of the yearly upkeep; the place's
+        // runner (E7) pays what is left. Each pays what it holds of its share (E36's partial payment), and the year's wear
+        // is mended by the share of the whole upkeep paid; anything short is still a lapse.
+        const payer = runnerOf(place);
+        const rest = round2(1 - shares.reduce((sum, item) => sum + item.share, 0));
+        const payers = [...shares, ...(rest > tolerance && payer ? [{ rule: null, house: payer, share: rest }] : [])];
+        let paidShare = 0;
+        const missing = new Set<string>(), short = new Set<string>();
+        for (const item of payers) {
+          const house = draft.households![item.house];
+          const alive = !!house && living(draft, house).length > 0;
+          const fractions = kind!.upkeep.map(cost => {
+            const due = cost.amount * item.share;
+            const paid = alive ? Math.max(0, Math.min(due, spendable(house!, cost.resource))) : 0;
+            if (paid > 0) add(house!.stocks, cost.resource, -paid);
+            if (paid + tolerance < due) { missing.add(cost.resource); short.add(item.house); }
+            return due > 0 ? paid / due : 1;
+          });
+          const fraction = fractions.reduce((sum, value) => sum + value, 0) / fractions.length;
+          paidShare += item.share * fraction;
+          if (item.rule) recordApplied(draft, item.rule, { effect: 'upkeep', place: place.id, amount: round2(item.share * fraction), from: item.house, breach: fraction + tolerance < 1 }, item.share);
+        }
+        mended = wear * seasonsPerYear * Math.min(1, paidShare);
+        if (missing.size) {
+          const names = [...short].map(id => draft.households![id]?.name ?? id).join(' and ');
+          line(draft, place.id, { kind: 'lapsed', text: 'Upkeep lapsed: ' + names + ' lacked ' + [...missing].join(' and ') + '; what was paid mended ' + percent(Math.min(1, paidShare)) + '% of the year’s wear', threads: place.maintainers.find(item => item.to === null)?.agreement ? [place.maintainers.find(item => item.to === null)!.agreement!] : [] });
+          lapses.push({ place: place.id, house: [...short][0] ?? payer ?? '', missing: [...missing] });
+        }
+      } else if (season === lastSeason && kind?.upkeep.length) {
         const payer = runnerOf(place);
         const house = payer ? draft.households![payer] : undefined;
         const missing = house && living(draft, house).length ? kind.upkeep.filter(item => spendable(house, item.resource) < item.amount).map(item => item.resource) : kind.upkeep.map(item => item.resource);
@@ -1344,6 +1493,14 @@ export function treadmillFindings(world: World) {
   }
   return findings;
 }
+/**
+ * E22 (Law, wave 10, profile v12): the findings the monitor may put to the world. A finding that names no kind and no
+ * resource (teaching, in the live centuries) has no physics the world could revise, so it asks nothing: live v11 centuries
+ * left 40 such requests ("teach healing", "teach masonry") uncorrected, which is all but one of their uncorrected breaches.
+ */
+export function askableFindings(world: World) {
+  return treadmillFindings(world).filter(item => !wave10(world) || item.kinds.length > 0 || item.resources.length > 0);
+}
 function treadmill(ctx: Ctx) {
   const world = w(ctx);
   const { year, season } = st(world).clock;
@@ -1354,7 +1511,7 @@ function treadmill(ctx: Ctx) {
     economy.initiatives = (economy.initiatives ?? []).filter(item => item.year > year - treadmillBounds.years);
   });
   if (st(w(ctx)).economy?.correction) return;
-  const finding = treadmillFindings(w(ctx)).find(item => !asked.has(item.metric));
+  const finding = askableFindings(w(ctx)).find(item => !asked.has(item.metric));
   if (!finding) return;
   ctx.journal.emit({ category: 'world', title: 'Treadmill check, year ' + year, detail: finding.reason + ' The world is asked to review the physics behind it.' }, draft => {
     const state = st(draft);

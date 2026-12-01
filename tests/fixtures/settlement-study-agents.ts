@@ -57,7 +57,8 @@ export function studyResident(view: View): ResidentTurn {
     else if (!mine.some(place => place.archetype === 'field') && rich) turn.initiative = terms({ verb: 'build', object: hash(me.id + view.when.year) % 2 ? 'a barley field' : 'a bean garden', people: [me.id], zone: rich.id });
     else if (!mine.some(place => place.archetype === 'dwelling' && !place.id.startsWith('place:camp:')) && dry) turn.initiative = terms({ verb: 'build', object: /yours|first|family/.test(values) ? 'a stout timber house' : 'a longhouse', people: [me.id], zone: dry.id });
     else {
-      const damaged = mine.find(place => place.status === 'damaged');
+      // Profile v12 views show a place's life: a model that reads it does not ask for a repair already under way.
+      const damaged = mine.find(place => place.status === 'damaged' && !(place as { life?: { repairUnderWay: unknown } | null }).life?.repairUnderWay);
       if (damaged) turn.initiative = terms({ verb: 'repair', object: 'repair the ' + damaged.name.toLowerCase(), people: [me.id], place: damaged.id });
       else {
         const learner = view.household.members.find(member => member.id !== me.id && member.age >= 10 && !member.skills.length);
@@ -125,6 +126,14 @@ export function studyRuling(view: ReturnType<typeof rulingView>): WorldRuling {
   return { ...flat, effects: [] };
 }
 export function studyWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTurn {
+  // Profile v12 views (good fortune, zone facts): now and then the land yields a find in a zone where people live, within the richest land's numbers.
+  if ('fortune' in view && (view.fortune as { openThisEra: number }).openThisEra > 0 && view.year % 24 === 7) {
+    const zone = view.zones.find(item => item.households?.length) ?? view.zones[0];
+    const land = view.codex.resources.filter(item => item.zones.length && item.id !== 'food');
+    const like = land[0];
+    if (zone && like && !land.some(item => item.id === 'ore')) return { events: [{ kind: 'find', zone: zone.id, severity: 1, text: 'A seam shows in a cut bank.', reach: 'none', damage: null, effects: null, arrivals: null, trade: null,
+      discovery: { id: 'ore', name: 'Ore', description: 'A seam of ore.', regrowth: 0, pool: like.pool ?? 0, wild: like.wildPerWorker, spoilage: 0 } }], note: 'A find.' };
+  }
   if (!view.eventsRemaining || view.year % 6 !== 4) return { events: [], note: 'Quiet.' };
   const exposed = view.zones.find(zone => zone.exposure === 'exposed');
   const flood = view.year % 12 === 4;
@@ -145,6 +154,15 @@ export function studyWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTur
  */
 export function studyCompile(view: ReturnType<typeof compileView>): RuleCompile {
   const empty: RuleCompile = { who: 'the parties', what: view.rule.text, amount: '', when: '', breach: '', effects: [], note: '' };
+  // Profile v12 compile views mark workplaces and upkeep: hands promised at a named place, or its upkeep shared, compile to those effects.
+  const text = view.rule.text.toLowerCase();
+  const named = view.places.find(place => text.includes(place.name.toLowerCase()));
+  if (named && 'workplace' in named) {
+    if (/sends a worker to/.test(text) && named.workplace) return { ...empty, amount: 'one worker', when: 'each season', breach: 'raised with the parties',
+      effects: [{ kind: 'labour', from: null, to: null, resource: null, amount: 1, place: named.id, skill: null }] };
+    if (/share the upkeep of/.test(text) && named.upkeepPerYear?.length) return { ...empty, amount: 'half', when: 'each year', breach: 'raised with the parties',
+      effects: [{ kind: 'upkeep', from: null, to: null, resource: null, amount: .5, place: named.id, skill: null }] };
+  }
   if (!/pool|common|share/.test(view.rule.text.toLowerCase())) return empty;
   const houses = [...new Set(view.parties.map(item => item.household))];
   const store = view.places.find(place => place.status === 'in_use' && place.owners.some(owner => houses.includes(owner.id)) && 'food' in place.holdings);
@@ -191,8 +209,17 @@ export function chattyResident(view: View): ResidentTurn {
       const pick = hash(salt + 'k') % 5;
       if (pick === 0 && place) turn.initiative = terms({ verb: 'set_rule', object: 'shares at the ' + place.name.toLowerCase(), people: [me.id, partner.id], place: place.id,
         rule: { kind: 'access', who: 'named', households: [view.household.id, partner.household], share: 'some' } });
-      else if (pick === 1) turn.initiative = { ...terms({ verb: 'form_agreement', object: 'help each other at harvest', people: [me.id, (others.find(item => item.household !== view.household.id) ?? partner).id] }),
-        ...('shortfalls' in view.household ? { wording: 'Each of our households pools some food in the common store every season.' } : {}) };
+      else if (pick === 1) {
+        // Profile v12 views (place life): a resident with a workplace or a worn place may promise hands there, or a shared upkeep, instead of food.
+        const helper = (others.find(item => item.household !== view.household.id) ?? partner).id;
+        const workplace = 'stakes' in view ? view.household.labourTargets.find(item => 'workers' in item && item.workers) : undefined;
+        const worn = 'stakes' in view ? view.places.find(item => (item as { life?: { upkeepLapsedLastYear: boolean } | null }).life?.upkeepLapsedLastYear) : undefined;
+        // A model that reads the rules in force does not write the same pact again for the same place.
+        const pacted = (name: string) => view.rules.some(rule => rule.text.includes(name));
+        const wording = workplace && hash(salt + 'w') % 2 === 0 && !pacted(workplace.name) ? 'Each of our households sends a worker to ' + workplace.name + ' every season.'
+          : worn && !pacted(worn.name) ? 'Our households share the upkeep of ' + worn.name + '.' : 'Each of our households pools some food in the common store every season.';
+        turn.initiative = { ...terms({ verb: 'form_agreement', object: 'help each other at harvest', people: [me.id, helper] }), ...('shortfalls' in view.household ? { wording } : {}) };
+      }
       else if (pick === 2 && zone) turn.initiative = terms({ verb: 'build', object: 'a shared workshop', people: [me.id, partner.id], zone: zone.id });
       else if (pick === 3 && 'shortfalls' in view.household && resources.length && partner.household !== view.household.id) turn.initiative = { ...terms({ verb: 'open_trade', object: 'an exchange between our households', people: [me.id, partner.id] }),
         offer: { stock: resources[hash(salt + 'o') % resources.length], share: 'some' }, want: { stock: 'food', share: 'some' } };

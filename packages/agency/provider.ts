@@ -36,13 +36,15 @@ function settlementShapeTable() {
     // v3: resource ids are open (any codex resource, E1); world-turn events may bring outsiders who trade (E12).
     // v4 (wave 4, E29): effect kinds are the validator's physical kinds (an enum); targets, holdings, capacity and costs are described as the validator reads them.
     world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v4', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
-    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v3', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+    // v4 (wave 10, profile v12): events may carry a `discovery` (nullable; recorded v3 answers still parse).
+    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v4', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
     // One call at founding when the player describes a terrain in a line; the result is recorded in the setup (terrainSpec).
     world_terrain: { schema: worldTerrainSchema, name: 'civil_world_terrain_v1', visible: 1800, reasoning: 900, max: 2700, input: 40_000, purpose: 'world' },
   } as const;
   // ==== Stream C: rules & governance
   const governance = {
-    rule_compile: { schema: ruleCompileSchema, name: 'civil_rule_compile_v2', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+    // v3 (wave 10): compiled effect kinds gain `labour` and `upkeep` (the validator refuses them before profile v12).
+    rule_compile: { schema: ruleCompileSchema, name: 'civil_rule_compile_v3', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
   } as const;
   // Narrator (shared; Stream G may cite beats in its view, never in instructions).
   const narration = {
@@ -136,11 +138,15 @@ function retryDelay(value: string | null) {
  * The highest per-call concurrency a caller may ask for (settlement rounds ask for `settlementConcurrency`). Wave 3
  * (wall clock): 16, up from 8. A scene's calls are independent and its wall clock is its slowest call, so a scene with
  * more calls than this waits for a second wave; at 15 or more resident calls a year the yearly-review round can carry
- * a dozen. Live wave-3 runs peaked at 7 calls in one scene and saw no rate limiting.
+ * a dozen. Live wave-3 runs peaked at 7 calls in one scene and saw no rate limiting. Wave 10: 32. The slots are shared by
+ * every run on the provider, so a two-seed study (both centuries at once) waited for a second wave whenever the two runs'
+ * rounds overlapped past 16; live century2 rounds reached 26 calls, with no rate limiting.
  */
-export const maxParallel = 16;
+export const maxParallel = 32;
 /** L4: output cap for a call at a reasoning effort above low: the shape's reasoning budget again on top of its max. */
-export const effortMax = (kind: Inference, effort?: 'low' | 'medium' | 'high') =>
+/** Reasoning effort sent to the model. `none` (wave 10, a per-purpose setting only, off by default) asks for no reasoning tokens. */
+export type Effort = 'none' | 'low' | 'medium' | 'high';
+export const effortMax = (kind: Inference, effort?: Effort) =>
   shapes[kind].max + (effort === 'medium' ? shapeInfo(kind).reasoning ?? 0 : effort === 'high' ? 2 * (shapeInfo(kind).reasoning ?? 0) : 0);
 
 export function providerSchema(kind: Inference) {
@@ -212,7 +218,7 @@ export class Provider {
   /** Highest number of attempts that were in flight at once (for tests and the run report). */
   peak = 0;
   async infer<T extends Inference>(kind: T, run: string | null, binding: string, instructions: string, view: unknown, permit: () => boolean, retry = true,
-    options: { model?: string; bucket?: string; parallel?: number; effort?: 'low' | 'medium' | 'high' } = {}): Promise<Result<Shape<T>>> {
+    options: { model?: string; bucket?: string; parallel?: number; effort?: Effort; cacheKey?: string } = {}): Promise<Result<Shape<T>>> {
     const generation = this.generation;
     const shape = { ...shapeInfo(kind), max: effortMax(kind, options.effort) };
     const chosen = options.model ?? model;
@@ -220,8 +226,13 @@ export class Provider {
     if (!rate) return error('bad_request', [], undefined, undefined, 'No rate is pinned for the selected model, so its spend cannot be reserved.');
     const input = JSON.stringify(view);
     if (Buffer.byteLength(input) > (shape.input ?? legacyInputCap)) return error('bad_request', [], undefined, undefined, 'The bounded provider input is too large.');
+    // Prompt caching (wave 10): OpenAI caches an identical prompt prefix of 1024 tokens or more. The static part comes first
+    // and byte-stable (the instructions, then the shape's schema), the per-call view last (`input`). `prompt_cache_key`
+    // routes calls that share a prefix to the same cache; the server keys resident calls by person, so a person's calls
+    // (instructions plus the start of their own view) stay warm and no one key carries more than a few calls a minute.
     const body = JSON.stringify({ model: chosen, store: false, instructions, input, reasoning: { effort: kind === 'probe' ? 'none' : options.effort ?? 'low' },
-      max_output_tokens: shape.max, text: { format: { type: 'json_schema', name: shape.name, strict: true, schema: providerSchema(kind) } } });
+      max_output_tokens: shape.max, text: { format: { type: 'json_schema', name: shape.name, strict: true, schema: providerSchema(kind) } },
+      ...(options.cacheKey ? { prompt_cache_key: options.cacheKey.slice(0, 64) } : {}) });
     const authorized = () => generation === this.generation && permit();
     const reserve = shape.purpose ? settlementReserve(Buffer.byteLength(body), shape.max, rate)
       : Math.ceil((Buffer.byteLength(body) + 1024) * rates.input + shape.max * rates.output);

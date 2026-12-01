@@ -412,9 +412,13 @@ function institutions(run: GateRun) {
   if (yearOf(run.world) < eraYears) return null;
   const world = run.world, rules = Object.values(world.settlementRules ?? {}) as RuleV4[];
   const counting = rules.filter(rule => !rule.engineDefault && (rule.compile?.status ? rule.compile.status === 'accepted' : !!rule.compiled && rule.parties.every(id => rule.compiled!.acceptedBy.includes(id))))
-    .filter(rule => (rule.applied ?? []).some(item => item.effect.startsWith('stock_move') || item.effect.startsWith('seat_') || item.effect.startsWith('constitution') || (item.effect === 'access' && !isStore(world, item.place ? world.places?.[item.place] : undefined))));
+    .filter(rule => (rule.applied ?? []).some(item => item.effect.startsWith('stock_move') || item.effect.startsWith('seat_') || item.effect.startsWith('constitution') || (item.effect === 'access' && !isStore(world, item.place ? world.places?.[item.place] : undefined))
+      // Wave 10 (profile v12): hands a rule put to work at a workplace, or upkeep it shared, count when some was given.
+      || ((item.effect === 'labour' || item.effect === 'upkeep') && (item.amount ?? 0) > 0)));
   // Distinct: two rules with the same kind, the same effects on the same holders are one institution written twice.
-  const shape = (rule: RuleV4) => rule.kind + '|' + (rule.compiled?.effects ?? []).map(effect => [effect.kind, (effect as { from?: string | null }).from ?? '', (effect as { to?: string | null }).to ?? '', (effect as { resource?: string | null }).resource ?? ''].join(':')).sort().join('+');
+  // Wave 10: an effect's place counts too (hands committed to two workplaces, or two places' upkeep shared, are two institutions).
+  const shape = (rule: RuleV4) => rule.kind + '|' + (rule.compiled?.effects ?? []).map(effect => [effect.kind, (effect as { from?: string | null }).from ?? '', (effect as { to?: string | null }).to ?? '', (effect as { resource?: string | null }).resource ?? '',
+    (effect as { place?: string | null }).place ?? ''].join(':')).sort().join('+');
   const distinct = [...new Map(counting.map(rule => [shape(rule), rule.id])).values()];
   return { logged: rules.some(rule => rule.applied !== undefined), rules: counting.map(rule => rule.id), distinct, constitutional: constitutionalChanges(world) };
 }
@@ -688,7 +692,7 @@ export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls
     agencyChanges: perRun(runs, '≥' + t.changedShare * 100 + '% of resident calls change state', run => agency(run).changedShare, value => value >= t.changedShare),
     agencyGenerations: perRun(runs, 'initiatives per living adult per generation ≥' + t.generationRatio * 100 + '% of generation 1',
       run => { const value = agency(run); return value.measured ? value : null; }, value => Object.values(value.ratios).every(ratio => ratio >= t.generationRatio), value => JSON.stringify(value.ratios)),
-    institutionsMatter: perRun(runs, '≥' + t.institutions + ' distinct accepted compiled institutions (other than store access) changed stocks, seats or access, or ≥1 constitutional change', institutions, institutionsPass,
+    institutionsMatter: perRun(runs, '≥' + t.institutions + ' distinct accepted compiled institutions (other than store access) changed stocks, seats, access, hands or upkeep, or ≥1 constitutional change', institutions, institutionsPass,
       value => !value.logged && !value.constitutional.length ? 'no rule application log (SettlementRule.applied)' : value.distinct.length + ' distinct institutions with effects, ' + value.constitutional.length + ' constitutional changes'),
     politics: seeds >= t.politicsMinSeeds
       ? gate('opposition between households (≥' + t.politicsSplitThreads + ' split threads, or a faction, revolt or reform someone declined) in ≥' + t.politicsSeedShare * 100 + '% of seeds', politicsBySeed,

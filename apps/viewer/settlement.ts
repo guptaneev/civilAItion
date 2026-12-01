@@ -9,7 +9,7 @@ export type SettlementDraft = {
   /** The live per-run hard stop, in dollars (the setup stores microdollars). */
   spendDollars: number;
   /** Model per purpose for live runs; a blank purpose uses the server default. */
-  models: Record<keyof SettlementModels, string>;
+  models: Record<typeof modelPurposes[number], string>;
   /** Optional era narrator (one call per completed era). */
   narrator?: boolean;
   founders: FounderProfile[];

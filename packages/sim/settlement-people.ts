@@ -13,7 +13,7 @@ import { demographyFor, householdShortfalls } from './settlement-needs.ts';
 import { shelterCapacity } from './settlement-economy.ts';
 import { agencyOf, callable } from './settlement-threads.ts';
 import { loadProfile } from './settlement-profiles.ts';
-import { skillNamed, wave7, wave9 } from './settlement-world.ts';
+import { skillNamed, wave7, wave9, wave10 } from './settlement-world.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -224,7 +224,9 @@ export function yearEnd(ctx: Ctx, year: number) {
       const s = st(draft);
       tally(draft, 'comingOfAge');
       wake(draft, seatHolderOf(draft, person.household), person.name + ' came of age (16) in your household.', person.id, null, 'coming_of_age');
-      if (!person.seat && (s.exempt?.used ?? 0) < (s.exempt?.cap ?? 0)) wake(draft, person.id, 'You came of age (16). Decide for yourself what you will do: where to live, what to learn, what to take on.', person.id, null, 'coming_of_age', true);
+      // LAW G2 (wave 10, profile v12): a youth comes of age with a call of their own even once the exempt pool is spent (that
+      // call then rides the people line); live v11 study-1 spent its 50 exempt turns on 75 births and later youths got none.
+      if (!person.seat && ((s.exempt?.used ?? 0) < (s.exempt?.cap ?? 0) || wave10(draft))) wake(draft, person.id, 'You came of age (16). Decide for yourself what you will do: where to live, what to learn, what to take on.', person.id, null, 'coming_of_age', true);
       remember(draft.people![person.id], 'Came of age in year ' + st(draft).clock.year);
     });
   }

@@ -70,10 +70,12 @@ test('thrift mode never accepts for anyone (no standing stance, A12) and spaces 
   const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
   const terms = (object: string, people = ['ari', 'bryn']): ActionTerms => ({ verb: 'build', object, people, zone: 'clearing', place: null, offer: null, rule: null });
   const scenes: Scene[] = [baseline(initialSettlement('thrift', { years: 25, hazard: 'normal', founders: defaultFounders }))];
-  const play = (turns: Record<string, Partial<ResidentTurn>>, budget = { thrift: false, era: 0 }) => {
+  const play = (turns: Record<string, Partial<ResidentTurn>>, budget = { thrift: false, era: 0 }): ReturnType<typeof prepareSettlement> => {
     const previous = scenes.at(-1)!;
     const world = { ...previous.state, settlement: { ...previous.state.settlement!, thrift: budget.thrift } };
     const plan = prepareSettlement(world, scenes.length);
+    // G11 (wave 10): replies to a thread opened this season come in the next season's first round; quiet seasons pass until it comes.
+    if (Object.keys(turns).length && plan.kind === 'season' && scenes.length < 200) { play({}, budget); return play(turns, budget); }
     const input: SettlementInput = plan.kind === 'round'
       ? { kind: 'round', rulings: {}, budget, turns: Object.fromEntries(plan.turns.map(turn => [turn.id, { value: { ...empty, ...turns[turn.person] }, attempts: [], source: 'scripted' as const }])) }
       : { kind: 'season', turns: {}, budget, rulings: {}, worldTurn: { value: { events: [], note: '' }, attempts: [], source: 'scripted' } };

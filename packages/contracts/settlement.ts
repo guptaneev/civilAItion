@@ -151,6 +151,12 @@ export const eventSchema = z.strictObject({
   arrivals: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), age: z.number().int().min(0).max(80), skills: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), level: z.number().int().min(1).max(5) })).max(3) })).max(6).nullable().optional(),
   /** E12: outsiders who come to trade: the resources they want and offer, and how many seasons they stay. Residents set the terms of any exchange. */
   trade: z.strictObject({ wants: z.array(codexId).max(4), offers: z.array(codexId).max(4), seasons: z.number().int().min(1).max(8) }).nullable().optional(),
+  /**
+   * Wave 10 (profile v12): a land resource found in the event's zone: a new one (a new id), or a known one found where it
+   * did not grow (its id). Who works or controls it is the residents' to decide. Runs before v12 ignore it.
+   */
+  discovery: z.strictObject({ id: codexId, name: z.string().trim().min(1).max(40), description: z.string().max(200),
+    regrowth: z.number().min(0).max(40), pool: z.number().min(0).max(400), wild: z.array(z.number().min(0).max(6)).length(4), spoilage: z.number().min(0).max(1) }).nullable().optional(),
 });
 /** A world correction (section 3b.4): revised numbers for one kind or resource, versioned in codexRevisions. */
 export const correctionSchema = z.strictObject({
@@ -184,7 +190,14 @@ export type FounderProfile = z.infer<typeof founderProfileSchema>;
 
 export const settlementModelsSchema = z.strictObject({
   resident: z.string().min(1).max(80), world: z.string().min(1).max(80), narrator: z.string().min(1).max(80),
+  /** Wave 10: the model for a resident turn whose only business is replying to routine threads (absent: `resident`). A model needs a pinned rate (provider `rateTable`) to be called. */
+  reply: z.string().min(1).max(80).optional(),
 });
+/** Wave 10: reasoning effort per purpose class, for live runs only (replay never calls). Absent: the person's recorded effort (low) for residents, low for world calls. */
+export const settlementReasoningSchema = z.strictObject({
+  resident: z.enum(['none', 'low']).optional(), reply: z.enum(['none', 'low']).optional(), world: z.enum(['none', 'low']).optional(), narrator: z.enum(['none', 'low']).optional(),
+});
+export type SettlementReasoning = z.infer<typeof settlementReasoningSchema>;
 export type SettlementModels = z.infer<typeof settlementModelsSchema>;
 
 export const settlementSetupSchema = z.strictObject({
@@ -196,6 +209,7 @@ export const settlementSetupSchema = z.strictObject({
   /** Per-run dollar cap in microdollars (hard stop). */
   spendCap: z.number().int().min(10_000).max(100_000_000).optional(),
   models: settlementModelsSchema.partial().optional(),
+  reasoning: settlementReasoningSchema.optional(),
   voices: z.boolean().optional(),
   /** Optional era narrator: one call per completed era from the exempt pool. */
   narrator: z.boolean().optional(),
@@ -384,7 +398,7 @@ export const worldTurnSchema = z.strictObject({
 /** Stream A: the provider asks for every field (nullable), as strict structured output needs. */
 export const worldTurnProviderSchema = z.strictObject({
   events: z.array(eventSchema.extend({ reach: z.enum(['exposed', 'all', 'none']).nullable(), damage: z.number().min(0).max(1).nullable(),
-    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap(), trade: eventSchema.shape.trade.unwrap() })).max(2),
+    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap(), trade: eventSchema.shape.trade.unwrap(), discovery: eventSchema.shape.discovery.unwrap() })).max(2),
   note: z.string().max(200),
   corrections: z.array(correctionSchema).max(3).nullable(),
 });
@@ -566,7 +580,8 @@ export type SettlementState = {
   profile?: ProfileRef;
   clock: SettlementClock; seats: Record<SeatId, Seat>; zones: Record<string, Zone>;
   wakes: Wake[]; lastReview: number; lastWorldTurn: number;
-  events: { budget: number; used: number };
+  /** Wave 10 (profile v12): `fortuneUsed` counts events of pure good fortune (no damage, no loss), paced against their own allowance. */
+  events: { budget: number; used: number; fortuneUsed?: number };
   roundsThisSeason: number;
   thrift: boolean;
   counters: { rounds: number; seasons: number; residentTurns: number; rulingsRequested: number; rulingsFromTemplate: number; worldTurns: number; tooSmall: number; rejectedRulings: number;
@@ -928,7 +943,9 @@ export type AgencyState = {
   /** Initiatives by people without a seat. */
   seatless: number;
   /** Yearly reviews: folded into another call, or standalone from the people line (and its cap). */
-  reviews: { folded: number; standalone: number; cap: number };
+  reviews: { folded: number; standalone: number; cap: number;
+    /** Wave 10 (profile v12): standalone reviews charged in `year` (the people line is a yearly rate from v12, see `peopleLine`). */
+    year?: number; thisYear?: number };
   /** Household -> shortfall kind -> consecutive seasons (G2: two or more wakes the household). */
   streaks: Record<string, Record<string, number>>;
   households: number; formations: { turn: number; law: number }; named: number;
@@ -951,7 +968,13 @@ export type AgencyState = {
  *   fraction of the holding (0 to 1). Owners not named keep their access; an owner named is limited too.
  * - teaching_speed: `skill` (null: every skill), `amount` the speed factor for teaching.
  */
-export const compiledEffectKinds = ['stock_move', 'stock_move_yearly', 'stock_move_once', 'seat_grant', 'seat_hold', 'seat_remove', 'access', 'teaching_speed'] as const;
+/**
+ * Wave 10 (profile v12) adds `labour` (a household commits whole hands each season to a workplace: `from` the household,
+ * null for each party household; `place` the workplace; amount the hands) and `upkeep` (a household pays a share of a
+ * place's yearly upkeep: `from` the household, null for each party household; `place`; amount the fraction from 0 to 1).
+ * Runs before v12 refuse them.
+ */
+export const compiledEffectKinds = ['stock_move', 'stock_move_yearly', 'stock_move_once', 'seat_grant', 'seat_hold', 'seat_remove', 'access', 'teaching_speed', 'labour', 'upkeep'] as const;
 export type CompiledEffectKind = typeof compiledEffectKinds[number];
 export const compiledEffectSchema = z.strictObject({ kind: z.enum(compiledEffectKinds), from: z.string().max(90).nullable(), to: z.string().max(90).nullable(),
   resource: z.string().max(40).nullable(), amount: z.number().min(-200).max(200).nullable(), place: z.string().max(90).nullable(), skill: z.string().max(40).nullable() });

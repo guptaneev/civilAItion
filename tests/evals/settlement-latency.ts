@@ -9,7 +9,12 @@ import type { World } from '../../packages/contracts/index.ts';
 
 /** The study's target resident call rate (the callRate gate asks 15 to 25 a year): the wall clock is projected at its low end too. */
 export const targetResidentCalls = 15;
-export type AttemptRow = { purpose: string; binding: string; status: string; elapsed: number | null };
+export type AttemptRow = { purpose: string; binding: string; status: string; elapsed: number | null;
+  /** Wave 10: tokens, when the ledger has them (input, of which cached; output, of which reasoning). */
+  input?: number | null; cached?: number | null; output?: number | null; reasoning?: number | null };
+/** Reads the token columns of an attempts-ledger row (absent or null: unknown). */
+export const tokenColumns = (row: Record<string, unknown>) => ({ input: row.input === null || row.input === undefined ? null : Number(row.input), cached: row.cached === null || row.cached === undefined ? null : Number(row.cached),
+  output: row.output === null || row.output === undefined ? null : Number(row.output), reasoning: row.reasoning === null || row.reasoning === undefined ? null : Number(row.reasoning) });
 export type LatencyStats = { calls: number; failed: number; p50: number; p90: number; mean: number; max: number };
 export type SceneShape = { scene: number; kind: 'round' | 'season'; classes: string[]; slowest: number };
 
@@ -117,12 +122,68 @@ export function wallClock(rows: AttemptRow[], years: number, options: { world?: 
   };
 }
 export type WallClock = ReturnType<typeof wallClock>;
+
+/**
+ * Wave 10: prompt caching and output size. Per purpose: calls, mean input and output tokens, the share of input tokens
+ * served from the cache, the share of calls with any cache hit, and the mean reasoning tokens.
+ */
+export function tokenUse(rows: AttemptRow[]) {
+  const groups = new Map<string, AttemptRow[]>();
+  for (const row of rows.filter(item => item.input !== null && item.input !== undefined && item.purpose !== 'probe')) groups.set(row.purpose, [...(groups.get(row.purpose) ?? []), row]);
+  return Object.fromEntries([...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([purpose, items]) => {
+    const sum = (key: 'input' | 'cached' | 'output' | 'reasoning') => items.reduce((total, item) => total + Number(item[key] ?? 0), 0);
+    return [purpose, { calls: items.length, input: round(sum('input') / items.length, 0), output: round(sum('output') / items.length, 0), reasoning: round(sum('reasoning') / items.length, 0),
+      cachedShare: round(sum('cached') / Math.max(1, sum('input')), 3), callsHit: round(items.filter(item => Number(item.cached ?? 0) > 0).length / items.length, 3),
+      prefix: Math.max(0, ...items.map(item => Number(item.cached ?? 0))) }];
+  }));
+}
+/**
+ * Wave 10: seconds per output token and the fixed part of a call, fitted by least squares on accepted calls of a purpose
+ * (elapsed = fixed + perToken × output). Live century2 residents: about 2.4 s fixed and 6.1 ms a token (R² 0.6); input
+ * size had no measurable effect between 6,700 and 13,000 tokens.
+ */
+export function outputFit(rows: AttemptRow[], purpose = 'resident') {
+  const items = rows.filter(row => row.purpose === purpose && row.status === 'accepted' && row.elapsed !== null && row.output !== null && row.output !== undefined);
+  if (items.length < 10) return null;
+  const xs = items.map(item => Number(item.output)), ys = items.map(item => Number(item.elapsed) / 1000);
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+  const slope = xs.reduce((total, x, index) => total + (x - mx) * (ys[index] - my), 0) / Math.max(1e-9, xs.reduce((total, x) => total + (x - mx) ** 2, 0));
+  return { fixed: round(my - slope * mx, 3), perToken: round(slope, 5), calls: items.length };
+}
+/**
+ * Wave 10: the measured wall clock replayed with each call's latency changed by `adjust` (seconds in, seconds out; the row
+ * is passed for its tokens): what a century would take if, for example, residents skipped reasoning. Scenes keep their
+ * measured structure; each scene costs its slowest adjusted call (in waves of `parallel`).
+ */
+export function adjustedCentury(rows: AttemptRow[], years: number, adjust: (seconds: number, row: AttemptRow) => number, parallel = Infinity) {
+  const scenes = new Map<number, number[]>();
+  for (const row of rows) { const scene = sceneOf(row.binding); if (scene !== null && row.elapsed !== null) scenes.set(scene, [...(scenes.get(scene) ?? []), adjust(seconds(row), row)]); }
+  let total = 0;
+  for (const values of scenes.values()) { const sorted = [...values].sort((a, b) => b - a); const width = Number.isFinite(parallel) ? parallel : sorted.length; for (let start = 0; start < sorted.length; start += width) total += sorted[start]; }
+  return round(total / 60 * 100 / Math.max(years, .25), 1);
+}
+/** Wave 10: the projections the study reports: no resident reasoning, and visible resident output 30% shorter (from `outputFit`). */
+export function speedProjections(rows: AttemptRow[], years: number, parallel = Infinity) {
+  const fit = outputFit(rows);
+  if (!fit) return null;
+  const floor = Math.max(.5, fit.fixed / 2);
+  const resident = (row: AttemptRow) => row.binding.includes(':turn:');
+  return {
+    fit,
+    measured: adjustedCentury(rows, years, value => value, parallel),
+    residentNoReasoning: adjustedCentury(rows, years, (value, row) => resident(row) ? Math.max(floor, value - fit.perToken * Number(row.reasoning ?? 0)) : value, parallel),
+    residentShorterOutput: adjustedCentury(rows, years, (value, row) => resident(row) ? Math.max(floor, value - fit.perToken * .3 * Math.max(0, Number(row.output ?? 0) - Number(row.reasoning ?? 0))) : value, parallel),
+  };
+}
 /** One line per run for the study report: p50/p90 by class and the projected minutes per century. */
-export function readableWallClock(value: WallClock) {
+export function readableWallClock(value: WallClock, tokens?: ReturnType<typeof tokenUse>, projections?: ReturnType<typeof speedProjections>) {
   const classes = Object.entries(value.classes).map(([key, item]) => key + ' ' + item.calls + ' calls p50 ' + item.p50 + ' s p90 ' + item.p90 + ' s' + (item.failed ? ' (' + item.failed + ' failed)' : '')).join('; ');
   const c = value.perCentury;
   return ['  latency: ' + classes,
     '  wall clock: ' + value.scenes.rounds + ' round scenes (' + value.scenes.roundsPerYear + '/year, ' + value.scenes.callsPerRound + ' calls each, at most ' + value.scenes.maxCallsInFlight + ' in flight) take ' + value.minutes.rounds + ' min, ' +
       value.scenes.seasonScenes + ' season scenes ' + value.minutes.seasons + ' min; per century: measured ' + c.measured + ', projected ' + c.projected + ', all residents low ' + c.allLow +
-      (c.atTarget === null ? '' : ', at ' + c.targetResidentCalls + ' resident calls/year (low) ' + c.atTarget) + ' min'];
+      (c.atTarget === null ? '' : ', at ' + c.targetResidentCalls + ' resident calls/year (low) ' + c.atTarget) + ' min',
+    ...(tokens && Object.keys(tokens).length ? ['  tokens: ' + Object.entries(tokens).map(([purpose, item]) => purpose + ' in ' + item.input + ' (cached ' + Math.round(item.cachedShare * 100) + '%, ' + Math.round(item.callsHit * 100) + '% of calls hit, prefix ' + item.prefix + ') out ' + item.output + ' (reasoning ' + item.reasoning + ')').join('; ')] : []),
+    ...(projections ? ['  projected per century: as measured ' + projections.measured + ', residents without reasoning ' + projections.residentNoReasoning + ', resident output 30% shorter ' + projections.residentShorterOutput +
+      ' min (' + projections.fit.fixed + ' s + ' + Math.round(projections.fit.perToken * 1000 * 100) / 100 + ' ms a token)'] : [])];
 }

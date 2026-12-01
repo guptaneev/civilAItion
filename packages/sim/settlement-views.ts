@@ -7,8 +7,8 @@ import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9 } from './settlement-world.ts';
-import { allocateLabour, correctionResources, economyTotals, eventCeiling, gatherRate, handsOf, isStanding, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10 } from './settlement-world.ts';
+import { allocateLabour, correctionResources, economyTotals, eventCeiling, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, placeLife, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
@@ -73,6 +73,7 @@ export function residentView(world: World, request: TurnRequest) {
   const partner = me.agency?.partner ?? null;
   const plan = allocateLabour(world, house, handsOf(world, house));
   const needs = wave6Facts(world) ? stalledNeeds(world, house.id) : null;
+  const upkeep = wave10(world) ? householdUpkeep(world, house.id) : null;
   // H4: the kinds this person knows of, most relevant first (their household's own places, then nearby), capped (V1).
   const ownKinds = new Set(places.filter(place => mine(place) || kept(place) || usable(place)).map(place => place.kind));
   const kinds = ranked(visibleKinds(world, me.id), kind => ownKinds.has(kind.id) ? 1 : 0, viewCaps.kinds);
@@ -127,7 +128,11 @@ export function residentView(world: World, request: TurnRequest) {
         handsNow: round2((plan.resources[item.target] ?? 0) + (plan.places[item.target] ?? 0)),
         ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows, zones: item.zones,
           /** E32 (wave 6, profile v8): what the household holds of it now, and what its own stalled projects need of it in all. */
-          ...(needs ? { heldNow: round2(house.stocks[item.target] ?? 0), yourStalledProjectsNeed: needs[item.target] ?? 0 } : {}) } : { workers: item.workers, takesPerSeason: item.takes }) })) },
+          ...(needs ? { heldNow: round2(house.stocks[item.target] ?? 0), yourStalledProjectsNeed: needs[item.target] ?? 0 } : {}),
+          /** V3 (wave 10, profile v12): what your household's places (and upkeep shares it agreed) take of it a year in upkeep. */
+          ...(upkeep ? { yourUpkeepPerYear: upkeep[item.target] ?? 0 } : {}) } : { workers: item.workers, takesPerSeason: item.takes }) })),
+      /** V3 (wave 10, profile v12): hands rules in force commit your household to workplaces this season (owed, and given after food). */
+      ...(wave10(world) ? { handsPledged: (plan.pledged ?? []).map(item => ({ rule: item.rule, place: item.place, owed: item.hands, given: item.given })) } : {}) },
     /** H4: the kinds of place you know of (near you or used by your household), with their numbers. */
     kinds,
     resources: codexDigest(world).resources,
@@ -160,7 +165,9 @@ export function residentView(world: World, request: TurnRequest) {
       zone: place.zone, status: place.status, condition: Math.round(place.condition * 100), capacity: place.capacity, owners: ownersHouseholds(place),
       holdings: place.holdings, access: place.access ? world.settlementRules?.[place.access]?.text ?? null : null,
       keeper: name(place.maintainers.find(item => item.to === null)?.person ?? null) ?? (place.maintainers.some(item => item.to === null) ? 'a household' : null),
-      yours: mine(place), inherited: inherited(place) })),
+      yours: mine(place), inherited: inherited(place),
+      /** V3 (wave 10, profile v12): the place's life as facts (wear without upkeep, upkeep, years until worn, what a repair restores, a repair under way). */
+      ...(wave10(world) ? { life: placeLife(world, place) } : {}) })),
     rules: ranked(Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null), ruleScore, viewCaps.rules).map(rule => ({ id: rule.id, kind: rule.kind, text: rule.text, places: rule.places, zone: rule.zone,
       // Stream C: the compiled form in force, and a proposed one awaiting its parties' acceptance.
       compiled: rule.compiled ? describeCompiled(world, rule.compiled) : null,
@@ -174,6 +181,8 @@ export function residentView(world: World, request: TurnRequest) {
       reopensOn: thread!.reopen.map(item => item.kind) })),
     projects: cap(Object.values(world.settlementProjects ?? {}).filter(project => project.people.includes(me.id)), viewCaps.projects).map(project => ({ id: project.id, object: project.object, status: project.status,
       seasonsLeft: project.remaining, outcome: project.outcome })),
+    /** V3 (wave 10, profile v12): what is yours to inherit, carry or start, as facts (no advice). */
+    ...(wave10(world) ? { stakes: stakesOf(world, me.id) } : {}),
     thrift: s.thrift,
   };
 }
@@ -213,7 +222,15 @@ export function worldTurnView(world: World) {
     ...(wave9(world) ? { eventPacing: { runBudget: s.events.budget, usedSoFar: s.events.used, leftInRun: Math.max(0, s.events.budget - s.events.used), openThisEra: Math.max(0, eventCeiling(world) - s.events.used),
       eraEndsAfterYear: (eraOf(s.clock.year) + 1) * eraYears - 1, runEndsAfterYear: s.settings.years - 1 } } : {}),
     severityCaps,
-    zones: Object.values(s.zones).map(zone => ({ id: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), pools: s.economy?.pools[zone.id] ?? {} })),
+    /** W7 (wave 10, profile v12): good fortune (no damage, no loss) has its own allowance, paced like the hazard budget. */
+    ...(wave10(world) ? { fortune: { openThisEra: Math.max(0, fortuneCeiling(world) - (s.events.fortuneUsed ?? 0)), usedSoFar: s.events.fortuneUsed ?? 0 },
+      yearsSinceLastEvent: (() => { const last = Object.values(world.settlementEvents ?? {}).reduce((most, event) => Math.max(most, event.year), -1); return last < 0 ? null : s.clock.year - last; })(),
+      eventKindsSoFar: [...new Set(Object.values(world.settlementEvents ?? {}).map(event => event.kind))].slice(-viewCaps.recentEvents) } : {}),
+    zones: Object.values(s.zones).map(zone => ({ id: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), pools: s.economy?.pools[zone.id] ?? {},
+      /** W (wave 10, profile v12): what stands and lives in the zone, as facts: what a hazard there would reach. */
+      ...(wave10(world) ? { standingPlaces: Object.values(world.places ?? {}).filter(place => place.zone === zone.id && isStanding(place)).length,
+        households: Object.values(world.households ?? {}).filter(house => house.zone === zone.id && house.members.some(id => world.people?.[id]?.alive)).map(house => house.id),
+        claimedBy: zone.claimedBy, landResources: Object.values(world.codexResources ?? {}).filter(item => item.zones.includes(zone.id)).map(item => item.id) } : {}) })),
     places: cap(Object.values(world.places ?? {}).filter(place => place.status !== 'abandoned'), viewCaps.worldTurnPlaces).map(place => ({ id: place.id, archetype: place.archetype, kind: place.kind ?? null, zone: place.zone, condition: Math.round(place.condition * 100), status: place.status })),
     households: Object.values(world.households ?? {}).filter(house => house.members.some(id => world.people?.[id]?.alive)).map(house => ({ id: house.id, zone: house.zone,
       people: house.members.filter(id => world.people?.[id]?.alive).length, food: house.stocks.food ?? 0, shelter: shelterCapacity(world, house.id) })),
@@ -248,11 +265,37 @@ export function peopleFacts(world: World, me: string) {
     single: single.slice(0, viewCaps.unpartnered).map(person => ({ id: person.id, name: person.name, age: age(person.id), household: world.households?.[person.household]?.name ?? person.household,
       seat: person.seat, closeFamily: kin(world, self, person) })) };
 }
+/**
+ * V3 (Plumbing, wave 10, profile v12): a person's own stakes as facts: the seats they are named heir to, what their household
+ * holds (standing places, seats, stores of each resource), matters their household left open (parked threads with a
+ * member as a party, not only their own), and whether they may start a household of their own (an adult without a seat).
+ * Live v11 centuries: later generations initiated as often per call as founders but saw only the founders' business.
+ */
+export function stakesOf(world: World, me: string) {
+  const person = world.people![me], s = world.settlement!;
+  const house = world.households![person.household];
+  const members = new Set(house.members);
+  const own = Object.values(world.places ?? {}).filter(place => isStanding(place) && ownersHouseholds(place).includes(house.id));
+  // PLUMBING V3: a person's own stakes, as facts.
+  const open = Object.values(world.threads ?? {}).filter(thread => thread.status === 'parked' && thread.parties.some(id => members.has(id)) && !thread.parties.includes(me))
+    .sort((a, b) => b.opened.year - a.opened.year || a.id.localeCompare(b.id)).slice(0, viewCaps.openMatters);
+  // PLUMBING V3: a person's own stakes, as facts.
+  return { heirTo: Object.values(s.seats).filter(seat => seat.heir === me).map(seat => ({ seat: seat.id, holder: seat.holder ? world.people?.[seat.holder]?.name ?? seat.holder : null })),
+    // PLUMBING V3: a person's own stakes, as facts.
+    yourHouseholdHolds: { places: own.length, seats: Object.values(s.seats).filter(seat => seat.holder && members.has(seat.holder)).map(seat => seat.id),
+      placesYouHelpedBuild: own.filter(place => place.builders.includes(me)).length },
+    openMattersOfYourHousehold: open.map(thread => ({ id: thread.id, topic: thread.topic, since: thread.opened.year, parties: thread.parties.map(id => world.people?.[id]?.name ?? id) })),
+    youMayStartAHousehold: s.clock.year - person.born >= adultAge && !person.seat };
+}
 /** E35 (profile v9): the standing places of the named kinds, with their condition and whether their last upkeep was paid, as facts. */
 function repairFacts(world: World, kinds: string[]) {
   return Object.values(world.places ?? {}).filter(place => place.kind && kinds.includes(place.kind) && isStanding(place)).slice(0, viewCaps.worldTurnPlaces).map(place => ({
     id: place.id, kind: place.kind, condition: Math.round(place.condition * 100), wearPerSeason: world.codexKinds?.[place.kind!]?.wear ?? 0,
-    upkeepLapsedInLastYears: place.history.filter(entry => entry.kind === 'lapsed' && entry.year > (world.settlement?.clock.year ?? 0) - treadmillBounds.years).length }));
+    upkeepLapsedInLastYears: place.history.filter(entry => entry.kind === 'lapsed' && entry.year > (world.settlement?.clock.year ?? 0) - treadmillBounds.years).length,
+    // V3 (wave 10, profile v12): the place's life (what a year without upkeep costs it, what a repair restores) and what its keeping household holds of its upkeep.
+    ...(wave10(world) ? (() => { const life = placeLife(world, place)!; const keeper = place.maintainers.find(item => item.to === null)?.by.id ?? ownersHouseholds(place)[0];
+      return { conditionLostPerYearWithoutUpkeep: life.conditionLostPerYearWithoutUpkeep, yearsUntilWornWithoutUpkeep: life.yearsUntilWornWithoutUpkeep, repairRestores: life.repairRestores,
+        keeperHolds: Object.fromEntries(life.upkeepPerYear.map(item => [item.resource, round2(world.households?.[keeper ?? '']?.stocks[item.resource] ?? 0)])) }; })() : {}) }));
 }
 /**
  * E32 (wave 6, profile v8): the population trend as facts: living now, the people present at the founding (founders and

@@ -150,7 +150,6 @@ export const allowed: Allow[] = [
   { file: 'settlement-people.ts', match: "item.person === id) && place.status !== 'abandoned'", row: 'E25', reason: 'standing places a dead person kept' },
   { file: 'settlement-people.ts', match: 'if (s.seats[seat].heir === id) {', row: 'G3', reason: "a named heir's death clears the naming" },
   { file: 'settlement-people.ts', match: 'if (!record.seat) wake(draft, seatHolderOf(draft, record.household)', row: 'K4', reason: "a death is reported to the household's voice" },
-  { file: 'settlement-people.ts', match: 'if (!person.seat && (s.exempt?.used', row: 'B1', reason: 'exempt pool pays for a coming-of-age turn' },
   { file: 'settlement-people.ts', match: 'if (person.seat && (s.exempt?.used', row: 'B1', reason: 'exempt pool pays for a seat inheritance turn' },
   { file: 'settlement-people.ts', match: 'if (person.seat || age < adultAge || age > departure.maxAge) continue;', row: 'P5', reason: 'departure applies to seatless adults' },
   { file: 'settlement-people.ts', match: "item.kind === 'coming_of_age' && !world.people![item.person]?.seat", row: 'B1', reason: 'stale coming-of-age wakes are dropped' },
