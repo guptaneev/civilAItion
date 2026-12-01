@@ -5,7 +5,7 @@ import type {
 } from '../contracts/settlement.ts';
 import { initialResources } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
-import { ageOf, clamp, eraOf, feedback, householdName, householdVoice, line, outsidersHere, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
+import { ageOf, clamp, eraOf, feedback, householdName, householdVoice, line, nameOf, outsidersHere, ownersHouseholds, placeOwnerVoices, remember, round2, seasonName, seatHolderOf, seatHolders, st, w, wake, when } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import * as core from './settlement-core.ts';
 import {
@@ -514,7 +514,7 @@ function finishProject(ctx: Ctx, projectId: string) {
         // LAW P14 (profile v11): building or repairing a place practises the builders' skills its kind names.
         for (const id of record.people) practise(draft, id, kind?.skills ?? [], st(draft).clock.year);
         const kindLine = record.verb === 'repair' ? 'repaired' as const : outcome === 'success' ? 'built' as const : 'partial' as const;
-        line(draft, record.place, { kind: kindLine, text: (restored ? 'Restored from ruin' : record.verb === 'repair' ? 'Repaired' : 'Built') + ' by ' + record.people.map(id => draft.people![id].name).join(' and ') + ': ' + adjusted.success + '% success, rolled ' + outcome, threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
+        line(draft, record.place, { kind: kindLine, text: (restored ? 'Restored from ruin' : record.verb === 'repair' ? 'Repaired' : 'Built') + ' by ' + record.people.map(id => nameOf(draft, id)).join(' and ') + ': ' + adjusted.success + '% success, rolled ' + outcome, threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
         jointCompletionLine(draft, projectId); // LAW J2 (wave 13): joint work's line names who built it and what each gave.
       }
     // P9 (world): a teaching ruling's `skill` effect is the level a learner reaches (a partial outcome reaches part of it);

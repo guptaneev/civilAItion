@@ -205,7 +205,7 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
     case 'claim': {
       if (placeId) { claimPlace(ctx, sponsor, terms, thread); return; }
       const zone = terms.zone!;
-      const houses = [...new Set(people.map(id => world.people![id].household))];
+      const houses = [...new Set(people.filter(id => world.people?.[id]).map(id => world.people![id].household))];
       const id = 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
       ctx.journal.emit({ category: 'agreement', title: 'Land claimed: ' + st(world).zones[zone].name, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
         st(draft).zones[zone].claimedBy = [...new Set([...st(draft).zones[zone].claimedBy, ...houses])];
