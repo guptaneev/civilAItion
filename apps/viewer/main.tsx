@@ -287,7 +287,7 @@ function App() {
             {connector.state === 'ready' ? 'Set up founders' : 'Connect OpenAI key'}</button></div></section>)}
       {run && projection && tab === 'compare' && <Compare key={active} active={run} saves={saves} createVariant={() => showModal('variant', 'live')}/>}
       {run && projection && tab === 'overview' && <>
-        <section className="panel playback" aria-label="Scene playback">
+        <section className={'panel playback' + (settled !== undefined ? ' compact' : '')} aria-label="Scene playback">
           <div className="playback-top"><div className="play-controls">
             <button className={'button play-btn ' + (controlling ? 'playing' : '')} disabled={!controlling && playbackOff} onClick={() => void playback()}>{controlling ? <Pause size={15} fill="currentColor"/> : <Play size={15} fill="currentColor"/>}{controlling ? 'Pause' : head?.playing ? 'Take control' : 'Play'}</button>
             <button className="button next-btn" onClick={() => void step()} disabled={playbackOff || !!head?.playing}><SkipForward size={16}/> Next scene</button>
@@ -300,7 +300,7 @@ function App() {
             <span className="mono">{sceneNumber(at)} / {sceneNumber(head?.revision ?? run.head)}</span>{scrub !== null && <button className="text-button" onClick={() => void seek(head?.revision ?? run.head)}>Latest</button>}</div>
         </section>
         <div className="study-status">
-          <div><strong>Observation window</strong><span>{atHead && complete ? completionLabel : 'Scheduled to end ' + scenarioTime}</span></div>
+          <div><strong>Observation window</strong><span>{atHead && complete ? completionLabel : 'Scheduled to end ' + scenarioTime}{atHead && settled !== undefined && projection.frontier?.pause === 'spend_cap' ? ' · stopped early at its spending cap' : ''}</span></div>
           {run.mode === 'recorded' && <div className="study-actions">
             <span>This recording uses zero OpenAI requests.</span>
             {connector?.state === 'ready' && (!atHead || !complete) && projection.world.minute < projection.world.horizon &&
@@ -310,13 +310,14 @@ function App() {
           {run.mode === 'live' && <div className="study-actions">
             {usage?.run && <span>{usage.run.attempted} / {usage.run.limit} run requests</span>}
             {settled !== undefined && <button className="button" onClick={() => setCapOpen(open => !open)}>Spending cap{usage?.run?.spendCap !== undefined ? ' ' + dollars(usage.run.spendCap) : ''}</button>}
+            {liveBlocked && settled !== undefined && dialog !== 'provider' && <span className="study-provider" role="status"><KeyRound size={13}/> {connector?.detail ?? 'Verify the OpenAI connection before authorizing live scenes.'}</span>}
             {liveBlocked && <button className="button" onClick={() => showModal('provider')}>{setupLabel}</button>}
           </div>}
         </div>
-        {liveBlocked && dialog !== 'provider' && <div className="notice" role="status"><KeyRound size={16}/> {connector?.detail ?? 'Verify the OpenAI connection before authorizing live scenes.'}</div>}
+        {liveBlocked && settled === undefined && dialog !== 'provider' && <div className="notice" role="status"><KeyRound size={16}/> {connector?.detail ?? 'Verify the OpenAI connection before authorizing live scenes.'}</div>}
         {settled === undefined && <WorldStatus projection={projection}/>}
         {fixtures && !!projection.frontier?.deferred && <div className="frontier-actions"><button className="button" disabled={busy} onClick={() => void step(true)}>Continue with routines</button></div>}
-        {!fixtures && atHead && !!projection.frontier?.deferred && <div className="frontier-actions">
+        {!fixtures && atHead && !!projection.frontier?.deferred && !(settled !== undefined && liveBlocked) && <div className="frontier-actions">
           <button className="button" onClick={() => showModal('provider')}>Connection and limits</button>
         </div>}
         {settled !== undefined ? <SettlementView key={active} save={active} revision={projection.revision} world={projection.world} run={run} usage={usage}

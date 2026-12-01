@@ -557,3 +557,58 @@ li[data-alive="false"] > .tree-person { color: var(--dim); }
 .unbuilt-plans .place-list { margin-top: 6px; opacity: .8; }
 /* Lists in the side panels start at the panel edge (the browser's default 40px list indent wasted a fifth of the panel). */
 .place-list, .history-lines, .codex-list, .era-list, .household-list { padding-left: 0; margin-top: 0; margin-bottom: 0; }
+
+/* Wave 9: the settlement page puts the map above the fold. */
+.playback.compact { display: flex; align-items: stretch; margin-bottom: 10px; }
+.playback.compact .playback-top { display: flex; gap: 14px; min-height: 0; padding: 6px 10px; flex: 0 0 auto; }
+.playback.compact .playback-top .button { min-height: 30px; padding-block: 3px; }
+.playback.compact .scrubber { flex: 1 1 auto; border-top: 0; border-left: 1px solid var(--border-soft); min-height: 0; padding: 4px 12px; }
+.playback.compact .playback-right { order: 3; }
+.study-status .study-provider { display: inline-flex; align-items: center; gap: 5px; color: #c1d0dd; }
+.study-status:has(+ .notice), .playback.compact + .study-status { margin: -2px 0 10px; padding: 5px 10px; }
+.spend-cap.compact { padding: 5px 10px; margin-bottom: 10px; font-size: 12px; }
+.spend-cap.compact .button { min-height: 27px; font-size: 12px; margin-left: auto; }
+.spend-cap.compact .button + .icon-button { margin-left: 0; }
+.year-slider { padding: 7px 13px 6px; margin-bottom: 10px; }
+@media (max-width: 850px) { .playback.compact { flex-direction: column; } .playback.compact .scrubber { border-left: 0; border-top: 1px solid var(--border-soft); } }
+
+/* The map: kinds, households, inventions, changes and moments. */
+.chronicle-map .panel-heading { flex-wrap: wrap; }
+.map-changes { margin-left: auto; font-size: 12px; color: var(--muted); }
+.map-changes strong { color: #cfe7d6; font-weight: 640; }
+.map-label { border-left: 3px solid var(--kind, #a3b2924d); }
+.map-label[data-invention="true"] { border-color: #f2c75c; color: #fff1c9; background: #3a321cdd; }
+.map-label[data-ruin="true"] { opacity: .78; font-style: italic; }
+.invention-badge { color: #f2c75c; font-weight: 650; }
+.map-household { position: absolute; visibility: hidden; transform: translate(-50%, -120%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 4px; border-radius: 9px;
+  background: #121816e6; color: #f2efe6; border: 1px solid color-mix(in srgb, var(--household) 70%, transparent); font-size: 10.5px; font-weight: 620; white-space: nowrap; pointer-events: none; z-index: 2; }
+.map-household i, .map-moment-people i { width: 8px; height: 8px; border-radius: 50%; background: var(--household); display: inline-block; }
+.kind-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; }
+.kind-legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.kind-legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.kind-legend [data-invented="true"] { color: #f2c75c; }
+.map-moment { border-top: 1px solid var(--border-soft); padding: 8px 14px 9px; background: #171d1b; display: grid; gap: 4px; }
+.map-moment-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.map-moment-head strong { font-size: 13px; }
+.map-moment-head small { color: var(--muted); }
+.moment-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: #a6e0bd; border: 1px solid #3d5a49; border-radius: 4px; padding: 0 5px; }
+.map-moment-actions { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+.map-moment-caption { font-size: 13px; color: #edf0e8; min-height: 1.4em; }
+.map-moment-caption strong:empty { display: none; }
+.map-moment-caption strong { color: #f3d58a; margin-right: 2px; }
+.map-moment-people { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11.5px; color: var(--muted); }
+.map-moment-people span { display: inline-flex; align-items: center; gap: 4px; }
+.map-moment-people small { color: var(--dim); }
+.beat-now { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #8fd0b0; transform: translateX(-1px); pointer-events: none; }
+.beat-dot[data-later="true"] { opacity: .3; }
+.map-note { color: #a6e0bd; }
+.spend-cap.compact .raise-cap { margin-left: auto; font-size: 12px; font-weight: 620; color: #a6e0bd; }
+.year-slider:has(.year-legend) { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
+.year-slider .year-slider-top { margin-bottom: 0; }
+.year-slider .year-track { grid-column: 1 / -1; }
+.year-slider .year-legend { grid-row: 1; grid-column: 2; justify-self: end; margin: 0; }
+.workspace:has(.playback.compact) .heading { margin-bottom: 14px; }
+.workspace:has(.playback.compact) { padding-top: 20px; }
+.map-pawn-tag { position: absolute; visibility: hidden; transform: translate(-50%, -100%); padding: 0 5px; border-radius: 7px; font-size: 10.5px; font-weight: 640; white-space: nowrap; pointer-events: none; z-index: 3;
+  background: #121816ee; color: #f4efe4; border: 1px solid var(--household); }
+.map-moment-caption { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

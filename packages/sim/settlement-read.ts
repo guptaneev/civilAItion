@@ -54,6 +54,8 @@ const inEra = (year: number, era: number) => eraOf(year) === era;
 export function eraHighlights(world: World, era: number): { highlights: EraHighlight[]; counts: EraSummary['counts'] } {
   const items: EraHighlight[] = [];
   const counts = { built: 0, damaged: 0, abandoned: 0, rules: 0, threads: 0, births: 0, deaths: 0, successions: 0, events: 0 };
+  /** Codex entries already told through the place that first used them. */
+  const told = new Set<string>();
   for (const place of Object.values(world.places ?? {})) {
     // A plan abandoned before it stood is not a place the settlement lost: it is neither counted nor told as abandoned.
     const never = neverStood(place), name = displayName(world, place);
@@ -64,9 +66,17 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
       if (entry.kind === 'built' || entry.kind === 'partial') {
         counts.built++;
         const project = place.project ? world.settlementProjects?.[place.project] : undefined;
+        // The first place of a kind the world wrote later (an invention) is news; the tenth food store is not.
+        const kindId = placeKind(world, place.id), kind = kindId ? world.codexKinds?.[kindId] : undefined;
+        const first = !!kind && kind.createdBy !== 'founding' && firstOfKind(world, kindId!) === place.id;
         // Ranked by what it is (capacity) and how many households hold it, not by how many threads later touched it.
-        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ' built by ' + place.builders.map(id => nameOf(world, id)).join(' and '),
-          significance: 5 + Math.min(4, place.capacity / 20) + Math.min(3, ownersHouseholds(place).length), decided: !!project });
+        // Resources the world wrote for this build (the workshop's tools) are part of the same news.
+        const made = first ? Object.values(world.codexResources ?? {}).filter(resource => resource.createdBy === place.project) : [];
+        if (first) told.add('codexKinds:' + kindId);
+        for (const resource of made) told.add('codexResources:' + resource.id);
+        items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season,
+          text: name + (first ? ' (the first ' + kind!.name + ', a new kind of place' + (made.length ? '; new resource: ' + made.map(resource => resource.name).join(', ') : '') + ')' : '') + ' built by ' + place.builders.map(id => nameOf(world, id)).join(' and '),
+          significance: 5 + Math.min(4, place.capacity / 20) + Math.min(3, ownersHouseholds(place).length) + (first ? 4 : 0), decided: !!project });
       } else if (entry.kind === 'damaged') {
         counts.damaged++;
         items.push({ record: place.id, kind: 'place', year: entry.year, season: entry.season, text: name + ': ' + entry.text, significance: entry.event ? 3.5 : 2.5, decided: false });
@@ -89,7 +99,15 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
     const kept = best.get(story);
     if (!kept || item.significance > kept.significance) best.set(story, item);
   }
-  items.push(...best.values());
+  // A build thread and the place it raised are one story: the place's line (who built what) carries the thread's weight.
+  for (const item of best.values()) {
+    const thread = world.threads![item.record];
+    const verb = thread.revisions.at(-1)?.terms?.verb;
+    const placeId = (verb === 'build' || verb === 'repurpose') && thread.kind !== 'claim' && !thread.produced.rule ? thread.produced.place ?? (thread.produced.project ? world.settlementProjects?.[thread.produced.project]?.place : undefined) : undefined;
+    const built = placeId ? items.find(other => other.kind === 'place' && other.record === placeId && / built by /.test(other.text)) : undefined;
+    if (built) { built.significance = Math.max(built.significance, item.significance); built.decided = true; continue; }
+    items.push(item);
+  }
   for (const rule of Object.values(world.settlementRules ?? {})) {
     // A rule is one highlight per era (its latest wording there), ranked by what it does and how many households made it.
     const revisions = rule.revisions.filter(revision => inEra(revision.year, era) && !(rule.engineDefault && revision.thread === null));
@@ -119,8 +137,46 @@ export function eraHighlights(world: World, era: number): { highlights: EraHighl
     }
     if (person.left != null && inEra(person.left, era)) items.push({ record: person.id, kind: 'departure', year: person.left, season: 0, text: person.name + ' left the settlement', significance: 2, decided: false });
   }
-  items.sort((a, b) => b.significance - a.significance || a.year - b.year || a.record.localeCompare(b.record));
-  return { highlights: items.slice(0, 10), counts };
+  // What the world wrote in this era: a new kind of place or a new resource (the year-67 workshop and its tools).
+  for (const revision of Object.values(world.codexRevisions ?? {})) {
+    if (revision.change !== 'created' || revision.entry.register === 'codexTechniques' || !inEra(revision.year, era)) continue;
+    const entry = revision.entry.register === 'codexKinds' ? world.codexKinds?.[revision.entry.id] : world.codexResources?.[revision.entry.id];
+    if (!entry || entry.createdBy === 'founding' || told.has(revision.entry.register + ':' + entry.id)) continue;
+    const kind = revision.entry.register === 'codexKinds';
+    const first = kind ? firstOfKind(world, entry.id) : null;
+    const source = actionText(world, entry.createdBy).record;
+    items.push({ record: kind ? first ?? entry.id : source ?? entry.id, kind: kind || source?.startsWith('place:') ? 'place' : source?.startsWith('thread:') ? 'thread' : 'event', year: revision.year, season: revision.season,
+      text: (kind ? 'A new kind of place: ' : 'A new resource: ') + entry.name + (entry.description ? ' (' + entry.description.replace(/\.$/, '') + ')' : ''),
+      significance: kind ? 8 : 6, decided: false });
+  }
+  return { highlights: spreadAcross(items, 10), counts };
+}
+/** The first place built of a codex kind (by build year), or null. */
+function firstOfKind(world: World, kindId: string) {
+  return Object.values(world.places ?? {}).filter(place => placeKind(world, place.id) === kindId && !neverStood(place) && place.built !== null)
+    .sort((a, b) => (a.built ?? Infinity) - (b.built ?? Infinity) || a.id.localeCompare(b.id))[0]?.id ?? null;
+}
+/** Highlights whose significance is within this of the best remaining one count as tied. */
+export const highlightTie = 1;
+/**
+ * Picks `limit` highlights across a whole era. Significance decides; among (near-)tied highlights the one farthest in
+ * years from those already picked wins, so a run of equally ranked early events no longer fills the list and an era
+ * of years 50 to 74 is not told only through years 50 to 56. The result keeps the picking order (most significant first).
+ */
+export function spreadAcross(items: EraHighlight[], limit: number): EraHighlight[] {
+  const left = [...items].sort((a, b) => b.significance - a.significance || a.year - b.year || a.record.localeCompare(b.record));
+  const picked: EraHighlight[] = [];
+  while (picked.length < limit && left.length) {
+    const top = left[0].significance;
+    let best = 0, bestGap = -1;
+    for (let index = 0; index < left.length && top - left[index].significance <= highlightTie; index++) {
+      const gap = picked.length ? Math.min(...picked.map(item => Math.abs(item.year - left[index].year))) : 0;
+      // Among near-ties: farther from what is already told, then more significant, then earlier.
+      if (gap > bestGap || (gap === bestGap && left[index].significance > left[best].significance)) { best = index; bestGap = gap; }
+    }
+    picked.push(left.splice(best, 1)[0]);
+  }
+  return picked;
 }
 export function erasAt(world: World): EraSummary[] {
   const s = world.settlement!;
@@ -130,7 +186,7 @@ export function erasAt(world: World): EraSummary[] {
     const { highlights, counts } = eraHighlights(world, era);
     const top = highlights.slice(0, 5);
     // Prose for a reader: each highlight with its year; the record ids stay on the highlights, where the viewer links them.
-    const summary = top.length ? top.map(item => sentence(item.text) + ' (year ' + item.year + ').').join(' ') : 'A quiet stretch: nothing of lasting note is recorded.';
+    const summary = top.length ? [...top].sort((a, b) => a.year - b.year || a.season - b.season).map(item => sentence(item.text) + ' (year ' + item.year + ').').join(' ') : 'A quiet stretch: nothing of lasting note is recorded.';
     const narration = s.narrations?.[era];
     return { era, from, to, complete: s.clock.year > to || world.minute >= world.horizon,
       title: 'Years ' + from + ' to ' + to + (top[0] ? ': ' + sentence(top[0].text.split(':')[0]) : ''), summary, highlights, counts,
@@ -161,8 +217,27 @@ export function momentEvents(events: WorldEvent[]) {
     return true;
   });
 }
+/** Titles of thread moments about teaching ("Thread agreed: teach masonry"), for the slider index, which has no world. */
+const teachTitle = /^(?:thread [a-z]+|completed):\s*teach(?:ing)?\b/i;
+/**
+ * The kind a reader is shown for a moment. The engine records an agreed thread as a dispute or a gathering by how it was
+ * argued, so "Thread agreed: teach masonry" played as a dispute while its completion played as teaching: a thread whose
+ * terms are a teach (or, without the world, whose title says so) is teaching, everywhere the moment appears.
+ */
+export function shownMomentKind(kind: MomentKind, title: string, verb?: string | null): MomentKind {
+  if ((kind === 'gathering' || kind === 'dispute') && (verb === 'teach' || teachTitle.test(title))) return 'teaching';
+  return kind;
+}
 export function markerOf(event: WorldEvent): MomentMarker {
-  return { id: event.moment!.record + '@' + event.scene, kind: event.moment!.kind, record: event.moment!.record, scene: event.scene, year: yearOf(event), season: event.minute % 4, title: event.title };
+  return { id: event.moment!.record + '@' + event.scene, kind: shownMomentKind(event.moment!.kind, event.title), record: event.moment!.record, scene: event.scene, year: yearOf(event), season: event.minute % 4, title: event.title };
+}
+const listNames = (names: string[]) => names.length <= 1 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
+/** "Completed: masonry" says who taught whom: "Completed: masonry · Nerin taught Kaga and Ista". */
+export function teachingTitle(title: string, people: Pick<MomentPerson, 'name' | 'part'>[]) {
+  const teacher = people.find(person => person.part === 'speaker'), learners = people.filter(person => person.part === 'subject').map(person => person.name);
+  if (!teacher || !learners.length || !/^completed:/i.test(title)) return title;
+  const skill = title.replace(/^completed:\s*/i, '').trim();
+  return title + ' · ' + teacher.name + ' taught ' + listNames(learners) + (skill ? ' ' + skill : '');
 }
 /** Whether a moment concerns a record (place, thread, event, project, person or seat). */
 export function momentTouches(event: WorldEvent, record: string) {
@@ -184,6 +259,7 @@ export function buildMoment(event: WorldEvent, events: WorldEvent[], before: Wor
   const record = event.moment!.record;
   const thread = record.startsWith('thread:') ? record : event.links?.find(id => id.startsWith('thread:') && after.threads?.[id]?.kind === 'talk' && /^Handover/.test(after.threads[id].topic))
     ?? (event.links?.find(id => id.startsWith('thread:')) ?? null);
+  if (record.startsWith('thread:')) marker.kind = shownMomentKind(marker.kind, marker.title, after.threads?.[record]?.revisions.at(-1)?.terms?.verb);
   const project = record.startsWith('project:') ? record : event.links?.find(id => id.startsWith('project:')) ?? null;
   const placeIds = new Set(event.links?.filter(id => id.startsWith('place:')) ?? []);
   if (record.startsWith('place:')) placeIds.add(record);
@@ -199,10 +275,12 @@ export function buildMoment(event: WorldEvent, events: WorldEvent[], before: Wor
   for (const item of event.moment!.people ?? []) people.set(item.id, item.part);
   for (const id of eventRecord?.people ?? []) if (!people.has(id)) people.set(id, eventRecord!.kind === 'newcomers' ? 'newcomer' : 'owner');
   if (event.person && !people.has(event.person)) people.set(event.person, 'speaker');
-  const lines = thread && ['gathering', 'dispute', 'succession'].includes(marker.kind) ? linesFor(events, thread, event.scene).map(line => ({ ...line, name: nameOf(after, line.from) ?? line.from })) : [];
+  const spoken = ['gathering', 'dispute', 'succession'].includes(marker.kind) || (marker.kind === 'teaching' && record.startsWith('thread:'));
+  const lines = thread && spoken ? linesFor(events, thread, event.scene).map(line => ({ ...line, name: nameOf(after, line.from) ?? line.from })) : [];
   for (const line of lines) if (!people.has(line.from)) people.set(line.from, 'speaker');
-  return { ...marker, places,
-    people: [...people].map(([id, part]) => ({ id, name: nameOf(after, id) ?? id, household: after.people?.[id]?.household ?? before?.people?.[id]?.household ?? '', part })),
+  const shownPeople = [...people].map(([id, part]) => ({ id, name: nameOf(after, id) ?? id, household: after.people?.[id]?.household ?? before?.people?.[id]?.household ?? '', part }));
+  return { ...marker, title: marker.kind === 'teaching' ? teachingTitle(marker.title, shownPeople) : marker.title, places,
+    people: shownPeople,
     lines, thread, event: eventRecord?.id ?? null, project,
     durationMs: Math.min(8000, Math.max(3000, durations[marker.kind] + (lines.length > 3 ? (lines.length - 3) * 500 : 0))) };
 }

@@ -10,6 +10,17 @@ import { adultAge, constitutionRows, dayZeroConstitution, eraYears, historyCap, 
 
 export const round2 = (value: number) => Math.round(value * 100) / 100;
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+/**
+ * A18 (Plumbing, profile v11): a rule's wording as compared for "the same words again": lower case, curly quotes and
+ * apostrophes straightened, punctuation and the articles a / an / the dropped, single spaces. Decides identity only (a
+ * restated rule is reaffirmed, not changed), never what a rule says. Live century (v10): one place listed 7 "Access rule
+ * changed" lines whose text differed only by "The" or a curly apostrophe.
+ */
+// PLUMBING A18: the normalization patterns (quotes, punctuation, articles).
+export const wordingKey = (text: string) => text.normalize('NFKD').toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/[\u201c\u201d]/g, '"')
+  .replace(/[^a-z0-9' ]+/g, ' ').replace(/'/g, '').replace(/\b(a|an|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+/** A18: whether two wordings say the same words (see `wordingKey`). */
+export const sameWording = (a: string, b: string) => wordingKey(a) === wordingKey(b);
 export const seasonName = (season: number) => seasonNames[season];
 export const eraOf = (year: number) => Math.floor(year / eraYears);
 /** The register id of the succession world fact (G3). */

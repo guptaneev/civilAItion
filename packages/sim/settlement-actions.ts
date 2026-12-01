@@ -2,14 +2,14 @@ import type { World } from '../contracts/index.ts';
 import type { ActionTerms, Owner, Ownership, Place, SeatId, SettlementProject, SettlementRule } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
 import {
-  countFallback, describeRule, describeTerms, eraOf, feedback, successionDefaultReason, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
+  countFallback, describeRule, describeTerms, eraOf, feedback, isAdult, sameWording, successionDefaultReason, householdName, line, nameOf, order, outsidersHere, ownerless, ownersHouseholds, remember, round2, seatHolders, seatOrder, st, successionRuleId,
   tradeCounterparty, uniqueId, w, wake, when,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { handoverPromiseCap, legacyRoleWords, reaffirmSimilarity, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
 import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
 import { amendTarget, threadMessage } from './settlement-threads.ts';
-import { guessArchetype, repairProblem, rulingKey, skillOf, wave7 } from './settlement-world.ts';
+import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9 } from './settlement-world.ts';
 
 // Stream C (rules, institutions, governance): what happens when an action is agreed. Builds and other physical
 // verbs become projects awaiting a world ruling; rules, agreements, customs, roles, seats, claims, moves and teaching
@@ -141,11 +141,13 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       const text = wording ?? terms.object;
       // PLUMBING A16 (profile v9): an amendment amends the agreement it concerns (amendTarget), not a new rule.
       const target = amendTarget(world, terms);
-      const existing = target?.rule ?? Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (rule.text === terms.object || rule.text === text));
+      // PLUMBING A18 (profile v11): wordings are compared normalized (case, quotes, punctuation and articles do not make a new rule).
+      const same = (a: string, b: string) => wave9(world) ? sameWording(a, b) : a === b;
+      const existing = target?.rule ?? Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (same(rule.text, terms.object) || same(rule.text, text)));
       const id = existing?.id ?? 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
       const ending = terms.verb === 'end_agreement';
       // Item 5: the same text again is a reaffirmation, never a change. A16 (v9): so is an amendment whose words mostly match it.
-      if (existing && !ending && (existing.text === text || !!target && target.similarity >= reaffirmSimilarity)) {
+      if (existing && !ending && (same(existing.text, text) || !!target && target.similarity >= reaffirmSimilarity)) {
         ctx.journal.emit({ category: 'agreement', title: 'Reaffirmed: ' + existing.text, detail: describeTerms(world, terms), person: sponsor, subject: id, links: [id, ...links] }, draft => {
           draft.settlementRules![id].parties = [...new Set([...draft.settlementRules![id].parties, ...people])];
           if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };
@@ -225,7 +227,8 @@ function setRule(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string |
   const text = wording ?? ruleText(world, terms);
   const threads = thread ? [thread] : [];
   const changed = !!prior;
-  if (prior && prior.end === null && sameRuleTerms(prior.terms, terms.rule) && prior.text === text) {
+  // PLUMBING A18 (profile v11): the same terms in the same words (compared normalized) reaffirm the rule.
+  if (prior && prior.end === null && sameRuleTerms(prior.terms, terms.rule) && (wave9(world) ? sameWording(prior.text, text) : prior.text === text)) {
     ctx.journal.emit({ category: 'agreement', title: 'Rule reaffirmed at ' + place.name, detail: text, person: sponsor, subject: id, links: [id, placeId, ...threads] }, draft => {
       draft.settlementRules![id].parties = [...new Set([...draft.settlementRules![id].parties, ...terms.people])];
       if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, rule: id };
@@ -266,7 +269,18 @@ function householdTrade(ctx: Ctx, sponsor: string, counterparty: string, terms: 
     for (const id of terms.people) if (draft.people?.[id]?.alive) remember(draft.people[id], 'Traded in year ' + st(draft).clock.year + ': ' + text);
   });
 }
-const movingPeople = (world: World, sponsor: string, terms: ActionTerms) => [sponsor, ...terms.people.filter(id => id !== sponsor && world.people?.[id]?.alive && world.people[id].household === world.people![sponsor].household)];
+/**
+ * Who moves: the sponsor and the people named who live in their household. From profile v11 (P13) also, wherever they live,
+ * the sponsor's partner (when they hold no seat) and the young children (under coming of age) of the sponsor or that partner.
+ */
+const movingPeople = (world: World, sponsor: string, terms: ActionTerms) => {
+  const home = world.people![sponsor].household;
+  const partner = world.people![sponsor].agency?.partner ?? null;
+  // PLUMBING P13 (profile v11): a couple founds a household together, with their young children, from wherever they live.
+  const family = (id: string) => wave9(world) && (id === partner && !world.people![id].seat
+    || !isAdult(world, world.people![id]) && world.people![id].parents.some(parent => parent === sponsor || parent === partner));
+  return [sponsor, ...terms.people.filter(id => id !== sponsor && world.people?.[id]?.alive && (world.people[id].household === home || family(id)))];
+};
 /**
  * E6 (residents): what movers take from the household they leave. Their terms decide (`offer`: some / most / all of one
  * resource the old household holds); only silent terms fall back to the Law: their per-head share of `moveFallbackResources`.
@@ -303,16 +317,31 @@ function moveHousehold(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: st
         draft.households![target].members = [...draft.households![target].members, id];
         draft.people![id].household = target;
         remember(draft.people![id], 'Joined ' + draft.households![target].name + ' in year ' + st(draft).clock.year);
+        // PLUMBING P13 (profile v11): leaving by one's own move restarts the old household's crowding clock.
+        if (old.crowdedSince !== undefined) old.crowdedSince = null;
       }
       carry(draft, from, target, takings);
     });
-    householdEmptied(ctx, from);
+    for (const id of new Set([from, ...movers.map(mover => world.people![mover].household)])) householdEmptied(ctx, id);
     return;
   }
-  if (world.people![sponsor].seat || movers.length === world.households![from].members.filter(id => world.people![id]?.alive).length) {
-    ctx.journal.emit({ category: 'work', title: householdName(world, from) + ' moved', detail: describeTerms(world, terms), person: sponsor, links }, draft => {
+  const v11 = wave9(world);
+  // PLUMBING P13 (profile v11): only the movers from the sponsor's own household decide whether the household moves whole.
+  const homeMovers = v11 ? movers.filter(id => world.people![id].household === from) : movers;
+  const others = movers.filter(id => !homeMovers.includes(id));
+  if (world.people![sponsor].seat || homeMovers.length === world.households![from].members.filter(id => world.people![id]?.alive).length) {
+    ctx.journal.emit({ category: 'work', title: householdName(world, from) + ' moved', detail: describeTerms(world, terms) + (others.length ? '; ' + others.map(id => nameOf(world, id)).join(' and ') + ' joined it' : ''), person: sponsor, links }, draft => {
       draft.households![from].zone = terms.zone!;
+      for (const id of others) {
+        const old = draft.households![draft.people![id].household];
+        old.members = old.members.filter(member => member !== id);
+        draft.households![from].members = [...draft.households![from].members, id];
+        draft.people![id].household = from;
+        // PLUMBING P13: leaving by one's own move restarts the old household's crowding clock (the Law's split waits on the residents).
+        if (old.crowdedSince !== undefined) old.crowdedSince = null;
+      }
     });
+    for (const id of new Set(others.map(other => world.people![other].household))) householdEmptied(ctx, id);
     return;
   }
   const house = uniqueId('h-' + sponsor, new Set(Object.keys(world.households ?? {})));
@@ -320,14 +349,20 @@ function moveHousehold(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: st
     moment: { kind: 'arrival', record: sponsor, people: movers.map(id => ({ id, part: 'newcomer' as const })) } }, draft => {
     // E6 (residents): a new household holds every codex resource at zero plus what the movers took; it has no shelter until it builds or is offered one.
     const stocks = Object.fromEntries(Object.keys(draft.codexResources ?? {}).sort().map(id => [id, 0]));
-    draft.households![house] = { id: house, name: nameOf(draft, sponsor) + '’s household', members: [...movers], stocks, home: null, zone: terms.zone!, unmet: 0, shortSeasons: 0 };
+    draft.households![house] = { id: house, name: nameOf(draft, sponsor) + '’s household', members: [...movers], stocks, home: null, zone: terms.zone!, unmet: 0, shortSeasons: 0,
+      ...(v11 ? { founded: { year: st(draft).clock.year, by: 'residents' as const, from }, crowdedSince: null } : {}) };
     for (const id of movers) {
       const old = draft.households![draft.people![id].household];
       old.members = old.members.filter(member => member !== id);
       draft.people![id].household = house;
+      // PLUMBING P13: leaving by one's own move restarts the old household's crowding clock.
+      if (v11 && old.crowdedSince !== undefined) old.crowdedSince = null;
     }
     carry(draft, from, house, takings);
+    // P13 (fallback tally, profile v11): a household the residents founded themselves.
+    if (v11) countFallback(draft, 'P13', false);
   });
+  if (v11) for (const id of new Set(others.map(other => world.people![other].household))) householdEmptied(ctx, id);
 }
 /** A household with nobody left: its places have no living owners until residents claim them. */
 export function householdEmptied(ctx: Ctx, house: string) {

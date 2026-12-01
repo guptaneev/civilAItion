@@ -1,7 +1,7 @@
 import { Clapperboard, RotateCcw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { label } from './display.ts';
-import { momentDuration, momentFrames, momentTemplate } from './play.ts';
+import { momentDuration, momentFrames, momentLabel, momentTemplate } from './play.ts';
 import type { MomentFrame, MomentTemplate } from './play.ts';
 import type { Moment } from '../../packages/contracts/settlement.ts';
 import type { MomentView as MomentRecord } from './api.ts';
@@ -45,7 +45,7 @@ function Stage({ template, kind, people, phase, animated, family = null, hue = 0
     <circle cx="0" cy="-16" r="4"/><path d="M-4 -11 L4 -11 L5 2 L-5 2 Z"/></g>;
   const physical = template === 'build' || template === 'repair' || template === 'damage' || template === 'abandon' || template === 'invention' || template === 'ceremony' || template === 'trade';
   const leaving = template === 'abandon' || template === 'departure';
-  const ring = template === 'ceremony' || template === 'gathering';
+  const ring = template === 'ceremony' || template === 'gathering' || template === 'teaching';
   return <svg viewBox="0 0 200 90" className={'moment-svg template-' + (template ?? 'other') + (animated ? ' animated' : '')} role="img" aria-label={label(template ?? 'moment') + ' stage'} data-family={family ?? undefined}>
     <rect className="moment-ground" x="0" y="72" width="200" height="18"/>
     {physical && <g className="moment-structure" style={animated ? undefined : { transform: 'scaleY(' + built + ')', opacity: 1 - faded * .6 }}>
@@ -103,7 +103,7 @@ export function MomentView({ moment, reducedMotion }: { moment: Moment; reducedM
   const frames = momentFrames(moment);
   const duration = momentDuration(template, moment.lines.length, moment.durationMs);
   return <div className="moment-view" data-moment={moment.id} data-template={template ?? 'other'} data-duration={duration} data-source={(moment as MomentRecord).source ?? 'journal'}>
-    <p className="place-summary">{label(template ?? moment.kind)} · year {moment.year} · season {moment.season + 1}</p>
+    <p className="place-summary">{momentLabel(moment as MomentRecord)} · year {moment.year} · season {moment.season + 1}</p>
     {reducedMotion ? <MomentStoryboard moment={moment}/> : <>
       <div className="moment-stage" key={take} style={{ '--moment-duration': duration + 's' } as React.CSSProperties}>
         <Stage template={template} kind={(moment as MomentRecord).eventKind ?? moment.kind} people={moment.people.length} phase={1} animated {...look(moment)}/>
@@ -121,6 +121,7 @@ export function MomentPanel({ moment, close }: { moment: Moment; close: () => vo
   return <section className="panel place-panel moment-panel" aria-label="Replay moment">
     <div className="panel-heading"><div className="panel-title"><Clapperboard size={17}/><div><h2>Replay moment</h2><p>{moment.title}</p></div></div>
       <button type="button" className="icon-button ghost" aria-label="Close moment" onClick={close}><X size={16}/></button></div>
-    <div className="place-body"><MomentView moment={moment} reducedMotion={reduced}/></div>
+    <div className="place-body"><p className="place-summary map-note" data-on-map="true">Playing on the map: the people who were there gather at {moment.places[0]?.name ?? 'their homes'}.</p>
+      <MomentView moment={moment} reducedMotion={reduced}/></div>
   </section>;
 }

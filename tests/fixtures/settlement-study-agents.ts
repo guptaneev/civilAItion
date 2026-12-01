@@ -30,6 +30,12 @@ export function studyResident(view: View): ResidentTurn {
     const trust = view.you.relationships.find(item => item.id === thread.current.by)?.trust ?? 0;
     turn.replies.push({ thread: thread.id, kind: trust < -1 && thread.tier !== 'routine' ? 'decline' : 'accept', text: trust < -1 ? 'Not on those terms.' : 'Agreed.', terms: null });
   }
+  // Newcomers who have not settled anywhere choose a zone for their whole household.
+  if (!view.household.zone && me.mayInitiate) {
+    const zone = view.zones.slice().sort((a, b) => b.freeSlots - a.freeSlots || a.id.localeCompare(b.id))[0];
+    if (zone) { turn.initiative = terms({ verb: 'move_household', object: 'settle here', people: view.household.members.map(member => member.id), zone: zone.id }); turn.why = whyFor(view, 'We need a place to live'); }
+    return turn;
+  }
   if (!me.seat && !me.comingOfAge) return turn;
   if (me.comingOfAge && !me.seat) {
     const free = view.zones.filter(zone => zone.freeSlots > 0).sort((a, b) => a.id.localeCompare(b.id))[0];
@@ -125,6 +131,9 @@ export function studyWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTur
   if (!('codex' in view)) return { events: [{ kind: flood ? 'flood' : 'trader', zone: exposed?.id ?? null, severity: 2, text: 'The river rises.' }], note: 'A wet year.' };
   if (flood) return { events: [{ kind: 'flood', zone: exposed?.id ?? null, severity: 2, text: 'The river rises.', reach: 'exposed', damage: .3,
     effects: [{ kind: 'modifier', resource: 'food', zone: exposed?.id ?? null, amount: null, factor: .5, seasons: 2 }], arrivals: null, trade: null }], note: 'A wet year.' };
+  // Profile v11 views (event pacing): now and then newcomers come to stay, as a world that reads its whole event list would send them.
+  if ('eventPacing' in view && view.year % 24 === 10) return { events: [{ kind: 'newcomers', zone: null, severity: 2, text: 'A family walks in from the hills.', reach: 'none', damage: null, effects: null,
+    arrivals: [{ name: 'Oren', age: 30, skills: [{ name: 'masonry', level: 2 }] }, { name: 'Sefa', age: 27, skills: [{ name: 'farming', level: 2 }] }, { name: 'Pim', age: 8, skills: [] }], trade: null }], note: 'Newcomers.' };
   // Outsiders come to trade: what they want and offer is the world's; whether anyone trades is the residents'.
   const ids = view.codex.resources.map(item => item.id).filter(id => id !== 'food');
   return { events: [{ kind: 'traders', zone: null, severity: 1, text: 'Traders camp by the ford.', reach: 'none', damage: null, effects: null, arrivals: null,

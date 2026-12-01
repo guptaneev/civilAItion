@@ -232,7 +232,7 @@ test('a project stalled on reeds resumes by itself once its household has gather
   assert.notEqual(mend.status, 'stalled', 'it resumed');
   assert.equal(mend.stall, null);
   assert.equal(mend.ruling!.source, 'scripted', 'the same ruling: no new world call');
-  assert.ok(scenes.flatMap(scene => scene.events).some(event => event.title === 'Resumed: mend our camp' && /^1 seasons, 8 reeds/.test(event.detail)), 'it paid the 8 reeds then');
+  assert.ok(scenes.flatMap(scene => scene.events).some(event => event.title === 'Resumed: mend our camp' && /^1 season, 8 reeds/.test(event.detail)), 'it paid the 8 reeds then (A18, v11: "1 season")');
   assert.ok(world().places!['place:camp:h-ari'].history.some(line => line.kind === 'resumed' && /^Resumed: materials now in hand; /.test(line.text)));
   assert.ok(!scenes.flatMap(scene => scene.events).some(event => event.title.startsWith('World ruling: mend')), 'no new ruling');
   assert.equal(compareReplays(scenes).valid, true, 'replay verifies');

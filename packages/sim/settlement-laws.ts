@@ -263,6 +263,43 @@ export const wave7ProfileVersion = 9;
  */
 export const wave8ProfileVersion = 10;
 /**
+ * W7, P13, P14, P15, A17, A18 (Plumbing, version switch): runs recorded from this behavior-profile version on use the
+ * wave-9 rules (the event budget paced across eras, household founding facts and the crowded-household split, practice,
+ * teaching that cannot raise a level is refused and identical teachings converge, unique names and values at coming of
+ * age, rule wordings compared normalized), so older saves replay unchanged.
+ */
+export const wave9ProfileVersion = 11;
+/**
+ * P13 (Law fallback, wave 9; profile v11 on): residents found households first (any adult without a seat may start one with
+ * `move_household`, taking a partner from any household and their young children). Only when a household has held more
+ * than `overShelter` times its shelter, and at least `minPeople` people, for `years` years in a row with nobody leaving it by
+ * their own move, the Law splits it along one couple: the youngest couple of the household (neither holds a seat) and their
+ * children under coming of age start a household of their own in the same zone, taking their per-head share of food (E6's
+ * fallback). They may move back or anywhere else by their own move. Counted in `settlement.fallbacks.P13` (not fired: a
+ * household residents founded themselves). Live century (v10): 61 people in 3 households, one of 35, and no new household
+ * ever formed; partnering only moved people between the founding houses.
+ */
+export const householdSplit = { overShelter: 2, minPeople: 12, years: 5 };
+/**
+ * P14 (Law, wave 9; profile v11 on): skills grow with use. A person who in a year works at a place whose kind names a skill
+ * they hold (the household's hands on that place, its most skilled holders first) or builds or repairs a place whose kind
+ * names it (success or partial) practises it that year; after `yearsPerLevel` x the current level years of practice at that
+ * level, the skill rises one level, up to `cap`. Teaching reaches at most the teacher's level (P9), so practice is how a
+ * learner comes to surpass a teacher. Reason: craft deepens with years of use, more slowly the higher it is. Live century
+ * (v10): no skill passed level 3 and children never surpassed the founders; 46 people held masonry 1.
+ */
+export const practice = { yearsPerLevel: 2, cap: 5 };
+/**
+ * P15 (Law, wave 9; profile v11 on): every name is unique among the living, and every youth comes of age with values. A
+ * provisional name (P7) is redrawn up to `tries` times until no living person bears it (then numbered); a name parents give
+ * that a living person already bears takes the family suffix "of <the parent who named the child>", and a newcomer's the
+ * next numeral. A formation turn that names no values takes P8's draw for the values (counted as P8 fired), and the draw's
+ * pool widens when it is empty: parents and the household that raised them, then teachers, then the household's adults,
+ * then the settlement's adults; no value repeats. Live century (v10): 14 duplicated names among 61 people (two Kavers who
+ * partnered, three Calcals) and a record that repeated a value.
+ */
+export const uniqueNames = { tries: 24, numerals: ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'] };
+/**
  * E37 (Law, wave 8; profile v10 on): agreed work draws hands. After subsistence (E31) and before the household's own labour
  * plan places its remaining hands, a household that is party to an agreed project stalled for materials (oldest stall
  * first) puts this share (A6: some) of its remaining hands on the missing material it can work (a land resource, from the
@@ -402,6 +439,17 @@ export const destroyBelowCondition = .3;
 /** W7 (Plumbing, the player's hazard setting): events per century, calm 5 / normal 12 / harsh 25, scaled to the horizon. */
 export function eventBudget(hazard: HazardLevel, years: number) {
   return Math.max(1, Math.round(eventBudgets[hazard] * years / 100));
+}
+/**
+ * W7 (Plumbing, wave 9; profile v11 on): the run's event budget is paced across its eras. By the end of era e (from 0) of E
+ * eras the world may have used at most ceil(budget x (e + 1) / E) events; what an era leaves unused carries forward to the
+ * next. It decides no event, only when the budget opens. Live century (v10): all 12 events fell in years 0 to 41 and the
+ * last 35 years had none.
+ */
+export function eventAllowance(budget: number, years: number, year: number) {
+  const eras = Math.max(1, Math.ceil(years / eraYears));
+  const era = Math.min(eras - 1, Math.floor(Math.max(0, year) / eraYears));
+  return Math.min(budget, Math.ceil(budget * (era + 1) / eras));
 }
 /** W7 (Plumbing): events per world turn, 2 when harsh. */
 export const eventsPerTurn = (hazard: HazardLevel) => hazard === 'harsh' ? 2 : 1;

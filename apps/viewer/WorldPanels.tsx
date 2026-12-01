@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { BeatView, CodexKindView, CodexResponse, FeedResponse, LawsResponse } from './api.ts';
 import { settlementFeed } from './api.ts';
 import { label } from './display.ts';
-import { beatCategoryLabels, filterBeats, kindVariation } from './play.ts';
+import { beatCategoryLabels, beatsUpTo, filterBeats, kindVariation } from './play.ts';
 
 // Stream D panels: "How this world works" (the codex), "Still hardcoded" (the laws inventory), story beats on the
 // timeline, and the live feed of new scenes. All read-only; everything shown comes from the records.
@@ -71,20 +71,26 @@ export function LawsPanel({ laws, error }: { laws: LawsResponse | null; error: s
 }
 
 /** Story beats along the timeline, filterable by category; clicking one jumps to its year and plays its moment. */
-export function BeatTimeline({ beats, max, open }: { beats: BeatView[] | null; max: number; open: (beat: BeatView) => void }) {
+/**
+ * Story beats on the run's timeline. The dots cover the whole run (later ones dimmed); the list follows the year
+ * slider: the latest beats up to the selected year, so at year 50 it does not open on year-76 beats.
+ */
+export function BeatTimeline({ beats, max, year, open }: { beats: BeatView[] | null; max: number; year?: number; open: (beat: BeatView) => void }) {
   const [off, setOff] = useState<Set<string>>(new Set());
   const categories = Object.keys(beatCategoryLabels);
   const shown = useMemo(() => filterBeats(beats ?? [], off), [beats, off]);
+  const upTo = useMemo(() => year === undefined ? shown : beatsUpTo(shown, year), [shown, year]);
   return <section className="panel beat-timeline" aria-label="Story beats">
-    <div className="beat-top"><span className="panel-title"><Sparkles size={15}/><strong>Story beats</strong><small>{beats ? shown.length + ' of ' + beats.length : 'loading'}</small></span>
+    <div className="beat-top"><span className="panel-title"><Sparkles size={15}/><strong>Story beats</strong><small>{beats ? (year === undefined ? shown.length + ' of ' + beats.length : upTo.length + ' by year ' + year + ' · ' + shown.length + ' in the run') : 'loading'}</small></span>
       <div className="beat-filters" role="group" aria-label="Beat filters">{categories.map(category => <button type="button" key={category} className={'beat-chip beat-' + category}
         aria-pressed={!off.has(category)} onClick={() => setOff(previous => { const next = new Set(previous); if (next.has(category)) next.delete(category); else next.add(category); return next; })}>
         {beatCategoryLabels[category]} {beats ? '(' + beats.filter(beat => beat.category === category).length + ')' : ''}</button>)}</div></div>
     {beats && !beats.length && <p className="place-summary">No story beats are detected yet.</p>}
-    <div className="beat-track">{shown.map(beat => <button type="button" key={beat.id} className={'beat-dot beat-' + beat.category} data-beat={beat.id} data-category={beat.category}
+    <div className="beat-track">{year !== undefined && <span className="beat-now" style={{ left: (max <= 0 ? 0 : Math.min(100, year / max * 100)) + '%' }} aria-hidden="true"/>}{shown.map(beat => <button type="button" key={beat.id} className={'beat-dot beat-' + beat.category} data-beat={beat.id} data-category={beat.category} data-later={year !== undefined && beat.year > year}
       style={{ left: (max <= 0 ? 0 : Math.min(100, beat.year / max * 100)) + '%' }} title={'Year ' + beat.year + ' · ' + beat.kind + ': ' + beat.summary}
       aria-label={'Year ' + beat.year + ', ' + beat.kind + ': ' + beat.summary} onClick={() => open(beat)}/>)}</div>
-    {shown.length > 0 && <ul className="beat-list">{shown.slice(-6).reverse().map(beat => <li key={beat.id}><button type="button" className="text-button" onClick={() => open(beat)}>
+    {year !== undefined && shown.length > 0 && !upTo.length && <p className="place-summary">No story beats by year {year} yet.</p>}
+    {upTo.length > 0 && <ul className="beat-list" data-year={year}>{upTo.slice(-6).reverse().map(beat => <li key={beat.id}><button type="button" className="text-button" onClick={() => open(beat)}>
       <span className={'beat-swatch beat-' + beat.category}/> Year {beat.year} · {label(beat.kind)}: {beat.summary}</button></li>)}</ul>}
   </section>;
 }

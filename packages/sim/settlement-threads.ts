@@ -14,7 +14,7 @@ import {
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { repairProblem, wave5Consistency, wave7 } from './settlement-world.ts';
+import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9 } from './settlement-world.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
 // called this round. Residents decide what every turn says and does; this module only records it and decides when
@@ -191,6 +191,35 @@ export function staleThreads(world: World) {
 // M2 (wave 2): there is no engine-side five-year test. Whether an action is too small is the world's ruling (an
 // infeasible ruling with its reason reaches the sponsor as a wake), or nobody's.
 
+/**
+ * A17 (Plumbing, profile v11): the learners a teaching can still raise. Teaching reaches at most the teacher's level, and no
+ * more than the world's ruling for that skill gives once it has ruled (P9). A learner who already holds the skill at that
+ * level, or who is already being taught it (an open or parked teaching thread, or a teaching under way), is left out, with
+ * the fact; when nobody is left the teaching is refused. Live century (v10): 340 of 790 threads were teach, and 46 people
+ * held masonry 1 from teachers at level 2 whose teaching reached level 1.
+ */
+export function teachingFacts(world: World, teacher: string, terms: ActionTerms): { learners: string[]; problem: string | null; facts: string[] } {
+  const skill = skillOf(terms.object);
+  const level = world.people?.[teacher]?.skills[skill]?.level ?? 0;
+  if (!level) return { learners: [], problem: 'You cannot teach ' + skill + ': you do not hold that skill.', facts: [] };
+  const ruled = world.rulingTemplates?.['teach|' + skill]?.ruling.effects.filter(effect => effect.kind === 'skill').map(effectAmount);
+  const reach = Math.min(level, ruled?.length ? Math.max(...ruled) : level);
+  // PLUMBING A17: a teaching of this skill to this learner still open (a thread awaiting answers or parked) or under way.
+  const underWay = (learner: string) => Object.values(world.threads ?? {}).find(thread => ['open', 'parked'].includes(thread.status) && thread.revisions.at(-1)?.terms?.verb === 'teach'
+      && skillOf(thread.revisions.at(-1)!.terms!.object) === skill && thread.revisions.at(-1)!.terms!.people.includes(learner) && thread.proposer !== learner)?.id
+    ?? Object.values(world.settlementProjects ?? {}).find(project => project.verb === 'teach' && ['awaiting_ruling', 'building', 'stalled'].includes(project.status)
+      && skillOf(project.object) === skill && project.people.includes(learner) && project.sponsor !== learner)?.id;
+  const facts: string[] = [], learners: string[] = [];
+  for (const id of terms.people.filter(item => item !== teacher)) {
+    const held = world.people?.[id]?.skills[skill]?.level ?? 0;
+    const open = underWay(id);
+    if (held >= reach) facts.push(nameOf(world, id) + ' already holds ' + skill + ' at level ' + held + ', and teaching from you (level ' + level + ') reaches level ' + reach + (reach < level ? ' (the world\u2019s ruling for ' + skill + ')' : '') + '.');
+    else if (open) facts.push(nameOf(world, id) + ' is already being taught ' + skill + ' (' + open + ').');
+    else learners.push(id);
+  }
+  if (!terms.people.some(item => item !== teacher)) return { learners, problem: 'Name who learns ' + skill + '.', facts };
+  return { learners, problem: learners.length ? null : facts.join(' '), facts };
+}
 function cleanTerms(world: World, person: string, terms: ActionTerms): { terms?: ActionTerms; problem?: string } {
   const people = [...new Set([person, ...terms.people])].filter(id => world.people?.[id]?.alive);
   const unknown = terms.people.filter(id => !world.people?.[id]?.alive);
@@ -680,7 +709,14 @@ function talkThread(world: World, person: string, topic: string, parties: string
 function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: ResidentTurn['why']) {
   const cleaned = cleanTerms(w(ctx), person, raw);
   if (!cleaned.terms) { feedback(ctx, person, 'Your initiative was not taken up: ' + cleaned.problem); return; }
-  const terms = cleaned.terms;
+  let terms = cleaned.terms;
+  // PLUMBING A17 (profile v11): teaching that cannot raise anyone's level is refused with the fact; a learner already being taught the skill is left out.
+  if (terms.verb === 'teach' && wave9(w(ctx))) {
+    const taught = teachingFacts(w(ctx), person, terms);
+    if (taught.problem) { feedback(ctx, person, 'Your initiative was not taken up: ' + taught.problem); return; }
+    if (taught.facts.length) feedback(ctx, person, 'Your teaching of ' + skillOf(terms.object) + ' leaves some out: ' + taught.facts.join(' '));
+    terms = { ...terms, people: [person, ...taught.learners] };
+  }
   const duplicate = nearDuplicateRule(w(ctx), terms);
   const why = checkWhy(w(ctx), person, whyIn);
   const seatless = !w(ctx).people![person].seat;

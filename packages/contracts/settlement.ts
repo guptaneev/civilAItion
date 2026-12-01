@@ -402,7 +402,9 @@ export type Narration = z.infer<typeof narratorSchema>;
 
 export type Owner = { kind: 'person' | 'household'; id: string };
 export type When = { year: number; season: number };
-export type Skill = { level: number; teacher: PersonId | null; year: number };
+export type Skill = { level: number; teacher: PersonId | null; year: number;
+  /** P14 (wave 9, profile v11): years of practice at the current level, and the last year practised (credited once a year). */
+  practice?: number; practiced?: number };
 export type PromiseRecord = { to: PersonId[]; text: string; thread: string | null; year: number; kept: boolean | null };
 export type Handover = { from: PersonId; seat: SeatId; year: number; message: string; promises: string[]; openMatters: string[]; values: string[] };
 export type Person = {
@@ -444,7 +446,11 @@ export type Household = { id: string; name: string; members: PersonId[]; stocks:
   /** Stream A (H2, wave 2): the household's own labour plan, set by its voice (see `LabourPlan` in the Stream A section). Absent: the day-0 default (Law, counted). */
   labour?: LabourPlan;
   /** Stream A (wave 3): plan targets the household was told are not workplaces (their hands go to the day-0 default), so it is told once. */
-  labourDropped?: string[] };
+  labourDropped?: string[];
+  /** P13 (wave 9, profile v11): when and how a household formed after the founding (residents' own move, the Law's split, or newcomers). */
+  founded?: { year: number; by: 'residents' | 'law' | 'arrival'; from: string | null };
+  /** P13 (wave 9, profile v11): the year since which the household has held more people than the split bound, with nobody leaving it by their own move. */
+  crowdedSince?: number | null };
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
   year: number; season: number;

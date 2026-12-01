@@ -71,8 +71,9 @@ const catoStalled = (world: World) => {
 // ---------------------------------------------------------------- the profile
 
 test('profile v10 is current, has the same text as v9, and v9 is archived verbatim (the change is versioned, the text is not)', () => {
-  assert.equal(defaultProfileRef.version, String(wave8ProfileVersion));
-  assert.equal(initialSettlement('v10', { years: 10, hazard: 'calm', founders: defaultFounders }).settlement!.profile!.version, '10');
+  // Wave 9 moved the current profile to v11 (tests/settlement-w9-society.test.ts); v10 stays archived as default@10.json.
+  assert.ok(Number(defaultProfileRef.version) >= wave8ProfileVersion);
+  assert.equal(JSON.parse(readFileSync(new URL('../packages/scenarios/profiles/default@10.json', import.meta.url), 'utf8')).version, '10');
   assert.equal(JSON.parse(readFileSync(new URL('../packages/scenarios/profiles/default@9.json', import.meta.url), 'utf8')).version, '9');
   const now = loadProfile('default', String(wave8ProfileVersion)), before = loadProfile('default', String(wave7ProfileVersion));
   for (const field of ['residentInstructions', 'worldRulingInstructions', 'worldTurnInstructions', 'narratorInstructions', 'traitDescriptions'] as const) assert.deepEqual(now[field], before[field], field);

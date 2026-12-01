@@ -8,10 +8,10 @@ import type { BeatView, PlacesView } from './api.ts';
 import { BeatTimeline, CodexPanel, LawsPanel, LiveFeed } from './WorldPanels.tsx';
 import { EraPanel } from './EraSummaries.tsx';
 import { ForkPanel } from './ForkPanel.tsx';
-import { MomentPanel } from './MomentPlayer.tsx';
+import { MomentPanel, useReducedMotion } from './MomentPlayer.tsx';
 import { PeoplePanel } from './PeoplePanel.tsx';
 import { PlaceHistoryPanel, PlaceList } from './PlaceHistory.tsx';
-import { baselineYear, eraOf, generationDiff, peopleDiff, pinYear, raiseAndResume, sliderMarkers, sliderTicks, unbuiltSince, villagerLayout, yearView } from './play.ts';
+import { baselineYear, compareYear, eraOf, generationDiff, householdMarkers, momentLabel, peopleDiff, pinYear, raiseAndResume, sliderMarkers, sliderTicks, unbuiltSince, villagerLayout, yearView } from './play.ts';
 import type { DiffEntry, PeopleDiff } from './play.ts';
 import { whenLabel } from './settlement.ts';
 import { SpendCapControl } from './SpendCap.tsx';
@@ -69,7 +69,14 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
   const headYear = settlement?.clock.year ?? 0;
   const [pinned, setPinned] = useState<number | null>(null);
   const { year, following, query: at, key: atKey } = yearView(pinned, headYear, revision);
-  const [side, setSide] = useState<Side>({ kind: 'places' });
+  const [side, setSideState] = useState<Side>({ kind: 'places' });
+  const [momentRun, setMomentRun] = useState(0);
+  const reducedMotion = useReducedMotion();
+  /** Opening a moment plays it on the map at its own year (the map jumps there); closing it leaves the year where it is. */
+  const setSide = (next: Side) => {
+    setSideState(next);
+    if (next.kind === 'moment') { setPinned(pinYear(next.moment.year, headYear)); setMomentRun(n => n + 1); }
+  };
   const [diffOn, setDiffOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -83,6 +90,9 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
   const yearMoments = useLoad(atKey, () => settlementMoments(save, { year }));
   const baseline = baselineYear(year);
   const previous = useLoad<PlacesView>(diffOn && baseline < year ? 'year:' + baseline + '@' + revision : null, () => settlementPlaceViews(save, { year: baseline }));
+  // The map's header says what changed since a comparison year (at least ten years back).
+  const since = compareYear(year);
+  const before = useLoad<PlacesView>(since < year ? 'year:' + since + '@' + revision : null, () => settlementPlaceViews(save, { year: since }));
   const codex = useLoad(side.kind === 'codex' ? 'codex:' + atKey : null, () => settlementCodex(save, at));
   const laws = useLoad(side.kind === 'laws' ? 'laws' : null, settlementLaws);
   const beats = useLoad('beats:' + revision, () => settlementBeats(save, revision));
@@ -96,6 +106,12 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
   const diffMap = useMemo(() => diff ? new Map(diff.map(entry => [entry.id, entry.kind])) : undefined, [diff]);
   const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, settlement?.zones ?? {}) : [],
     [people.value, shown, settlement?.zones]);
+  const households = useMemo(() => people.value && shown ? householdMarkers(people.value.households, villagers, shown.places) : [], [people.value, villagers, shown]);
+  const changes = useMemo(() => {
+    if (!before.value || !shown || !people.value || since >= year || before.key !== 'year:' + since + '@' + revision) return null;
+    const entries = generationDiff(before.value.places, shown.places), moved = peopleDiff(people.value.people, since, year);
+    return { since, built: entries.filter(entry => entry.kind === 'new').length, ruined: entries.filter(entry => entry.kind === 'abandoned').length, born: moved.born.length, died: moved.died.length };
+  }, [before.value, before.key, shown, people.value, since, year, revision]);
   const ticks = useMemo(() => sliderTicks(settlement?.settings.years ?? headYear, headPeople.value?.people, headPeople.value?.seats), [headPeople.value, settlement?.settings.years, headYear]);
   const index = useLoad('index:' + revision, () => settlementMomentIndex(save, revision));
   const markers = useMemo(() => sliderMarkers(index.value?.markers ?? []), [index.value]);
@@ -133,16 +149,15 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
     ['codex', 'How it works', BookMarked], ['laws', 'Hardcoded', Lock], ['fork', 'Fork', GitFork]];
   return <>
     {capReached && <SpendCapControl spend={usage?.run?.spend} spendCap={usage?.run?.spendCap ?? run?.spendCap} reason={pause ? pauseText : 'Raise this run\'s spending cap.'} busy={busy}
-      submit={dollars => void raise(dollars)} close={pause && capPauses.includes(pause) ? undefined : closeCap}/>}
+      submit={dollars => void raise(dollars)} close={pause && capPauses.includes(pause) ? undefined : closeCap} startOpen={!(pause && capPauses.includes(pause))}/>}
     <YearSlider year={year} max={headYear} ticks={ticks} markers={markers} following={following}
       change={next => setPinned(pinYear(next, headYear))} latest={() => setPinned(null)} openMoment={marker => void openRecord(marker.record, marker.year, marker.id)}/>
-    <BeatTimeline beats={beats.value?.beats ?? (beats.error ? [] : null)} max={Math.max(1, headYear)} open={openBeat}/>
-    <LiveFeed key={save} save={save} revision={revision} watching={watching} open={(record, inYear, moment) => void openRecord(record, inYear, moment)}/>
     {actionError && <div className="notice danger" role="alert">{actionError}<button aria-label="Dismiss error" onClick={() => setActionError('')}>×</button></div>}
     <div className="chronicle-grid">
       <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement map</span></div>}>
-        <SettlementMap world={world} places={shown?.places ?? []} villagers={villagers} diff={diffMap} year={year} subtitle={subtitle}
-          selected={placeId} select={id => setSide({ kind: 'place', id })}/>
+        <SettlementMap world={world} places={shown?.places ?? []} villagers={villagers} households={households} diff={diffMap} changes={changes} year={year} subtitle={subtitle}
+          selected={placeId} select={id => setSide({ kind: 'place', id })} reducedMotion={reducedMotion}
+          playing={side.kind === 'moment' ? { moment: side.moment, run: momentRun } : null} closeMoment={() => setSideState({ kind: 'moments' })} replayMoment={() => setMomentRun(n => n + 1)}/>
       </Suspense>
       <div className="side-stack">
         <div className="side-tabs" role="tablist">{tabs.map(([kind, text, Icon]) => <button key={kind} type="button" role="tab" aria-selected={side.kind === kind}
@@ -155,14 +170,14 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
           : side.kind === 'eras' ? <EraPanel eras={eras.value?.eras ?? null} current={eraOf(year)} error={eras.error} open={id => void openRecord(id)} jump={next => setPinned(pinYear(next, headYear))}/>
           : side.kind === 'codex' ? <CodexPanel codex={codex.value} error={codex.error} play={id => void openRecord(id)} open={id => void openRecord(id)}/>
           : side.kind === 'laws' ? <LawsPanel laws={laws.value} error={laws.error}/>
-          : side.kind === 'moment' ? <MomentPanel moment={side.moment} close={() => setSide({ kind: 'moments' })}/>
+          : side.kind === 'moment' ? <MomentPanel moment={side.moment} close={() => setSideState({ kind: 'moments' })}/>
           : side.kind === 'fork' ? <ForkPanel key={forkAt} load={settlementForkOptions.bind(null, save)} at={forkAt} year={year} defaultLabel={(run?.label ?? 'Settlement').slice(0, 60) + ' · year ' + year}
             mode={live ? 'live' : 'scripted'} live={live && fixtures} ended={following && world.minute >= world.horizon} busy={busy} submit={request => void fork(request)} close={() => setSide({ kind: 'places' })}/>
           : side.kind === 'moments' ? <section className="panel place-panel" aria-label="Moments">
             <div className="panel-heading"><div className="panel-title"><Clapperboard size={17}/><div><h2>Moments</h2><p>Year {year}</p></div></div></div>
             <div className="place-body">{yearMoments.error && <p className="place-summary">{yearMoments.error}</p>}
               {yearMoments.value?.moments.length ? <ul className="place-list">{yearMoments.value.moments.map(moment => <li key={moment.id}>
-                <button type="button" data-moment={moment.id} onClick={() => setSide({ kind: 'moment', moment })}><strong>{moment.title}</strong><span>{moment.kind} · season {moment.season + 1}</span></button></li>)}</ul>
+                <button type="button" data-moment={moment.id} onClick={() => setSide({ kind: 'moment', moment })}><strong>{moment.title}</strong><span>{momentLabel(moment)} · season {moment.season + 1}</span></button></li>)}</ul>
                 : !yearMoments.error && <p className="place-summary">No moments are recorded in year {year}.</p>}</div>
           </section>
           : <section className="panel place-panel" aria-label="Places">
@@ -176,5 +191,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
           </section>}
       </div>
     </div>
+    <BeatTimeline beats={beats.value?.beats ?? (beats.error ? [] : null)} max={Math.max(1, headYear)} year={year} open={openBeat}/>
+    <LiveFeed key={save} save={save} revision={revision} watching={watching} open={(record, inYear, moment) => void openRecord(record, inYear, moment)}/>
   </>;
 }

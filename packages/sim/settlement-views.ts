@@ -7,8 +7,8 @@ import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8 } from './settlement-world.ts';
-import { allocateLabour, correctionResources, economyTotals, gatherRate, handsOf, isStanding, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9 } from './settlement-world.ts';
+import { allocateLabour, correctionResources, economyTotals, eventCeiling, gatherRate, handsOf, isStanding, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
@@ -106,6 +106,9 @@ export function residentView(world: World, request: TurnRequest) {
       /** Wave 3/4 (Stream A): the household's food for the coming season, as facts: held now, gathered and made under the plan in force (yours or the default), eaten, spoiled, the change, what is left at the season's end and how far short it falls. */
       foodNextSeason: (({ season: _season, ...balance }) => balance)(foodBalance(world, house.id)),
       shortLastSeason: house.unmet, shelter: shelterCapacity(world, house.id),
+      /** P13 (wave 9, profile v11): how many people live in your household (the members list is capped), against its shelter, and since when it has held more than the custom's bound (null: not past it). */
+      ...(wave9(world) ? { peopleHere: house.members.filter(id => people[id]?.alive).length, pastShelterSince: house.crowdedSince ?? null,
+        founded: house.founded ? { year: house.founded.year, by: house.founded.by, from: house.founded.from ? world.households?.[house.founded.from]?.name ?? house.founded.from : null } : null } : {}),
       /** Physical facts about your household (no suggestions). */
       shortfalls,
       /** H2: who speaks for the household (sets its labour plan), the plan in force (null: none set), and the targets a plan may name. */
@@ -146,6 +149,8 @@ export function residentView(world: World, request: TurnRequest) {
       ...knownAdults.map(person => ({ id: person.id, name: person.name, household: person.household, seat: null, trust: me.memory.relationships[person.id] ?? 0, roles: person.roles }))],
     households: ranked(Object.values(world.households ?? {}).filter(item => item.members.some(id => people[id]?.alive)),
       item => (item.id === house.id ? 2 : 0) + (seatHolderOf(world, item.id) ? 1 : 0), viewCaps.households).map(item => ({ id: item.id, name: item.name, people: item.members.filter(id => people[id]?.alive).length, zone: item.zone,
+      /** P13 (wave 9, profile v11): the household's shelter (people it can house), as a fact beside its headcount. */
+      ...(wave9(world) ? { shelter: shelterCapacity(world, item.id) } : {}),
       adults: item.members.filter(id => people[id]?.alive && s.clock.year - people[id].born >= adultAge).slice(0, viewCaps.householdAdults).map(id => ({ id, name: people[id].name })) })),
     /** P12 (wave 7, profile v9): who lives here, as facts: children, adults, elders, couples, and the single adults of child-bearing age (no advice). */
     ...(wave7(world) ? { people: peopleFacts(world, me.id) } : {}),
@@ -203,7 +208,10 @@ export function worldTurnView(world: World) {
   const correction = s.economy?.correction ?? null;
   return {
     year: s.clock.year, era: eraOf(s.clock.year), eraYears, hazard: s.settings.hazard,
-    eventsRemaining: Math.max(0, s.events.budget - s.events.used), eventBudget: eventBudget(s.settings.hazard, s.settings.years), maxThisTurn: eventsPerTurn(s.settings.hazard),
+    eventsRemaining: Math.max(0, eventCeiling(world) - s.events.used), eventBudget: eventBudget(s.settings.hazard, s.settings.years), maxThisTurn: eventsPerTurn(s.settings.hazard),
+    /** W7 (wave 9, profile v11): the run's event budget is paced across its eras; `eventsRemaining` is what this era may still use (an era's unused share carries forward). */
+    ...(wave9(world) ? { eventPacing: { runBudget: s.events.budget, usedSoFar: s.events.used, leftInRun: Math.max(0, s.events.budget - s.events.used), openThisEra: Math.max(0, eventCeiling(world) - s.events.used),
+      eraEndsAfterYear: (eraOf(s.clock.year) + 1) * eraYears - 1, runEndsAfterYear: s.settings.years - 1 } } : {}),
     severityCaps,
     zones: Object.values(s.zones).map(zone => ({ id: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), pools: s.economy?.pools[zone.id] ?? {} })),
     places: cap(Object.values(world.places ?? {}).filter(place => place.status !== 'abandoned'), viewCaps.worldTurnPlaces).map(place => ({ id: place.id, archetype: place.archetype, kind: place.kind ?? null, zone: place.zone, condition: Math.round(place.condition * 100), status: place.status })),

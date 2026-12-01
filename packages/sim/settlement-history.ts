@@ -90,7 +90,11 @@ export function placeHistory(world: World, id: string) {
     ownerNames: ownerNames(world, place), neverStood: neverStood(place) };
 }
 /** The codex kind a place is drawn from, as the viewer needs it (name and description drive deterministic variation). */
-export type KindRef = { id: string; name: string; description: string; family: RenderFamily };
+export type KindRef = { id: string; name: string; description: string; family: RenderFamily;
+  /** The year the world wrote this kind (0 or null for kinds present at the founding). */
+  since?: number | null;
+  /** A kind the world wrote after the founding, for something residents set out to make: an invention the map marks. */
+  invented?: boolean };
 /** A stalled site: its project is stalled or waiting, with the reason from its latest history line. */
 export type StallRef = { project: string; reason: string; since: number };
 export type PlaceView = PlaceSummary & { kind: KindRef | null; stalled: StallRef | null; purpose: string;
@@ -111,7 +115,10 @@ export function kindOf(world: World, place: Place): KindRef | null {
   const id = loose.kind ?? project?.kind ?? null;
   const entry = id ? world.codexKinds?.[id] : undefined;
   if (!entry) return null;
-  return { id: entry.id, name: entry.name, description: entry.description ?? '', family: entry.renderFamily };
+  const created = Object.values(world.codexRevisions ?? {}).find(item => item.entry.register === 'codexKinds' && item.entry.id === entry.id && item.change === 'created');
+  const since = created?.year ?? (entry.createdBy === 'founding' ? 0 : null);
+  return { id: entry.id, name: entry.name, description: entry.description ?? '', family: entry.renderFamily, since,
+    invented: entry.createdBy !== 'founding' && (since ?? 0) > 0 };
 }
 const waiting: SettlementProject['status'][] = ['stalled', 'infeasible'];
 export function stallOf(world: World, place: Place): StallRef | null {

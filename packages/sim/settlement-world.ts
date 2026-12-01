@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, repairNeededBelow,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, repairNeededBelow,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -81,6 +81,10 @@ export const wave6Facts = (world: World) => Number(world.settlement?.profile?.ve
 export const wave7 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave7ProfileVersion;
 /** E37 (Plumbing): runs on profile v10 and later have agreed work draw hands (`wave8ProfileVersion`). */
 export const wave8 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave8ProfileVersion;
+/** W7, P13 to P15, A17, A18 (Plumbing): runs on profile v11 and later use the wave-9 rules (`wave9ProfileVersion`). */
+export const wave9 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave9ProfileVersion;
+/** P14: whether a person's skill `name` is one a kind names (names match when one contains the other, as A10's `bestSkill` reads them). */
+export const skillNamed = (name: string, skills: string[]) => skills.some(skill => { const a = name.toLowerCase(), b = skill.toLowerCase(); return a === b || a.includes(b) || b.includes(a); });
 /**
  * E34 (Plumbing, profile v9): a repair needs wear to mend and one repair at a time: the problem with a repair of `place`
  * (its condition is at or above `repairNeededBelow`, or a repair of it is already under way), else null. A ruin is never

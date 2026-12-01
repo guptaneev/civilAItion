@@ -9,15 +9,15 @@ import { ageOf, clamp, eraOf, feedback, householdName, householdVoice, line, out
 import type { Ctx } from './settlement-core.ts';
 import * as core from './settlement-core.ts';
 import {
-  campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
+  campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventAllowance, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
   labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
   workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, agreedWorkShare,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, ruleAllows, teachingFactor } from './settlement-compiler.ts';
-import { newPerson, shortfallSeasonEnd, yearEnd } from './settlement-people.ts';
+import { newPerson, practise, practiseAtWork, shortfallSeasonEnd, uniqueName, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8 } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9 } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -208,7 +208,9 @@ function startProject(ctx: Ctx, projectId: string, links: string[], resumedBecau
   // P9: a compiled teaching-speed rule (a school) divides the seasons the world ruled teaching takes.
   const learner = project.verb === 'teach' ? project.people.find(id => id !== project.sponsor) : undefined;
   const seasons = learner ? Math.max(1, Math.round(ruled / teachingFactor(world, project.sponsor, learner, skillOf(project.object)))) : ruled;
-  ctx.journal.emit({ category: 'ruling', title: (project.stall ? 'Resumed: ' : 'World ruling: ') + project.object, detail: seasons + ' seasons, ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') + ', ' + ruling.cost.labor + ' labor; ' +
+  // PLUMBING A18 (profile v11): "1 season", not "1 seasons" (text only).
+  const seasonsText = seasons + (seasons === 1 && wave9(world) ? ' season' : ' seasons');
+  ctx.journal.emit({ category: 'ruling', title: (project.stall ? 'Resumed: ' : 'World ruling: ') + project.object, detail: seasonsText + ', ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') + ', ' + ruling.cost.labor + ' labor; ' +
     odds.success + '% success, ' + odds.partial + '% partial, ' + odds.failure + '% failure (' + project.ruling!.source + ')', person: project.sponsor, subject: projectId, links }, draft => {
     const record = draft.settlementProjects![projectId];
     const houses = housesOf(draft, record.people);
@@ -234,7 +236,7 @@ function startProject(ctx: Ctx, projectId: string, links: string[], resumedBecau
         if (kind) target.archetype = kind.renderFamily;
         else target.archetype = record.ruling!.ruling.archetype;
       }
-      line(draft, record.place, { kind: resumed ? 'resumed' : 'planned', text: (resumed ? 'Resumed: ' + (resumedBecause ? resumedBecause + '; ' : '') : 'World ruling: ') + seasons + ' seasons, ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') +
+      line(draft, record.place, { kind: resumed ? 'resumed' : 'planned', text: (resumed ? 'Resumed: ' + (resumedBecause ? resumedBecause + '; ' : '') : 'World ruling: ') + seasonsText + ', ' + (cost.map(item => item.amount + ' ' + item.stock).join(', ') || 'no stock') +
         '; ' + odds.success + '% success, ' + odds.partial + '% partial, ' + odds.failure + '% failure', threads: record.thread ? [record.thread] : [], project: projectId, odds });
     }
   });
@@ -475,6 +477,8 @@ function finishProject(ctx: Ctx, projectId: string) {
           if (effect.kind === 'capacity') place.capacity = Math.round(effectAmount(effect) * scale * factor);
           if (effect.kind === 'condition' && record.verb !== 'repair') place.condition = round2(clamp(place.condition + effectAmount(effect) * scale / percentScale, 0, 1));
         }
+        // LAW P14 (profile v11): building or repairing a place practises the builders' skills its kind names.
+        for (const id of record.people) practise(draft, id, kind?.skills ?? [], st(draft).clock.year);
         const kindLine = record.verb === 'repair' ? 'repaired' as const : outcome === 'success' ? 'built' as const : 'partial' as const;
         line(draft, record.place, { kind: kindLine, text: (restored ? 'Restored from ruin' : record.verb === 'repair' ? 'Repaired' : 'Built') + ' by ' + record.people.map(id => draft.people![id].name).join(' and ') + ': ' + adjusted.success + '% success, rolled ' + outcome, threads, project: projectId, odds: adjusted, rolled: outcome, roll: value });
       }
@@ -556,14 +560,23 @@ function worldTurn(ctx: Ctx, result: CallResult<WorldTurn> | undefined) {
   const s = st(w(ctx));
   let allowed = eventsPerTurn(s.settings.hazard);
   for (const event of result.value.events) {
-    if (allowed <= 0 || st(w(ctx)).events.used >= st(w(ctx)).events.budget) {
-      ctx.journal.emit({ category: 'world', title: 'Event declined: ' + event.kind, detail: 'Over the per-turn or per-run event budget.' }, () => undefined);
+    if (allowed <= 0 || st(w(ctx)).events.used >= eventCeiling(w(ctx))) {
+      ctx.journal.emit({ category: 'world', title: 'Event declined: ' + event.kind, detail: wave9(w(ctx)) && st(w(ctx)).events.used < st(w(ctx)).events.budget && allowed > 0
+        ? 'This era\u2019s share of the event budget is used; what is left opens with the next era.' : 'Over the per-turn or per-run event budget.' }, () => undefined);
       continue;
     }
     if (event.zone && !s.zones[event.zone]) { ctx.journal.emit({ category: 'world', title: 'Event declined: ' + event.kind, detail: 'Unknown zone.' }, () => undefined); continue; }
     allowed--;
     applyEvent(ctx, event);
   }
+}
+/**
+ * W7 (Plumbing): how many events the run may have used by now: the whole budget before profile v11; from v11 the share of
+ * the budget open through the current era (`eventAllowance`), unused shares carried forward.
+ */
+export function eventCeiling(world: World) {
+  const s = st(world);
+  return wave9(world) ? eventAllowance(s.events.budget, s.settings.years, s.clock.year) : s.events.budget;
 }
 type WorldEvent = WorldTurn['events'][number];
 function applyEvent(ctx: Ctx, event: WorldEvent) {
@@ -635,13 +648,15 @@ function applyEvent(ctx: Ctx, event: WorldEvent) {
       const members: string[] = [];
       arrivals.forEach((arrival, index) => {
         const person = house + '-' + (index + 1);
-        draft.people![person] = newPerson(person, arrival.name, state.clock.year - arrival.age, house, null, undefined, 1);
+        // LAW P15 (profile v11): a newcomer whose name a living person bears takes the next numeral.
+        draft.people![person] = newPerson(person, wave9(draft) ? uniqueName(draft, arrival.name.trim(), null) : arrival.name, state.clock.year - arrival.age, house, null, undefined, 1);
         draft.people![person].skills = Object.fromEntries(arrival.skills.map(skill => [skill.name.toLowerCase(), { level: skill.level, teacher: null, year: state.clock.year }]));
         affectedPeople.add(person);
         members.push(person);
       });
-      draft.households![house] = { id: house, name: 'Household of ' + arrivals[0].name, members, stocks: Object.fromEntries(Object.keys(draft.codexResources ?? {}).map(key => [key, 0])) as Stocks, home: null, zone: '', unmet: 0, shortSeasons: 0 };
-      const names = arrivals.map(item => item.name).join(', ');
+      draft.households![house] = { id: house, name: 'Household of ' + (wave9(draft) ? draft.people![members[0]].name : arrivals[0].name), members, stocks: Object.fromEntries(Object.keys(draft.codexResources ?? {}).map(key => [key, 0])) as Stocks, home: null, zone: '', unmet: 0, shortSeasons: 0,
+        ...(wave9(draft) ? { founded: { year: state.clock.year, by: 'arrival' as const, from: null } } : {}) };
+      const names = (wave9(draft) ? members.map(member => draft.people![member].name) : arrivals.map(item => item.name)).join(', ');
       for (const holder of seatHolders(draft)) wake(draft, holder, 'Newcomers arrived: ' + names + ' (' + house + '). They have not settled in any zone.', house, id, 'arrival');
     }
     // E12: outsiders who come to trade, with what they want and offer (the world's); residents decide whether and on what terms to trade.
@@ -1040,6 +1055,8 @@ function advanceSeason(ctx: Ctx) {
       // LAW E37: a stall that hands work toward this season is not untouched (E19 gives up only work nobody touches).
       if (agreed) draft.settlementProjects![agreed.project].stall!.touched = when(draft);
     }
+    // LAW P14 (profile v11): once a year (the last season), the hands on places whose kinds name skills practise them.
+    if (season === lastSeason && wave9(draft)) for (const house of houses) practiseAtWork(draft, house, labour.get(house.id)!.places, year);
     const tending = (placeId: string) => houses.reduce((sum, house) => sum + (labour.get(house.id)!.places[placeId] ?? 0), 0);
     // Places run (E3, E10, E13): every standing place applies its kind's inputs and outputs, tended by the hands households put on it.
     const shortInputs: Record<string, string[]> = {};

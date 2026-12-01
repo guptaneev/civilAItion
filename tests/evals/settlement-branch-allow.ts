@@ -70,7 +70,7 @@ export const allowed: Allow[] = [
   { file: 'settlement-actions.ts', match: "if (terms.verb !== 'take_role') draft.people", row: 'A4', reason: 'role verbs: handing over removes the role' },
   { file: 'settlement-actions.ts', match: "case 'move_household':", row: 'A4', reason: 'verb dispatch' },
   { file: 'settlement-actions.ts', match: "case 'claim': {", row: 'A4', reason: 'verb dispatch' },
-  { file: 'settlement-actions.ts', match: 'if (world.people![sponsor].seat || movers.length ===', row: 'K4', reason: "a household moves whole when its voice moves; otherwise the movers split off" },
+  { file: 'settlement-actions.ts', match: 'if (world.people![sponsor].seat || homeMovers.length ===', row: 'K4', reason: "a household moves whole when its voice moves; otherwise the movers split off" },
   { file: 'settlement-actions.ts', match: "const orphaned = Object.values(world.places ?? {}).filter(place => place.status !== 'abandoned'", row: 'E25', reason: 'standing places left without living owners' },
   { file: 'settlement-actions.ts', match: 'mentioned && st(world).seats[mentioned] ? mentioned', row: 'G10', reason: 'seat bookkeeping: the seat a role verb names' },
   { file: 'settlement-actions.ts', match: "terms.heir && world.people?.[terms.heir]?.alive ? terms.heir", reason: 'reads the explicit heir field the residents wrote (A9 moved); decides nothing itself' },

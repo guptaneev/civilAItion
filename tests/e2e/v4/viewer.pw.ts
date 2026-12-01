@@ -47,3 +47,56 @@ test('the year snapshot draws codex kinds across render families with people, pl
   await expect(laws.locator('[data-law="A4"]')).toBeVisible();
   await page.screenshot({ path: shots + 'laws-panel.png', fullPage: true });
 });
+
+test('wave 9: the map is above the fold, shows kinds, paths, fields and households, and a moment plays on the map with its people', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'v4 viewer fixture' })).toBeVisible();
+  const body = page.locator('.chronicle-map .terrain-body');
+  await expect.poll(async () => Number(await body.getAttribute('data-paths') ?? 0), { timeout: 15_000 }).toBeGreaterThan(0);
+  // Above the fold: the map starts in the first screen with most of its body visible.
+  const box = (await body.boundingBox())!;
+  expect(box.y).toBeLessThan(560);
+  expect(Number(await body.getAttribute('data-kinds'))).toBeGreaterThanOrEqual(4);
+  expect(Number(await body.getAttribute('data-households'))).toBeGreaterThan(0);
+  await expect(page.locator('.map-household').first()).toBeAttached();
+  await expect(page.locator('.kind-legend [data-invented]').first()).toBeVisible();
+  await page.screenshot({ path: 'test-results/w9-viewer/e2e-fixture-map.png' });
+
+  // The beat list follows the year slider: no beat after the selected year is listed.
+  const year = page.getByLabel('Year', { exact: true });
+  const max = Number(await year.getAttribute('max'));
+  const early = Math.max(1, Math.floor(max / 3));
+  await year.fill(String(early));
+  await expect(page.locator('.year-slider')).toHaveAttribute('data-year', String(early));
+  const listed = await page.locator('.beat-list li').allInnerTexts();
+  for (const line of listed) expect(Number(/Year (\d+)/.exec(line)?.[1])).toBeLessThanOrEqual(early);
+  await year.fill(String(max));
+
+  // A moment plays on the map: the camera goes to it, its people are named over their pawns, the caption sits under the map.
+  // A year with a recorded moment (the slider marks each one), then that year's moments list.
+  const marker = page.locator('.year-marker').last();
+  const markerYear = Number(/Year (\d+)/.exec((await marker.getAttribute('title'))!)![1]);
+  await year.fill(String(markerYear));
+  await page.getByRole('tab', { name: 'Moments' }).click();
+  const first = page.getByRole('region', { name: 'Moments' }).locator('button[data-moment]').first();
+  await expect(first).toBeVisible();
+  const listLabel = (await first.locator('span').innerText()).split(' · ')[0];
+  const id = await first.getAttribute('data-moment');
+  await first.click();
+  await expect(body).toHaveAttribute('data-moment', id!);
+  const bar = page.getByRole('status', { name: 'Moment on the map' });
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('.moment-kind')).toHaveText(listLabel, { ignoreCase: true });
+  const barBox = (await bar.boundingBox())!, mapBox = (await body.boundingBox())!;
+  expect(barBox.y).toBeGreaterThanOrEqual(mapBox.y + mapBox.height - 1);
+  await expect.poll(async () => body.getAttribute('data-moment-stage'), { timeout: 6_000 }).toBe('act');
+  const pawns = Number(await body.getAttribute('data-moment-pawns'));
+  if (pawns > 0) await expect(page.locator('.map-pawn-tag').first()).toBeVisible();
+  await page.screenshot({ path: 'test-results/w9-viewer/e2e-fixture-moment.png' });
+  await expect.poll(async () => body.getAttribute('data-moment-stage'), { timeout: 12_000 }).toBe('settle');
+  await bar.getByRole('button', { name: 'Stop the moment' }).click();
+  await expect(bar).toBeHidden();
+  await expect(body).not.toHaveAttribute('data-moment', /./);
+});

@@ -160,7 +160,7 @@ test('the people panel shows the family tree, seats, heirs, roles and who taught
 
 test('each recorded moment kind picks a template, and the moment plays from its recorded data only', () => {
   const expected = { build: 'build', repair: 'repair', damage: 'damage', flood: 'damage', abandon: 'abandon', gathering: 'gathering', dispute: 'dispute',
-    succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'gathering' } as const;
+    succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'teaching' } as const;
   for (const kind of momentKinds) assert.equal(momentTemplate(momentsByKind[kind]), expected[kind], kind);
   // Recorded kinds cover the original templates; the v4 generic fallbacks (ceremony, invention, trade, event) are reached
   // through codex kinds, beats, rules and open-ended events (tests/settlement-v4-viewer.test.ts).
@@ -275,7 +275,13 @@ test('raise spend cap and resume posts the new cap, then resumes; a failed raise
   assert.equal(resumed, 1);
   // The control shows for the pauses a higher cap clears, not for request caps, provider trouble or a stopped viewer.
   assert.deepEqual(pauseReasons.filter(reason => views.capPauses.includes(reason)), ['spend_cap', 'envelope']);
-  const html = render(views.SpendCapControl, { spend: 25_000_000, spendCap: 25_000_000, reason: 'The run’s dollar cap is reached.', submit: () => {} });
+  // Paused at the cap, the control is a one-line notice (the map stays above the fold); "Raise cap…" opens the form.
+  const notice = render(views.SpendCapControl, { spend: 25_000_000, spendCap: 25_000_000, reason: 'The run’s dollar cap is reached.', submit: () => {} });
+  assert.match(notice, /data-open="false"/);
+  assert.match(notice, /Raise cap…/);
+  assert.match(notice, /Spent \$25\.00 of \$25\.00/);
+  assert.doesNotMatch(notice, /New dollar cap/);
+  const html = render(views.SpendCapControl, { spend: 25_000_000, spendCap: 25_000_000, reason: 'The run’s dollar cap is reached.', submit: () => {}, startOpen: true });
   assert.match(html, /Raise spend cap and resume/);
   assert.match(html, /Spent \$25\.00 of \$25\.00/);
   assert.match(html, /value="38"/);

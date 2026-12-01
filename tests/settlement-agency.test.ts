@@ -131,7 +131,8 @@ test('an adult without a seat gets a yearly review and takes an initiative of th
   play({});
   let tamCalled = false;
   for (let index = 0; index < 12 && !tamCalled; index++) {
-    const plan = play({ tam: { initiative: terms({ verb: 'teach', object: 'carpentry', people: ['tam', 'lio'] }), why: { text: 'Lio asked me.', cites: { kind: 'memory', ref: 'nothing yet' } } } });
+    // A17 (v11): Tam holds no skill, so a teaching would be refused up front; an agreement with Lio opens a thread.
+    const plan = play({ tam: { initiative: terms({ verb: 'form_agreement', object: 'share the river path', people: ['tam', 'lio'] }), why: { text: 'Lio asked me.', cites: { kind: 'memory', ref: 'nothing yet' } } } });
     tamCalled = called(plan).includes('tam');
   }
   assert.ok(tamCalled, 'Tam is called for a yearly review in year 1');

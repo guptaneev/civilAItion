@@ -44,6 +44,11 @@ export const trackPercent = (year: number, max: number) => max <= 0 ? 0 : Math.m
 export const eraOf = (year: number) => Math.floor(year / eraYears);
 /** The year the generation diff compares against: the last era boundary strictly before `year` (0 at the start). */
 export const baselineYear = (year: number) => Math.max(0, Math.ceil(year / eraYears) * eraYears - eraYears);
+/**
+ * The year the map's "since" line compares with: the era boundary before `year`, or the one before that when the
+ * boundary is under ten years back (at year 76 the map says what changed since year 50, not since year 75).
+ */
+export const compareYear = (year: number) => { const base = baselineYear(year); return year - base >= 10 ? base : Math.max(0, base - eraYears); };
 
 // ---------------------------------------------------------------- generation diff
 
@@ -121,22 +126,59 @@ export function householdColor(households: { id: string }[], id: string) {
   const index = households.findIndex(household => household.id === id);
   return palette[(index < 0 ? 0 : index) % palette.length];
 }
-/** Each living person clustered around their household's home place at that year, or the household's zone centre. */
-export function villagerLayout(people: PersonSummary[], households: HouseholdSummary[], places: Pick<PlaceSummary, 'id' | 'position'>[],
+type LayoutPlace = Pick<PlaceSummary, 'id' | 'position'> & Partial<Pick<PlaceSummary, 'owners' | 'status' | 'archetype' | 'capacity'>>;
+/** The standing dwellings a household owns at that year: where its people live on the map. */
+export function householdDwellings(household: Pick<HouseholdSummary, 'id' | 'home'>, places: LayoutPlace[]) {
+  const owned = places.filter(place => place.archetype === 'dwelling' && (place.status === 'in_use' || place.status === 'damaged' || place.status === 'repurposed')
+    && place.owners?.some(owner => owner.kind === 'household' && owner.id === household.id));
+  // The recorded home first, so a household of one dwelling stays where it always was.
+  return owned.sort((a, b) => Number(b.id === household.home) - Number(a.id === household.home) || a.id.localeCompare(b.id));
+}
+/**
+ * Each living person at home: a household's people are spread over the dwellings it owns at that year (about as many
+ * per dwelling as it shelters, the rest at the home), clustered in front of each door, so a household of 35 reads as a
+ * neighbourhood of houses with people at them rather than a ring around one place. A household with no standing
+ * dwelling gathers at its recorded home place, or its zone centre.
+ */
+export function villagerLayout(people: PersonSummary[], households: HouseholdSummary[], places: LayoutPlace[],
   zones: Record<string, { center: [number, number] }>): Villager[] {
   const placeAt = new Map(places.map(place => [place.id, place.position]));
   const villagers: Villager[] = [];
   households.forEach((household, index) => {
     const home = (household.home && placeAt.get(household.home)) || zones[household.zone]?.center;
-    if (!home) return;
+    const dwellings = householdDwellings(household, places);
+    if (!home && !dwellings.length) return;
     const members = people.filter(person => person.household === household.id && person.alive);
+    // Fill each dwelling up to its shelter (at least 3), round robin, then the rest share the dwellings evenly.
+    const slots: [number, number][] = [];
+    const room = dwellings.map(place => Math.max(3, place.capacity ?? 3));
+    for (let n = 0; n < members.length; n++) {
+      if (!dwellings.length) { slots.push(home!); continue; }
+      const open = dwellings.findIndex((_, d) => slots.filter(slot => slot === dwellings[d].position).length < room[d]);
+      slots.push(dwellings[open >= 0 ? open : n % dwellings.length].position);
+    }
+    const seen = new Map<[number, number], number>();
     members.forEach((person, n) => {
-      const angle = n * 2.39996 + index * .7, radius = 1.6 + .32 * Math.sqrt(n);
-      villagers.push({ id: person.id, name: person.name, household: household.id, x: home[0] + Math.cos(angle) * radius, z: home[1] + Math.sin(angle) * radius,
+      const at = slots[n], k = seen.get(at) ?? 0;
+      seen.set(at, k + 1);
+      // In front of the door (toward the river, +z) in a small fan; a crowded home grows a wider fan.
+      const angle = Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * .55 + index * .1, radius = 1.15 + .22 * Math.floor(k / 6);
+      villagers.push({ id: person.id, name: person.name, household: household.id, x: at[0] + Math.cos(angle) * radius, z: at[1] + Math.sin(angle) * radius,
         color: householdColor(households, household.id), child: person.age < adultAge, elder: person.age >= elderAge, age: person.age });
     });
   });
   return villagers;
+}
+export type HouseholdMarker = { id: string; name: string; color: string; x: number; z: number; living: number; dwellings: number };
+/** One marker per living household at the centre of its people, sized by how many live in it. */
+export function householdMarkers(households: Pick<HouseholdSummary, 'id' | 'name'>[], villagers: Villager[], places: LayoutPlace[] = []): HouseholdMarker[] {
+  return households.flatMap(household => {
+    const mine = villagers.filter(villager => villager.household === household.id);
+    if (!mine.length) return [];
+    const x = mine.reduce((sum, item) => sum + item.x, 0) / mine.length, z = mine.reduce((sum, item) => sum + item.z, 0) / mine.length;
+    return [{ id: household.id, name: household.name, color: householdColor(households, household.id), x, z, living: mine.length,
+      dwellings: householdDwellings({ id: household.id, home: null }, places).length }];
+  });
 }
 /** Places governed by a rule (the list route's `access` holds the rule id). */
 export const ruledPlaces = (places: PlaceSummary[]) => new Map(places.filter(place => place.access).map(place => [place.id, place.access!]));
@@ -144,12 +186,12 @@ export const ruledPlaces = (places: PlaceSummary[]) => new Map(places.filter(pla
 // ---------------------------------------------------------------- moment templates
 
 export const momentTemplates = ['build', 'repair', 'damage', 'abandon', 'gathering', 'dispute', 'succession', 'arrival', 'departure',
-  'ceremony', 'invention', 'trade', 'event'] as const;
+  'ceremony', 'invention', 'trade', 'event', 'teaching'] as const;
 export type MomentTemplate = typeof momentTemplates[number];
 /** Every recorded moment kind (contracts `momentKinds`) plays one of the templates. */
 export const templateOf: Record<MomentKind, MomentTemplate> = {
   build: 'build', repair: 'repair', damage: 'damage', flood: 'damage', abandon: 'abandon', gathering: 'gathering', dispute: 'dispute',
-  succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'gathering',
+  succession: 'succession', arrival: 'arrival', birth: 'arrival', departure: 'departure', death: 'departure', teaching: 'teaching',
 };
 /** Generic fallback by render family, for a new codex kind: a place of meaning gets a ceremony, a dock a trade, the rest a build. */
 export const familyTemplate: Record<string, MomentTemplate> = {
@@ -185,12 +227,22 @@ export function momentTemplate(moment: TemplateInput & { places?: unknown[] }): 
 /** 3 to 8 seconds: the route's suggested length when given, else by template (speech grows with the recorded lines). */
 export function momentDuration(template: MomentTemplate | null, lines = 0, suggestedMs?: number) {
   const base: Record<MomentTemplate, number> = { build: 6, repair: 5, damage: 5, abandon: 4, gathering: 3, dispute: 3, succession: 6, arrival: 5, departure: 4,
-    ceremony: 5, invention: 6, trade: 5, event: 4 };
-  const seconds = suggestedMs ? suggestedMs / 1000 : template === 'gathering' || template === 'dispute' ? base[template] + lines * 1.2 : template ? base[template] : 3;
+    ceremony: 5, invention: 6, trade: 5, event: 4, teaching: 4 };
+  const seconds = suggestedMs ? suggestedMs / 1000 : template === 'gathering' || template === 'dispute' || template === 'teaching' ? base[template] + lines * 1.2 : template ? base[template] : 3;
   return Math.max(3, Math.min(8, seconds));
 }
 export type MomentFrame = { caption: string; speaker?: string; line?: string };
 const statusText = (state: { status: string; condition: number } | null) => state ? state.status.replace('_', ' ') + ' ' + Math.round(state.condition * 100) + '%' : 'not standing';
+/**
+ * The label a moment is shown with, the same in the moments list, the slider and the player: its recorded kind ("teaching",
+ * "birth"), or for a synthetic moment what it is about (a new kind of place, a rule, a story beat).
+ */
+export function momentLabel(moment: Pick<Moment, 'kind'> & { source?: string; beatCategory?: string | null }) {
+  if (moment.source === 'codex') return 'New kind of place';
+  if (moment.source === 'rule') return 'Rule';
+  if (moment.source === 'beat') return 'Story beat' + (moment.beatCategory ? ' · ' + (beatCategoryLabels[moment.beatCategory] ?? moment.beatCategory) : '');
+  return moment.kind.replaceAll('_', ' ').replace(/^./, initial => initial.toUpperCase());
+}
 /** Storyboard frames for a moment, all from its record: when, where and who; each recorded line; then the recorded result. */
 export function momentFrames(moment: Moment): MomentFrame[] {
   const who = moment.people.map(person => person.name).join(', ');
@@ -338,3 +390,161 @@ export const beatCategoryLabels: Record<string, string> = {
   politics: 'Politics', economy: 'Invention & economy', culture: 'Culture', memory: 'Memory', survival: 'Survival & collapse', unusual: 'Unusual',
 };
 export function filterBeats<T extends { category: string }>(beats: T[], off: Set<string>) { return beats.filter(beat => !off.has(beat.category)); }
+/** Beats up to and including a year (the list under the timeline follows the year slider). */
+export function beatsUpTo<T extends { year: number }>(beats: T[], year: number) { return beats.filter(beat => beat.year <= year); }
+
+// ---------------------------------------------------------------- map: how a place looks (family, kind, material, size)
+
+export const materials = ['timber', 'stone', 'reed', 'clay'] as const;
+export type Material = typeof materials[number];
+/** Wall colour by material; the roof colour comes from the kind, so two kinds of one family differ at a glance. */
+export const materialColors: Record<Material, number> = { timber: 0xa47a52, stone: 0x9a978c, reed: 0xc9b27a, clay: 0xb9825e };
+/** Roof colours a kind picks from (deterministic by its name): eight clearly different hues. */
+export const roofColors = [0x9d4b3b, 0x4f6f8f, 0x6d8a4a, 0x8a5a8c, 0xc28a3a, 0x3f7f78, 0x7a5a3a, 0xb0644f] as const;
+/** Each render family's default look: shape, roof style and wall material before the kind's own description refines it. */
+export const familyLooks: Record<string, { roof: 'gable' | 'flat' | 'hip' | 'dome' | 'none'; material: Material; raised: boolean }> = {
+  dwelling: { roof: 'gable', material: 'timber', raised: false }, store: { roof: 'hip', material: 'timber', raised: true },
+  workshop: { roof: 'flat', material: 'stone', raised: false }, hall: { roof: 'gable', material: 'timber', raised: false },
+  shrine: { roof: 'none', material: 'stone', raised: false }, water: { roof: 'none', material: 'stone', raised: false },
+  field: { roof: 'none', material: 'clay', raised: false }, wall: { roof: 'none', material: 'stone', raised: false },
+  dock: { roof: 'none', material: 'timber', raised: false }, path: { roof: 'none', material: 'clay', raised: false },
+};
+export type BuildingStyle = {
+  family: string; material: Material; wall: number; roof: number; roofStyle: 'gable' | 'flat' | 'hip' | 'dome' | 'none';
+  /** On posts (a raised store or shelter). */
+  raised: boolean;
+  /** Footprint scale from capacity (1 for a place sheltering nobody, up to about 1.9). */
+  size: number;
+  decoration: Variation['decoration'] | 'smoke' | 'anvil' | 'sacks';
+  /** A kind the world wrote after the founding: the place marks it until an era has passed. */
+  invented: boolean;
+};
+const words = (text: string, list: string[]) => list.some(word => new RegExp('\\b' + word, 'i').test(text));
+/**
+ * How a place is drawn, from its render family, its codex kind (name and description) and its capacity. Material comes
+ * from the description's words (timber, stone, reed, clay); the roof colour from the kind's name, so a riverside
+ * dwelling and a high-ground shelter, both dwellings, differ; size grows with capacity; a decoration says what the
+ * place is for (a workshop smokes and has an anvil, a food store has sacks). Display only.
+ */
+export function buildingStyle(place: { archetype: string; capacity: number; name: string; purpose?: string;
+  kind?: { id?: string; name: string; description: string; since?: number | null; invented?: boolean } | null }, year?: number, roofs?: Map<string, number>): BuildingStyle {
+  const look = familyLooks[place.archetype] ?? familyLooks.dwelling;
+  const text = (place.kind ? place.kind.name + ' ' + place.kind.description : place.name + ' ' + (place.purpose ?? ''));
+  const material: Material = words(text, ['stone', 'mason', 'rock', 'slate']) ? 'stone' : words(text, ['reed', 'thatch', 'rush', 'wattle']) ? 'reed'
+    : words(text, ['clay', 'mud', 'brick', 'adobe', 'earth']) ? 'clay' : words(text, ['timber', 'wood', 'log', 'plank']) ? 'timber' : look.material;
+  const variation = place.kind ? kindVariation(place.kind.name, place.kind.description) : kindVariation(place.name, place.purpose ?? '');
+  const raised = look.raised || words(text, ['raised', 'stilt', 'posts']);
+  const decoration = place.archetype === 'workshop' ? (words(text, ['repair', 'fix', 'mend']) ? 'anvil' : 'smoke')
+    : place.archetype === 'store' && words(text, ['food', 'grain', 'harvest']) ? 'sacks' : variation.decoration;
+  const invented = !!place.kind?.invented && (year === undefined || place.kind.since == null || year - place.kind.since < eraYears);
+  return { family: place.archetype, material, wall: materialColors[material], roof: roofs?.get(place.kind?.id ?? 'family:' + place.archetype) ?? roofColors[variation.seed % roofColors.length], roofStyle: look.roof === 'none' ? 'none' : place.archetype === 'dwelling' && variation.roof === 'flat' ? 'gable' : look.roof === 'gable' ? (variation.seed % 3 === 0 ? 'hip' : 'gable') : look.roof,
+    raised, size: 1 + Math.min(.9, Math.sqrt(Math.max(0, place.capacity)) * .28), decoration, invented };
+}
+/**
+ * One roof colour per kind, distinct within the run: kinds take colours in the order the world wrote them (by `since`,
+ * then id), each starting from its name's hash and moving to the next free colour, so a kind written later never
+ * changes the colour of one written before it and the map keeps its colours as the slider moves.
+ */
+export function kindRoofs(places: { archetype: string; name: string; purpose?: string; kind?: { id: string; name: string; description: string; since?: number | null } | null }[]) {
+  const kinds = new Map<string, { since: number; seed: number }>();
+  for (const place of places) {
+    const key = place.kind?.id ?? 'family:' + place.archetype;
+    if (kinds.has(key)) continue;
+    kinds.set(key, { since: place.kind?.since ?? 0, seed: (place.kind ? kindVariation(place.kind.name, place.kind.description) : kindVariation(place.archetype)).seed });
+  }
+  const roofs = new Map<string, number>(), used = new Set<number>();
+  // Codex kinds first (in the order the world wrote them), then places with no codex kind, by family.
+  const family = (key: string) => Number(key.startsWith('family:'));
+  for (const [key, { seed }] of [...kinds].sort((a, b) => family(a[0]) - family(b[0]) || a[1].since - b[1].since || a[0].localeCompare(b[0]))) {
+    let index = seed % roofColors.length;
+    for (let step = 0; step < roofColors.length && used.has(index); step++) index = (index + 1) % roofColors.length;
+    used.add(index);
+    roofs.set(key, roofColors[index]);
+  }
+  return roofs;
+}
+/** The first standing place of each kind (by build year): where an invention's marker goes, so a dozen stores do not all wear it. */
+export function firstOfKinds<T extends { id: string; built?: number | null; status: string; kind?: { id: string } | null }>(places: T[]) {
+  const first = new Map<string, T>();
+  for (const place of places) {
+    if (!place.kind || place.status === 'abandoned' || place.status === 'planned') continue;
+    const kept = first.get(place.kind.id);
+    if (!kept || (place.built ?? Infinity) < (kept.built ?? Infinity) || ((place.built ?? Infinity) === (kept.built ?? Infinity) && place.id < kept.id)) first.set(place.kind.id, place);
+  }
+  return new Set([...first.values()].map(place => place.id));
+}
+
+// ---------------------------------------------------------------- map: paths and fields that grow with use
+
+type GrowthPlace = Pick<PlaceSummary, 'id' | 'position' | 'status' | 'archetype'> & { built?: number | null; name?: string; kind?: { name: string; description: string } | null };
+const standingNow = (place: { status: string }) => place.status === 'in_use' || place.status === 'damaged' || place.status === 'repurposed';
+export type PathSegment = { from: string; to: string; a: [number, number]; b: [number, number]; wear: number };
+/**
+ * Footpaths between the places in use: a minimum spanning tree over standing places (each place joined to its nearest
+ * neighbour already on the network), so the network grows as the settlement does. `wear` (0 to 1) is how long both
+ * ends have stood, so old paths are wide and worn and new ones faint.
+ */
+export function settlementPaths(places: GrowthPlace[], year: number): PathSegment[] {
+  const nodes = places.filter(place => standingNow(place) && place.archetype !== 'path');
+  if (nodes.length < 2) return [];
+  const joined = [nodes[0]], left = nodes.slice(1), segments: PathSegment[] = [];
+  const distance = (a: GrowthPlace, b: GrowthPlace) => Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1]);
+  while (left.length) {
+    let best: [number, number, number] = [0, 0, Infinity];
+    left.forEach((candidate, i) => joined.forEach((node, j) => { const d = distance(candidate, node); if (d < best[2]) best = [i, j, d]; }));
+    const [next] = left.splice(best[0], 1), node = joined[best[1]];
+    joined.push(next);
+    const age = year - Math.max(next.built ?? 0, node.built ?? 0);
+    segments.push({ from: node.id, to: next.id, a: node.position, b: next.position, wear: Math.max(0, Math.min(1, age / 50)) });
+  }
+  return segments;
+}
+export type FieldPlot = { id: string; x: number; z: number; width: number; depth: number; angle: number; rows: number };
+/** A worked plot beside each standing food store (food stores are where harvests go), so fields spread as stores do. */
+export function fieldPlots(places: GrowthPlace[]): FieldPlot[] {
+  return places.filter(place => standingNow(place) && (place.archetype === 'field' || (place.archetype === 'store' && /food|grain|harvest/i.test((place.kind?.name ?? '') + ' ' + (place.kind?.description ?? '') + ' ' + (place.name ?? '')))))
+    .filter(place => place.archetype !== 'field').map(place => {
+      const seed = hashText(place.id);
+      const angle = (seed % 4) * Math.PI / 2 + .3;
+      return { id: place.id, x: place.position[0] + Math.cos(angle) * 2.4, z: place.position[1] - Math.abs(Math.sin(angle)) * 2.2, width: 2.2 + (seed % 3) * .4, depth: 1.5, angle: (seed % 7) * .2, rows: 4 };
+    });
+}
+/** A short label for what a place is ("Wood food store", "Basic workshop"): its kind's name, else its family. */
+export const kindLabel = (place: { archetype: string; kind?: { name: string } | null }) => place.kind?.name ?? place.archetype.replace(/^./, c => c.toUpperCase());
+
+// ---------------------------------------------------------------- moments on the map
+
+export type MomentStage = 'gather' | 'act' | 'settle';
+/** The moment's phases over its length: people walk in (0 to 0.3), act (0.3 to 0.8), then the result holds. */
+export function momentPhase(t: number): { stage: MomentStage; local: number } {
+  if (t < .3) return { stage: 'gather', local: t / .3 };
+  if (t < .8) return { stage: 'act', local: (t - .3) / .5 };
+  return { stage: 'settle', local: Math.min(1, (t - .8) / .2) };
+}
+/** Where a moment happens on the map: its first place, else the centre of the people in it, else the settlement's centre. */
+export function momentFocus(moment: Pick<Moment, 'places' | 'people'>, villagers: Pick<Villager, 'id' | 'x' | 'z'>[], fallback: [number, number] = [6, -6]): [number, number] {
+  if (moment.places[0]) return moment.places[0].position;
+  const here = moment.people.map(person => villagers.find(villager => villager.id === person.id)).filter((item): item is Pick<Villager, 'id' | 'x' | 'z'> => !!item);
+  if (here.length) return [here.reduce((sum, item) => sum + item.x, 0) / here.length, here.reduce((sum, item) => sum + item.z, 0) / here.length];
+  return fallback;
+}
+/** Each person's spot when the moment acts: a ring around the focus, a teacher in the middle, two sides for a dispute. */
+export function momentSpots(template: MomentTemplate, people: Pick<Moment['people'][number], 'id' | 'part'>[], focus: [number, number]): Map<string, [number, number]> {
+  const spots = new Map<string, [number, number]>();
+  const [x, z] = focus, count = Math.max(1, people.length);
+  people.forEach((person, n) => {
+    if (template === 'teaching' && person.part === 'speaker') { spots.set(person.id, [x, z + 1.6]); return; }
+    if (template === 'dispute') { const side = n % 2 ? 1 : -1, row = Math.floor(n / 2); spots.set(person.id, [x + side * 1.5, z + 1.6 + row * .7 - .35]); return; }
+    if (template === 'succession') { spots.set(person.id, [x + (person.part === 'heir' ? 1.2 : -1.2), z + 1.6]); return; }
+    const angle = Math.PI / 2 + (n - (count - 1) / 2) * Math.min(.55, 2.6 / count), radius = template === 'teaching' ? 2.6 : 2.1;
+    spots.set(person.id, [x + Math.cos(angle) * radius, z + Math.sin(angle) * radius]);
+  });
+  return spots;
+}
+/** The caption the map shows at time t (0 to 1): the opening line, each recorded line in turn, then the result. */
+export function momentCaption(frames: MomentFrame[], t: number): MomentFrame {
+  if (!frames.length) return { caption: '' };
+  const index = Math.min(frames.length - 1, Math.floor(Math.max(0, t) * frames.length));
+  return frames[index];
+}
+export const seasonNames = ['spring', 'summer', 'autumn', 'winter'] as const;
