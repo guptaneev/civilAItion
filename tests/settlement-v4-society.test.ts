@@ -241,7 +241,8 @@ test('talk on one topic joins the open thread, and a topic reopened to the eraâ€
 // ---------------------------------------------------------------- the repair treadmill (E34, E35, E36)
 
 test('a repair needs wear and one repair at a time: a sound place or a place already under repair takes no new repair (E34)', () => {
-  const world = initialSettlement('repairs', { years: 20, hazard: 'calm', founders: defaultFounders });
+  // The v15 rule (wave 14 refuses any repair above the damaged line: tests/settlement-w14-keeping.test.ts).
+  const world = initialSettlement('repairs', { years: 20, hazard: 'calm', founders: defaultFounders, profile: { id: 'default', version: '15' } });
   const camp = 'place:camp:h-ari';
   const fix = terms({ verb: 'repair', object: 'mend our camp', people: ['ari'], place: camp });
   assert.match(repairProblem(world, camp) ?? '', /stands at 100% condition; there is nothing to repair yet/);
@@ -265,14 +266,16 @@ test('a repair-treadmill correction must ease the burden: raising wear is declin
       requested: { year: 0, season: 0 }, kinds: ['camp'], trigger: 'treadmill', resources: ['reeds'] };
   };
   const correction = (wear: number): WorldTurn => ({ events: [], note: 'Camp wear.', corrections: [{ entry: 'kind', id: 'camp', reason: 'Revisit how fast the camp wears.', outputs: null, inputs: null, upkeep: null, wear, capacity: null, regrowth: null, wild: null, spoilage: null }] });
-  const raised = game('treadmill-up', { years: 10, hazard: 'calm', founders: defaultFounders }, asking);
+  // v15: from v16 a kept camp holds its wear until the year's upkeep and its keeper gathers the reeds (E43, E44), so the wear numbers are compared on v15.
+  const v15 = { id: 'default', version: '15' };
+  const raised = game('treadmill-up', { years: 10, hazard: 'calm', founders: defaultFounders, profile: v15 }, asking);
   const view = worldTurnView(raised.world()).correction as unknown as { rule: string; places: { id: string; condition: number }[] };
   assert.match(view.rule, /lowering the wear or the upkeep/);
   assert.ok(view.places.some(place => place.id === 'place:camp:h-ari'), 'the world sees the camps it would correct');
   while (raised.world().settlement!.economy!.correction && raised.scenes.length < 50) raised.play(correction(.12));
   assert.equal(raised.world().codexKinds!.camp.wear, .08, 'raising wear on a repair treadmill is declined');
   assert.ok(raised.scenes.flatMap(scene => scene.events).some(event => event.title === 'Correction declined: Founding camp' && /raises its wear to 0.12/.test(event.detail)));
-  const lowered = game('treadmill-down', { years: 10, hazard: 'calm', founders: defaultFounders }, asking);
+  const lowered = game('treadmill-down', { years: 10, hazard: 'calm', founders: defaultFounders, profile: v15 }, asking);
   while (lowered.world().settlement!.economy!.correction && lowered.scenes.length < 50) lowered.play(correction(.03));
   const camp = lowered.world().codexKinds!.camp;
   assert.equal(camp.wear, .03);
@@ -292,7 +295,8 @@ test('a repair-treadmill correction must ease the burden: raising wear is declin
 
 test('upkeep paid in part mends in part (E36): a household short of some of the upkeep still slows the wear', () => {
   const stocked = (reeds: number) => (world: World) => { for (const house of Object.values(world.households!)) house.stocks.reeds = reeds; };
-  const setup: SettlementSetup = { years: 10, hazard: 'calm', founders: defaultFounders };
+  // v15: from v16 the keeper's hands gather the missing reeds before the year's upkeep (E43).
+  const setup: SettlementSetup = { years: 10, hazard: 'calm', founders: defaultFounders, profile: { id: 'default', version: '15' } };
   const none = game('upkeep', setup, stocked(0)), half = game('upkeep', setup, stocked(.5)), full = game('upkeep', setup, stocked(1));
   for (const item of [none, half, full]) item.until(1, 0);
   const condition = (item: typeof none) => item.world().places!['place:camp:h-ari'].condition;

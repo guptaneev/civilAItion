@@ -1,0 +1,966 @@
+{
+ "source": "live v15 check run 46aef9 (v15.sqlite, baseline study-1), years 0 to 38",
+ "initiatives": 443,
+ "texts": [
+  {
+   "text": "shared workshop and storage place",
+   "count": 74
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only what the households can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 16
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to the four households together, and none may claim it later as private property. Upkeep is only promised as far as each household can truly bear it.",
+   "count": 9
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only what the households can truly meet.",
+   "count": 9
+  },
+  {
+   "text": "herding",
+   "count": 8
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and repair is only promised when households can plainly meet it.",
+   "count": 8
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common in deed and upkeep, and no promise stands unless it is plainly within what each household can carry.",
+   "count": 7
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common in deed and law, and no one household keeps it as private power.",
+   "count": 6
+  },
+  {
+   "text": "carpentry",
+   "count": 5
+  },
+  {
+   "text": "farming",
+   "count": 4
+  },
+  {
+   "text": "healing",
+   "count": 4
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and repair is only promised when the households can plainly meet it.",
+   "count": 4
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can actually carry it.",
+   "count": 4
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only promised as far as households can truly bear it.",
+   "count": 4
+  },
+  {
+   "text": "shelter for my household",
+   "count": 4
+  },
+  {
+   "text": "Bryn's household dwelling",
+   "count": 3
+  },
+  {
+   "text": "keep the workshop common and the upkeep plain The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 3
+  },
+  {
+   "text": "keep the workshop common without overbroad promises The shared workshop stays common, and any repair promise must be no bigger than what each household can truly carry.",
+   "count": 3
+  },
+  {
+   "text": "plain upkeep for the workshop",
+   "count": 3
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop The shared workshop stays common, and no upkeep promise stands unless each household can truly meet it. When the place is already sound, we do not bind ourselves to repairs before they are needed.",
+   "count": 3
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop The shared workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 3
+  },
+  {
+   "text": "plain workshop upkeep The workshop stays common, and upkeep is only what the households can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 3
+  },
+  {
+   "text": "shared workshop and storage place The first shared building belongs to all four households together, with upkeep and use shared evenly among them.",
+   "count": 3
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common in deed and in law, and no one household keeps it as private power.",
+   "count": 3
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and repair is only promised when households can plainly meet it.",
+   "count": 3
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is only what the households can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 3
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and any upkeep promise must be no bigger than what a household can truly carry.",
+   "count": 3
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and each household gives only what it can truly carry.",
+   "count": 3
+  },
+  {
+   "text": "common workshop upkeep kept within real means The shared workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "house for Dara's household",
+   "count": 2
+  },
+  {
+   "text": "keep the shared workshop common without empty upkeep promises The shared workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "keep the workshop common and honest in upkeep The shared workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "keep the workshop common through winter",
+   "count": 2
+  },
+  {
+   "text": "keep the workshop common with plain upkeep The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "keep the workshop common without empty upkeep promises The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "keep the workshop common without overbroad promises The workshop stays common, and any upkeep promise must be no bigger than what a household can truly carry.",
+   "count": 2
+  },
+  {
+   "text": "keep the workshop common without overbroad upkeep promises The shared workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 2
+  },
+  {
+   "text": "masonry",
+   "count": 2
+  },
+  {
+   "text": "my household’s river house",
+   "count": 2
+  },
+  {
+   "text": "plain workshop upkeep For the shared workshop, upkeep words only stand if they stay within what each household can plainly bear, and no household is bound beyond its real means.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place Keep the workshop common, and mend only what truly needs mending.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together, and no one household may later claim it as their own.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together, and none may claim it later as private property.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and any upkeep promise must stay within what each household can plainly bear. No household is bound beyond its real hands and stock.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is only promised as each household can truly carry it.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and any upkeep promise must stay within what each household can truly bear.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and repair promises stay within what each household can truly bear.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only promised as far as households can truly meet it.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as each household can actually carry it.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as far as households can truly bear it.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep promises must stay within what each household can truly carry.",
+   "count": 2
+  },
+  {
+   "text": "shared workshop stays common The shared workshop and storage place belongs to all four households together. No one household may later claim it as their own, and the keeper keeps it for the common use of all.",
+   "count": 2
+  },
+  {
+   "text": "weaving",
+   "count": 2
+  },
+  {
+   "text": "a house for Dara's household",
+   "count": 1
+  },
+  {
+   "text": "a shared workshop and storage place The shared workshop stays common, and upkeep is only what the households can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 1
+  },
+  {
+   "text": "a shelter for my household",
+   "count": 1
+  },
+  {
+   "text": "a sheltering place for Dara's household",
+   "count": 1
+  },
+  {
+   "text": "a small shelter for Dara's household",
+   "count": 1
+  },
+  {
+   "text": "a small shelter for my household",
+   "count": 1
+  },
+  {
+   "text": "a steadier first year for my household",
+   "count": 1
+  },
+  {
+   "text": "become myself",
+   "count": 1
+  },
+  {
+   "text": "clearing stone site for shared building This stone site in the clearing is held in common for the shared workshop and storage place.",
+   "count": 1
+  },
+  {
+   "text": "common workshop upkeep kept within real means The shared workshop stays common, and upkeep is shared only when each household can plainly bear its own share. Any renewed promise must be judged against what each household can actually give.",
+   "count": 1
+  },
+  {
+   "text": "common workshop upkeep must wait for a real shortage or damage before a repair promise is made The shared workshop stays common, and no repair promise is made unless there is actual damage or shortage to answer.",
+   "count": 1
+  },
+  {
+   "text": "common workshop upkeep should stay within real need and real hands The shared workshop stays common, and no upkeep promise stands unless the households can plainly meet it; repair words wait for real damage or shortage.",
+   "count": 1
+  },
+  {
+   "text": "gathering and making use of food and timber",
+   "count": 1
+  },
+  {
+   "text": "honest repair",
+   "count": 1
+  },
+  {
+   "text": "house for Dara's household Keep the house sound without turning repair into another burden we cannot bear.",
+   "count": 1
+  },
+  {
+   "text": "house for Dara's household The house for Dara's household stays in Dara's keeping, and repairs are taken up only when the household can truly meet them.",
+   "count": 1
+  },
+  {
+   "text": "house for Dara's household The house stays Dara's household's dwelling, and repair is only promised when we can plainly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep our household steady through the winter",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common I want us to keep the first shared building truly shared, with no household able to turn it into private power.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common The workshop stays common in deed and in law, and upkeep is only what the households can truly meet.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common with honest upkeep The workshop stays common, and upkeep stays within what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common with plain upkeep The shared workshop stays common, and upkeep promises stand only within what each household can plainly carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common without empty upkeep promises The workshop stays common, and any upkeep promise must be no bigger than what a household can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common without empty upkeep promises The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common without empty upkeep promises We keep the shared workshop common, and no one calls for upkeep promises beyond what each household can plainly carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common without empty upkeep promises We will not treat a promise for the shared workshop as binding unless the household can plainly meet it, and no one may later use a hard season to claim private ownership.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop common without overbroad promises The shared workshop stays common, and no upkeep promise stands unless each household can plainly bear it.",
+   "count": 1
+  },
+  {
+   "text": "keep the shared workshop honest The workshop remains common ground, and any upkeep words must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and honest in upkeep The shared workshop stays common, and upkeep is only what each household can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and honest The workshop stays common, and no upkeep promise should ask more than a household can truly bear; when the place is sound, we say so plainly.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and plain in upkeep The shared workshop stays common, and upkeep words stay within what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and plain in upkeep The workshop stays common, and upkeep promises must stay within what each household can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and plainly maintained The shared workshop stays common, and any upkeep or repair promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and plainly maintained The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and repair wording plain The shared workshop stays common, and repair promises stay small, plain, and limited to real damage.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common and the upkeep within reach",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common in deed and law The shared workshop and storage place stays common to the four households, and any upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common in deed and upkeep The workshop stays common, and any upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common in deed and upkeep The workshop stays common, and upkeep is only what the households can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common through winter The workshop stays common. Upkeep is shared only as each household can actually carry it, and no promise is taken as more than that.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common through winter without overreach The workshop stays common, and upkeep is shared only as each household can actually carry it; no promise stands beyond that.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common with honest upkeep",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common with honest upkeep The shared workshop stays common, and upkeep words stay within what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common with honest upkeep The workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common with plain upkeep wording The workshop stays common, and no upkeep promise stands unless each household can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common with plain upkeep wording The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common with upkeep within real means The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common within plain means The workshop stays common, and no upkeep promise stands unless it is plainly within what each household can bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without empty repair promises The shared workshop stays common, and repair is only promised when households can plainly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without empty upkeep promises",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without empty upkeep promises The shared workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without empty upkeep promises The workshop stays common to all four households, and no promise is counted beyond what a household can truly uphold.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overbroad promises The workshop stays common in deed and upkeep, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overbroad promises The workshop stays common, and no upkeep promise counts unless it is plainly within the household that makes it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overbroad promises The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overbroad promises The workshop stays common, and upkeep is only what the households can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overbroad upkeep promises The workshop stays common in deed and upkeep, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overbroad upkeep promises The workshop stays common, and any upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop common without overreaching any household The shared workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop commons honest The shared workshop stays common, and upkeep promises count only when each household can truly bear them.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop commons honest The workshop stays common, and no upkeep promise should ask more than a household can truly bear; when the place is sound, we say so plainly.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop honest and common The shared workshop remains common, and any upkeep words must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "keep the workshop repair honest We keep the shared workshop common, and no one calls for upkeep promises beyond what each household can plainly carry.",
+   "count": 1
+  },
+  {
+   "text": "my household’s river house Our household house should be kept sound enough that we can choose freely, not under pressure from wear.",
+   "count": 1
+  },
+  {
+   "text": "name Arfenn Our child is Arfenn.",
+   "count": 1
+  },
+  {
+   "text": "name Kaver Kaver will be the child’s name.",
+   "count": 1
+  },
+  {
+   "text": "name my newborn child",
+   "count": 1
+  },
+  {
+   "text": "name our child Ulka",
+   "count": 1
+  },
+  {
+   "text": "name Zoel",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for the shared workshop For the shared workshop, any repair or upkeep promise stands only if the households can plainly meet it with the hands and stock they actually have; no one is bound beyond that.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for the shared workshop The shared workshop stays common, and upkeep promises only bind each household within what it can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for the shared workshop The shared workshop stays common. Repair promises are only made for real damage or shortage, and only within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for the workshop The shared workshop stays common, and upkeep is shared in plain measure, with no household turning the work into private claim.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep for the workshop Upkeep is shared only when households can truly meet it, and no promise is taken as more than that.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only for the shared workshop The shared workshop stays common, and upkeep is only what each household can truly carry; no promise counts if it overreaches us.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only when it can truly be borne We keep the shared workshop common, and no one calls for upkeep promises beyond what each household can plainly carry.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop For the shared workshop, no upkeep promise counts unless the household can plainly bear it; saying so plainly is part of keeping the place honest.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop The shared workshop and storage place stays common to the four households, and upkeep promises only bind each household within what it can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop The shared workshop stays common, and upkeep for it is shared plainly among the four households, only within what each can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop The workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop We keep the shared workshop common, and no one asks for upkeep words beyond what a household can plainly carry.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep only within each household's means for the shared workshop We keep the shared workshop common, and no upkeep promise stands unless each household can plainly bear it.",
+   "count": 1
+  },
+  {
+   "text": "plain upkeep within each household's means for the shared workshop The shared workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "plain workshop repair The shared workshop stays common, and repair promises stay plain, bounded by real damage and what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain workshop repair The shared workshop stays common. Repair promises are only made for real damage or shortage, and only within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain workshop upkeep For the shared workshop, any upkeep promise must be no bigger than what each household can plainly bear, and no one is bound past that.",
+   "count": 1
+  },
+  {
+   "text": "plain workshop upkeep The shared workshop stays common, and upkeep words only stand when they stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain workshop upkeep The shared workshop stays common, and upkeep words only stand within what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "plain-means upkeep for the shared workshop The shared workshop stays common. Upkeep is shared only as each household can actually carry it, and no promise is taken as more than that.",
+   "count": 1
+  },
+  {
+   "text": "river house",
+   "count": 1
+  },
+  {
+   "text": "river house of Ari's household",
+   "count": 1
+  },
+  {
+   "text": "River house of Ari's household",
+   "count": 1
+  },
+  {
+   "text": "shared workshop",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Keep the common building standing and common.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Keep the shared workshop common, and ask only for upkeep that our household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Keep the shared workshop common, and bind only to upkeep we can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Keep the shared workshop common; repair only when the damage is real and the households can truly bear the cost.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Keep the shared workshop standing well enough that it stays common work for all four households.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Keep the workshop common in deed and law, with upkeep stated plainly and borne within reach.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place No promise for the workshop should ask more than a household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place Repair the shared workshop only within what each household can plainly carry, and keep it common.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place stays common The shared workshop and storage place belongs to the four households together, and none may claim it later as private property. Upkeep is only promised as far as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together, and its upkeep and use remain shared among them; no one household may later claim it as private.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together, and no one household may later claim it as their own. Bryn keeps it for the common use of all, and upkeep needs are to be named plainly when they arise.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together, and no one household may later claim it as their own. The keeper keeps it for the common use of all.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together, and none may claim it later as private property. Upkeep is only promised as far as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to all four households together. No one household may later claim it as their own, and the keeper keeps it for the common use of all.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place belongs to the households together, and none may claim it later as private property. Upkeep is only promised as far as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place stays common to the four households, and upkeep promises only bind each household within what it can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop and storage place stays in common hands, with upkeep for the use of all four households and no private claim by any one household.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common in deed and law, and no one household keeps it as private power.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common to the four households, and any repair or upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and any upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "Shared workshop and storage place The shared workshop stays common, and repair is only promised when each household can plainly bear it.",
+   "count": 1
+  },
+  {
+   "text": "Shared workshop and storage place The shared workshop stays common, and repair is only promised when households can plainly meet it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and repair is shared among the four households in plain measure, with no household turning the work into private claim.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and repair promises are only made for real damage or shortage, within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and repair promises stay plain, bounded by real damage and what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and repair stays plain: only real damage or shortage, and only what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep for it is shared plainly among the four households.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is only promised as far as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is only what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is only what each household can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 1
+  },
+  {
+   "text": "Shared workshop and storage place The shared workshop stays common, and upkeep is only what each household can truly meet; no promise counts if it would overreach a household's real hands or stock.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is only what the households can truly meet.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared in plain measure, with no household turning the work into private claim.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can actually bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can actually carry it, with no promise counted beyond that.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can actually carry it, with no promise standing beyond that.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can actually carry it; no promise counts beyond what a household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can actually carry it; no promise stands beyond that.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared only in plain measure, no household asked beyond what it can bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared plainly among the five households, each giving only what it can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared plainly among the four households, only as each can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep is shared plainly among the four households.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common, and upkeep promises must stay within what each household can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The shared workshop stays common. Repair promises are only made for real damage or shortage, and only within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common in deed, and upkeep is shared only as far as households can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and any repair promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and any upkeep or repair promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and any upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and no repair promise stands unless the damage is real and the households can plainly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and no upkeep promise counts unless each household can plainly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and no upkeep promise outruns what the households can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and no upkeep promise stands unless each household can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and no upkeep promise stands unless it is plainly within what each household can carry.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and repair is only what the households can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and repair promises stay within what households can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and repair words stay plain enough that no household is cornered by them.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only promised as far as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only promised when households can plainly meet it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is only what the households can actually carry.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as each household can actually carry it, with no promise counted as more than that.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as each household can actually carry it, with no promise taken as more than that.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as each household can actually carry it; no promise stands beyond what can truly be met.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as each household can truly bear it; no promise stands for more than that.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only as each household can truly bear it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep is shared only when the households can truly meet it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep language stays within what households can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep promises count only when each household can truly bear them.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop and storage place The workshop stays common, and upkeep stays within what each household can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop common to all four households The shared workshop and storage place belongs to all four households together, and no one household may later claim it as their own.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop commonity The shared workshop and storage place stays common to the five households, and none may claim it later as private property.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop ownership and upkeep must be workable The shared workshop belongs to all four households together. No one household may later claim it as their own. Any upkeep promise for it must be one the households can actually meet, and it must be renewed only when the households can pay it.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop stays common and kept up The shared workshop and storage place belongs to all four households together. No one household may later claim it as their own, and the keeper keeps it for the common use of all.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop The shared workshop stays common, and upkeep is shared only as each household can truly carry it, with no promise counted beyond what each can bear.",
+   "count": 1
+  },
+  {
+   "text": "shared workshop upkeep The workshop stays common. Upkeep is shared only as each household can actually carry it, and no promise is taken as more than that.",
+   "count": 1
+  },
+  {
+   "text": "stay with my household and learn how to keep our place in order",
+   "count": 1
+  },
+  {
+   "text": "terrace",
+   "count": 1
+  },
+  {
+   "text": "the shared workshop",
+   "count": 1
+  },
+  {
+   "text": "the shared workshop and storage place Keep the shared workshop common, with upkeep plainly shared among the four households.",
+   "count": 1
+  },
+  {
+   "text": "the shared workshop and storage place The shared workshop and storage place stays common to the five households named here. Upkeep is shared plainly, and no household may later claim it as private property.",
+   "count": 1
+  },
+  {
+   "text": "the shared workshop and storage place We keep the workshop common, and we mend only what truly needs mending, within what our households can bear.",
+   "count": 1
+  },
+  {
+   "text": "workshop common holding The shared workshop and storage place belongs to all four households together, and none may claim it later as private property.",
+   "count": 1
+  },
+  {
+   "text": "workshop common holding The shared workshop and storage place belongs to the four households together, and none may claim it later as private property.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep bound to what households can bear The shared workshop stays common, and any upkeep promise for it must stay within what each household can truly bear.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep limit The shared workshop stays common, and upkeep promises count only when each household can plainly bear its own share.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep stays within what each household can bear The shared workshop stays common, and any upkeep promise must stay within what each household can plainly bear. No household is bound beyond its real hands and stock.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep within real means The workshop stays common, and any upkeep promise must be no bigger than what a household can truly carry.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep within real means The workshop stays common, and upkeep is shared only as each household can actually carry it.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep wording The workshop stays common, and any upkeep promise must stay within what each household can plainly bear.",
+   "count": 1
+  },
+  {
+   "text": "workshop upkeep wording The workshop stays common, and no upkeep promise stands unless the households can truly meet it.",
+   "count": 1
+  }
+ ]
+}

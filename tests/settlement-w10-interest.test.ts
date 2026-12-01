@@ -175,7 +175,8 @@ test('O8, O9 (v12): hands a rule commits go to the workplace after food, each se
 });
 
 test('O8, O9 (v12): a shared upkeep is paid by the named household and the runner pays the rest; the wear is mended by what was paid', () => {
-  const world = withPlaces(setup());
+  // v15: from v16 (E43) the runner's hands gather its missing reeds before the year's upkeep.
+  const world = withPlaces(setup({ id: 'default', version: '15' }));
   world.households!['h-ari'].stocks.reeds = 0;
   world.households!['h-bryn'].stocks.reeds = 5;
   inForce(world, 'rule:upkeep', ['bryn', 'ari'], [effect({ kind: 'upkeep', from: 'h-bryn', place: 'place:shed', amount: .5 })]);

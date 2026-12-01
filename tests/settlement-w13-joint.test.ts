@@ -49,7 +49,7 @@ const projectOf = (world: World, object: string) => Object.values(world.settleme
 // ---------------------------------------------------------------- the schema
 
 test('the turn schema takes a pledge with an accept and with an initiative, and older turns parse with none', () => {
-  assert.equal(setup().settlement!.profile!.version, String(wave13ProfileVersion));
+  assert.ok(Number(setup().settlement!.profile!.version) >= wave13ProfileVersion, 'v15 or later (v16 from wave 14)');
   const reply = replySchema.parse({ thread: 'thread:1:1', kind: 'accept', text: 'Yes.', terms: null, pledge: { stocks: [{ stock: 'timber', amount: 4 }], hands: 1 } });
   assert.deepEqual(reply.pledge, { stocks: [{ stock: 'timber', amount: 4 }], hands: 1 });
   assert.equal(replySchema.parse({ thread: 'thread:1:1', kind: 'accept', text: 'Yes.', terms: null }).pledge, null);

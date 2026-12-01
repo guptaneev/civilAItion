@@ -554,6 +554,8 @@ export type Place = {
   shares?: Record<string, number> | null;
   /** Stream A: what the place actually produced, by era index (land regrowth and gathering are never recorded here). */
   produced?: Record<string, Partial<Stocks>>;
+  /** E44 (wave 14, profile v16): wear a kept place has taken this year, held until the year's upkeep mends it. */
+  wearDue?: number;
   /**
    * Wave 4: set when a planned site is abandoned before any work started (never ruled, ruled infeasible, folded into
    * another site, or left stalled). Its history says why; the map need not draw it.

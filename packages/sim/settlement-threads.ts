@@ -14,7 +14,7 @@ import {
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason, peopleLine,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12, wave13 } from './settlement-world.ts';
+import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12, wave13, wave14 } from './settlement-world.ts';
 import { actingOffice, cleanPledge, describePledge, pledgeProblem, pledgesSomething } from './settlement-society-view.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
@@ -231,7 +231,8 @@ export function staleThreads(world: World) {
 export function teachingFacts(world: World, teacher: string, terms: ActionTerms): { learners: string[]; problem: string | null; facts: string[] } {
   const skill = skillOf(terms.object);
   const level = world.people?.[teacher]?.skills[skill]?.level ?? 0;
-  if (!level) return { learners: [], problem: 'You cannot teach ' + skill + ': you do not hold that skill.', facts: [] };
+  // PLUMBING V7 (wave 14, profile v16): the resident's own words are quoted, so they read as theirs and not as engine text.
+  if (!level) return { learners: [], problem: 'You cannot teach ' + (wave14(world) ? '"' + skill + '"' : skill) + ': you do not hold that skill.', facts: [] };
   const ruled = world.rulingTemplates?.['teach|' + skill]?.ruling.effects.filter(effect => effect.kind === 'skill').map(effectAmount);
   const reach = Math.min(level, ruled?.length ? Math.max(...ruled) : level);
   // PLUMBING A17: a teaching of this skill to this learner still open (a thread awaiting answers or parked) or under way.

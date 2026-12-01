@@ -2,10 +2,10 @@ import type { World } from '../contracts/index.ts';
 import { forbiddenEffectWords, physicalEffectKinds, physicalVerbs } from '../contracts/settlement.ts';
 import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Place, ResourceDraft, Verb, WorldRuling } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
-import { kindTechniqueProblems, techniqueContext, techniqueProblems } from './settlement-techniques.ts';
+import { kindTechniqueProblems, namedTechniqueProblem, namedTechniques, techniqueContext, techniqueProblems } from './settlement-techniques.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, wave12ProfileVersion, wave13ProfileVersion, repairNeededBelow, techniqueBounds,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, wave12ProfileVersion, wave13ProfileVersion, wave14ProfileVersion, repairNeededBelow, wornBelowCondition, techniqueBounds,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -92,6 +92,8 @@ export const wave11 = (world: World) => Number(world.settlement?.profile?.versio
 export const wave12 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave12ProfileVersion;
 /** Wave 13 (Plumbing): runs on profile v15 and later use the wave-13 rules (`wave13ProfileVersion`): techniques, repair and hunger facts, joint undertakings. */
 export const wave13 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave13ProfileVersion;
+/** Wave 14 (Plumbing): runs on profile v16 and later use the wave-14 rules (`wave14ProfileVersion`): routine keeping (E43, E44), repairs only of damaged places (E34), kinds that make something (E45), named techniques (T8). */
+export const wave14 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave14ProfileVersion;
 /** P14: whether a person's skill `name` is one a kind names (names match when one contains the other, as A10's `bestSkill` reads them). */
 export const skillNamed = (name: string, skills: string[]) => skills.some(skill => { const a = name.toLowerCase(), b = skill.toLowerCase(); return a === b || a.includes(b) || b.includes(a); });
 /**
@@ -103,6 +105,10 @@ export function repairProblem(world: World, placeId: string) {
   if (!wave7(world)) return null;
   const place = world.places?.[placeId];
   if (!place) return null;
+  // PLUMBING E34 (wave 14, profile v16): keeping a standing place that is not damaged is routine upkeep (E43, E44), not a
+  // repair: a repair is taken up for a place marked damaged (an event, or keeping lapsed until it fell below the damaged line) or a ruin.
+  if (wave14(world) && place.status === 'in_use' && place.condition >= wornBelowCondition)
+    return place.name + ' (' + place.id + ') is at ' + Math.round(place.condition * percentScale) + '% condition, above the damaged line (' + Math.round(wornBelowCondition * percentScale) + '%); its keeping is routine upkeep, below the five-year test of an initiative.';
   // PLUMBING E34: a standing place in good condition has nothing to repair yet.
   if (place.status !== 'abandoned' && place.condition >= repairNeededBelow) return place.name + ' (' + place.id + ') stands at ' + Math.round(place.condition * 100) + '% condition; there is nothing to repair yet'
     + (wave12(world) ? ' (condition under which a repair opens: ' + Math.round(repairNeededBelow * percentScale) + '%).' : '.');
@@ -139,6 +145,9 @@ export function validateKind(world: World, draft: KindDraft, extra: ResourceDraf
   for (const id of draft.holds) if (!knownResource(world, extra, id)) problems.push(hinted(world, 'Kind ' + draft.id + ' holds unknown resource ' + id + '.',
     'holds names codex resource ids only; people it shelters are its capacity, with relieves including shelter.'));
   if (draft.outputs.length && !draft.inputs.length && draft.operators === 0) problems.push('Kind ' + draft.id + ' makes something from nothing: outputs need inputs or workers.');
+  // LAW E45 (wave 14, profile v16): a kind that takes inputs each season or needs workers makes something (what it costs to build is its cost).
+  if (wave14(world) && !draft.outputs.length && draft.inputs.length) problems.push(hinted(world, 'Kind ' + draft.id + ' takes inputs each season and makes nothing.', 'a kind that takes inputs has outputs; what building it takes is its cost, and inputs is empty for a kind that makes nothing.'));
+  if (wave14(world) && !draft.outputs.length && draft.operators > 0) problems.push(hinted(world, 'Kind ' + draft.id + ' needs workers and makes nothing.', 'a kind with workers has outputs; operators is 0 for a kind that makes nothing.'));
   const made = draft.outputs.filter(item => !landResource(world, extra, item.resource));
   if (made.length && !draft.inputs.length) problems.push('Kind ' + draft.id + ' makes ' + made.map(item => item.resource).join(', ') + ' with no inputs; only land resources come from work alone.');
   const perSeason = total(draft.outputs) * mean(draft.seasonal);
@@ -167,7 +176,7 @@ export function rulingKind(world: World, ruling: WorldRuling): { id: string; dra
  * or new, validated); a one-off stock effect is bounded by the baseline. `context` is optional for callers that only
  * check the effects.
  */
-export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[]; prices?: { want: string; offer: string; per: number }[] }; household?: string } = {}): string[] {
+export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[]; prices?: { want: string; offer: string; per: number }[] }; household?: string; object?: string } = {}): string[] {
   const problems: string[] = [];
   const wave4 = wave4Rulings(world);
   const effectKinds = physicalEffectKinds.join(', ');
@@ -199,6 +208,12 @@ export function validateRuling(world: World, ruling: WorldRuling, context: { ver
     'a cost names codex resource ids; work goes in cost.labor.'));
   if (ruling.newKind) problems.push(...validateKind(world, ruling.newKind, extra));
   if (ruling.feasible && context.verb && (context.verb === 'build' || context.verb === 'repurpose') && !rulingKind(world, ruling)) problems.push('A build must name an existing kind or describe a new one.');
+  // LAW T8 (wave 14, profile v16): a build or repurposing whose request names a technique is ruled a kind that makes its product.
+  if (wave14(world) && ruling.feasible && context.object && (context.verb === 'build' || context.verb === 'repurpose')) {
+    const ruled = rulingKind(world, ruling);
+    const named = namedTechniqueProblem(namedTechniques(world, context.object), ruled ? ruled.draft ?? world.codexKinds?.[ruled.id] : undefined);
+    if (named) problems.push(named);
+  }
   // E12 (Law check; the outsiders' wants and offers are the world's): a trade with outsiders can only bring what they offer and give up what they want.
   if (context.trade) for (const effect of ruling.effects.filter(item => item.kind === 'stock' && item.stock)) {
     const amount = effectAmount(effect);

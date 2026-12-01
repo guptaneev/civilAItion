@@ -9,7 +9,7 @@ import type { Ctx } from './settlement-core.ts';
 import { handoverPromiseCap, legacyRoleWords, reaffirmSimilarity, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
 import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
 import { amendTarget, threadMessage } from './settlement-threads.ts';
-import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9, wave13 } from './settlement-world.ts';
+import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9, wave13, wave14 } from './settlement-world.ts';
 import { actingOffice, jointVerbs, pledgingHouses } from './settlement-society-view.ts';
 
 // Stream C (rules, institutions, governance): what happens when an action is agreed. Builds and other physical
@@ -88,7 +88,8 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
   // P9 (world): teaching is a project the world rules on (per skill: how long, what level a learner reaches); only someone who holds the skill can teach it.
   if (terms.verb === 'teach') {
     const skill = skillOf(terms.object);
-    if (!world.people![sponsor].skills[skill]?.level) { feedback(ctx, sponsor, 'You cannot teach ' + skill + ': you do not hold that skill.', links); return; }
+    // PLUMBING V7 (wave 14, profile v16): the resident's own words are quoted.
+    if (!world.people![sponsor].skills[skill]?.level) { feedback(ctx, sponsor, 'You cannot teach ' + (wave14(world) ? '"' + skill + '"' : skill) + ': you do not hold that skill.', links); return; }
     if (!people.some(id => id !== sponsor)) { feedback(ctx, sponsor, 'Name who learns ' + skill + '.', links); return; }
   }
   // E12 (residents): a trade with another household is an exchange on the agreed terms, applied as agreed (no world ruling).

@@ -44,6 +44,8 @@ import { techniqueEcho } from './evals/settlement-gates.ts';
 //    0.25. From v15: E39 (steady-state founding check) and E40 (hungry seasons are a monitor breach).
 
 const v14 = { id: 'default', version: '14' };
+/** Wave 14 (v16) makes keeping routine (E43, E44) and refuses repairs above the damaged line; the v15 rules are pinned where tested. */
+const v15 = { id: 'default', version: '15' };
 const root = new URL('../', import.meta.url);
 const strings = (value: unknown): string[] => typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
 const preset = (() => { const { id: _id, ...spec } = terrains['river-bend']; return spec as TerrainSpec; })();
@@ -57,7 +59,7 @@ const technique = (patch: Partial<TechniqueDraft> = {}): TechniqueDraft => ({ id
 // ---------------------------------------------------------------- the profile
 
 test('profile v15 is current; v14 is archived verbatim; v15 adds technique facts and limits in form only, with no example objects', () => {
-  assert.equal(defaultProfileRef.version, String(wave13ProfileVersion));
+  assert.ok(Number(defaultProfileRef.version) >= wave13ProfileVersion, 'v15 or later is current (v16 from wave 14)');
   const head = execFileSync('git', ['show', 'bebd275:packages/scenarios/profiles/default.json'], { cwd: root, encoding: 'utf8' });
   assert.equal(JSON.parse(head).version, '14');
   assert.equal(readFileSync(new URL('packages/scenarios/profiles/default@14.json', root), 'utf8'), head);
@@ -206,7 +208,7 @@ test('T7: where outsiders state a price, a trade brings no more than it gives fo
 // ---------------------------------------------------------------- 4. the repair loop and hunger
 
 test('V3, E34 (v15): a place\'s life says whether a repair is taken up now, and leaves out a year without upkeep when the keeper holds it', () => {
-  const world = initialSettlement('v3', setupOf());
+  const world = initialSettlement('v3', setupOf(v15));
   const camp = Object.values(world.places!)[0];
   camp.condition = .9;
   const keeper = world.households![camp.owners[0].id];
@@ -238,7 +240,7 @@ test('V5 (v15): a repeated feedback text moves to the end instead of filling the
   assert.ok(!feed(v14).includes('Refused: nothing to repair yet.'), 'v14: the refusal was pushed out');
 });
 test('E41, E42 (v15): a small wear is kept, not rounded away; a place nobody living keeps wears with no lapse line', () => {
-  const world = initialSettlement('e41', setupOf());
+  const world = initialSettlement('e41', setupOf(v15));
   const camp = Object.values(world.places!)[0];
   world.codexKinds![camp.kind!].wear = .003;
   camp.condition = .79;
@@ -253,7 +255,7 @@ test('E41, E42 (v15): a small wear is kept, not rounded away; a place nobody liv
   runSeason(oldCtx);
   assert.equal(w(oldCtx).places![oldCamp.id].condition, .79, 'v14 rounded it away');
   // E42: every member of the keeping household dead; at the year's end its place lapses silently.
-  const empty = initialSettlement('e42', setupOf());
+  const empty = initialSettlement('e42', setupOf(v15));
   const place = Object.values(empty.places!)[0];
   const house = empty.households![place.owners[0].id];
   for (const id of house.members) empty.people![id].alive = false;

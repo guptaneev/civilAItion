@@ -304,6 +304,26 @@ export const wave12ProfileVersion = 14;
  */
 export const wave13ProfileVersion = 15;
 /**
+ * Wave 14 (Plumbing, version switch): runs recorded from this behavior-profile version on use the wave-14 rules (routine
+ * keeping: a keeper's hands gather its places' upkeep and kept places wear only at the year's upkeep; a repair is taken up
+ * only for a damaged place or a ruin; kinds that take inputs or have workers make something; a request that names a
+ * technique is put to the world with it), so older saves replay unchanged. Gate any behaviour change of wave 14 on
+ * `wave14(world)` in `settlement-world.ts`.
+ */
+export const wave14ProfileVersion = 16;
+/**
+ * E43 (Law, wave 14; profile v16 on): routine keeping is execution of the decision of who keeps a place, not a decision.
+ * Each season, after subsistence (E31) and agreed work (E37), a household that owes upkeep (E7, O9: the places it keeps and
+ * its agreed shares of others') and holds less of an upkeep material than it owes for the year (beyond what it holds
+ * toward its oldest agreed stalled project) puts hands on that material, at the target one worker makes most of it this
+ * season: enough that what it holds after each season's spoilage covers the year's upkeep, spread over the seasons left in which
+ * the land yields it, at most `share` (A6 some, 25%)
+ * of the hands left after E31 and E37, never more than the plan without it already puts there. Live v15 run 46aef9: the
+ * workshop's upkeep took reed no household gathered (labour plans named timber and food), it lapsed half paid every year,
+ * fell to 37% and ruin, and 268 of 443 initiatives were repairs.
+ */
+export const routineKeeping: { share: Share } = { share: 'some' };
+/**
  * E38 (Law, wave 12; profile v14 on): a correction asked for by a bounds breach moves the breached resource the way the
  * breach asks: below the low bound it may not lower the resource's regrowth or any season's wild yield, nor raise its
  * spoilage, nor lower what a kind makes of it; above the high bound the reverse. And no correction (any request) cuts a
@@ -556,6 +576,14 @@ export const transientRetries = 3;
  * gives at most the land-resource input that went into it.
  */
 export const techniqueBounds = { founding: 8, perFind: 2, yieldsPerInput: 1, yieldGain: .5, stackGain: 1, spoilageFloor: .25, wearFloor: .5, healthFloor: .6, minUse: .05 };
+/**
+ * T8 (Law, wave 14; profile v16 on): a build or repurposing request names a technique when its words hold, as a whole
+ * phrase, the technique's id or name or its product's id or name (plural folded); a one-word phrase counts only with at
+ * least `wordMin` letters. The ruling view lists the named techniques (`namedTechniques`) and the kind ruled for the request
+ * makes one of their products. Live v15 run 46aef9: six world-written techniques, none ever made; the one workshop asked
+ * for was ruled a kind with workers and inputs and no outputs.
+ */
+export const techniqueNaming = { wordMin: 4 };
 /**
  * E39 (Law, wave 13; profile v15 on): the founding check (E26) also asks that the land feed its people for good, not only
  * from full pools: across the food zones the food must regrow at least `regrowthMargin` times what the founders eat in a

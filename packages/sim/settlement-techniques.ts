@@ -1,6 +1,6 @@
 import type { World } from '../contracts/index.ts';
 import type { Household, KindDraft, Resource, ResourceAmount, Technique, TechniqueDraft, TechniqueEffect } from '../contracts/settlement.ts';
-import { foodPerPerson, foodResource, kindBounds, percentScale, tolerance, techniqueBounds } from './settlement-laws.ts';
+import { foodPerPerson, foodResource, kindBounds, percentScale, tolerance, techniqueBounds, techniqueNaming } from './settlement-laws.ts';
 
 // Stream A (wave 13, profile v15): world-written techniques. At the founding, at an exploration and at a find, the world
 // states what some of the land's materials can become here (inputs per batch, the made resource, what one worker makes,
@@ -249,3 +249,33 @@ function effectFact(world: World, effect: TechniqueEffect, rates: { gather: (res
 /** For the world's views: every technique with its numbers. */
 export const techniquesForWorld = (world: World) => workedTechniques(world).map(technique => ({ id: technique.id, name: technique.name, product: technique.product, inputs: technique.inputs, yields: technique.yields,
   perWorker: technique.perWorker, madeAt: technique.madeAt, skills: technique.skills, effects: technique.effects }));
+
+// ---------------------------------------------------------------- a request that names a technique (T8, wave 14)
+
+/** Words of a text, lowercased, with a plural `s` folded (pots, pot), as T8 compares a request with a technique. */
+// LAW T8: words compared with a plural s folded.
+const foldedWords = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean).map(word => word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+/**
+ * T8 (Law, wave 14, profile v16): the techniques a build or repurposing request names: the request's words contain, as a
+ * whole phrase, the technique's id or name, or its product's id or name (plural folded; a one-word phrase needs at least
+ * `techniqueNaming.wordMin` letters). The ruling view carries them, and a ruled kind for the request makes one of their products.
+ */
+export function namedTechniques(world: World, object: string) {
+  // LAW T8: whole phrases, padded with spaces.
+  const text = ' ' + foldedWords(object).join(' ') + ' ';
+  return workedTechniques(world).filter(technique => {
+    const product = world.codexResources?.[technique.product!];
+    // LAW T8: the technique's id and name and its product's id and name; a one-word phrase needs enough letters.
+    const phrases = [technique.id.replace(/[-_]+/g, ' '), technique.name, technique.product!.replace(/[-_]+/g, ' '), product?.name ?? ''].map(item => foldedWords(item).join(' '))
+      .filter(phrase => phrase.includes(' ') || phrase.length >= techniqueNaming.wordMin);
+    // LAW T8: a phrase named whole.
+    return phrases.some(phrase => text.includes(' ' + phrase + ' '));
+  });
+}
+/** T8: the problem with a ruling for a request that names techniques, when the kind it rules makes none of their products, else null. */
+export function namedTechniqueProblem(named: Technique[], kind: { id: string; outputs: ResourceAmount[] } | undefined) {
+  if (!named.length || !kind) return null;
+  const products = named.map(item => item.product!);
+  return kind.outputs.some(item => products.includes(item.resource)) ? null
+    : 'The action names ' + named.map(item => item.id + ' (makes ' + item.product + ')').join(', ') + '; the kind ruled for it, ' + kind.id + ', makes none of ' + products.join(', ') + '.';
+}

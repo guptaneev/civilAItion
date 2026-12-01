@@ -11,13 +11,13 @@ import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventAllowance, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
   labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, correctionStep, repairNeededBelow, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
-  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, subsistenceHorizonSeasons, agreedWorkShare, techniqueBounds, conditionRound, hungerMonitor,
+  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, subsistenceHorizonSeasons, agreedWorkShare, techniqueBounds, conditionRound, hungerMonitor, routineKeeping,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, pledgedHands, recordApplied, ruleAllows, teachingFactor, upkeepShares } from './settlement-compiler.ts';
 import { newPerson, practise, practiseAtWork, shortfallSeasonEnd, uniqueName, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13, baselineYield, techTier } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, repairProblem, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13, wave14, baselineYield, techTier } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 import type { TechniqueUse } from './settlement-techniques.ts';
 import { jointAvailable, jointCompletionLine, jointHands, payJointCost, recordJointHands, seasonsOfWork } from './settlement-society-view.ts';
@@ -400,7 +400,7 @@ function resolveRulings(ctx: Ctx) {
     const trade = visitors.length ? { wants: [...new Set(visitors.flatMap(item => item.wants))], offers: [...new Set(visitors.flatMap(item => item.offers))],
       ...(visitors.some(item => item.prices?.length) ? { prices: visitors.flatMap(item => item.prices ?? []) } : {}) } : undefined;
     const household = w(ctx).people![project.sponsor]?.household;
-    const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length, ...(trade ? { trade } : {}), ...(household ? { household } : {}) });
+    const problems = validateRuling(w(ctx), result.value, { verb: project.verb, people: project.people.length, ...(trade ? { trade } : {}), ...(household ? { household } : {}), object: project.object });
     if (problems.length) {
       rejectRuling(ctx, project, 'Ruling rejected by the validator', problems.join(' '), { problems, answer: result.value });
       continue;
@@ -988,8 +988,42 @@ export function placeLife(world: World, place: Place) {
         upkeepHeldForThisYear: keeps && kind.upkeep.every(item => amountOf(house!.stocks, item.resource) + tolerance >= item.amount) };
     })() : {}) };
 }
+/**
+ * V6 (Plumbing, wave 14, profile v16): a place's life as a resident sees it from v16. A kept place (E44: its keeping
+ * household has someone living; a kind with no upkeep is kept for nothing) shows its keeping as routine work: the keeper, the hands that
+ * household puts on each upkeep material this season (E43's and its own plan's), whether it holds the year's upkeep, the
+ * wear held until the year's upkeep, and the condition at the year's end with the upkeep paid or not. A place nobody keeps
+ * shows the condition it loses a year. Either shows the damaged line, whether a repair is taken up now (E34), what a repair
+ * restores and any repair under way. No advice.
+ */
+export function placeLifeV16(world: World, place: Place) {
+  // PLUMBING V6: what a resident sees of a place's keeping (facts only).
+  const kind = kindOf(world, place);
+  if (!kind || !isStanding(place)) return null;
+  const perYear = kind.wear * (1 + exposureWear * place.exposure) * seasonsPerYear;
+  const year = st(world).clock.year, left = seasonsPerYear - st(world).clock.season;
+  const runner = runnerOf(place), house = runner ? world.households?.[runner] : undefined;
+  const kept = !!house && living(world, house).length > 0;
+  // PLUMBING E34: the one repair under way is an open repair (awaiting its ruling, building or stalled) of this place.
+  const open = Object.values(world.settlementProjects ?? {}).find(project => project.verb === 'repair' && project.place === place.id && ['awaiting_ruling', 'building', 'stalled'].includes(project.status));
+  const common = { upkeepPerYear: kind.upkeep.map(item => ({ resource: item.resource, amount: item.amount })),
+    upkeepLapsedLastYear: place.history.some(line_ => line_.kind === 'lapsed' && line_.year === year - 1),
+    damagedLine: percent(wornBelowCondition), repairPossibleNow: !repairProblem(world, place.id),
+    repairRestores: kind.repair === null || kind.repair === undefined ? null : percent(kind.repair),
+    repairUnderWay: open ? { project: open.id, status: open.status, waitingOn: open.stall?.waitingOn ?? [] } : null };
+  if (!kept) return { ...common, keeper: null, conditionLostPerYear: percent(perYear) };
+  const plan = allocateLabour(world, house!, handsOf(world, house!));
+  const handsOn = (resource: string) => round2((plan.resources[resource] ?? 0) + (plan.keeping ?? []).filter(item => item.resource === resource && !item.land).reduce((sum, item) => sum + item.hands, 0));
+  const due = (place.wearDue ?? 0) + perYear / seasonsPerYear * left;
+  return { ...common, keeper: runner!,
+    keeping: { handsOnUpkeepThisSeason: kind.upkeep.map(item => ({ resource: item.resource, hands: handsOn(item.resource) })),
+      upkeepHeldForThisYear: kind.upkeep.every(item => amountOf(house!.stocks, item.resource) + tolerance >= item.amount),
+      wearHeldUntilYearEnd: percent(place.wearDue ?? 0),
+      conditionAtYearEnd: { upkeepPaid: percent(clamp(place.condition - due + perYear, 0, 1)), upkeepUnpaid: percent(clamp(place.condition - due, 0, 1)) } } };
+}
 /** V3 (wave 13): a place's life as a resident sees it: without the figures for a year without upkeep when its keeper holds the upkeep. */
 export function placeLifeView(world: World, place: Place) {
+  if (wave14(world)) return placeLifeV16(world, place);
   const life = placeLife(world, place);
   if (!life || !wave13(world) || !('upkeepHeldForThisYear' in life) || !life.upkeepHeldForThisYear) return life;
   const { conditionLostPerYearWithoutUpkeep: _lost, yearsUntilWornWithoutUpkeep: _years, ...rest } = life;
@@ -1052,7 +1086,11 @@ export type LabourAllocation = { planned: boolean; places: Record<string, number
   /** J3 (wave 13, profile v15): hands pledged to joint undertakings being built (owed, and given after food and agreed pledges). */
   joint?: { project: string; place: string | null; hands: number; given: number }[];
   /** O8 (wave 10, profile v12): hands rules in force commit to workplaces this season (`hands` owed, `given` after subsistence). */
-  pledged?: { rule: string; place: string; hands: number; given: number }[] };
+  pledged?: { rule: string; place: string; hands: number; given: number }[];
+  /** E43 (wave 14, profile v16): hands routine keeping puts on the upkeep materials the household owes and does not hold. */
+  keeping?: KeepingWork[] };
+/** E43: hands routine keeping draws this season: the upkeep material and where the hands go. */
+export type KeepingWork = Reserve & { resource: string };
 const handsAt = (plan: { places: Record<string, number>; resources: Record<string, number> }, reserve: Reserve) => (reserve.land ? plan.resources : plan.places)[reserve.target] ?? 0;
 /**
  * A household's hands this season. O8 (Law, wave 10, profile v12): hands that rules in force commit to workplaces go there
@@ -1086,11 +1124,53 @@ function allocateOwnLabour(world: World, house: Household, hands: number): Labou
   // LAW E37 (profile v10): agreed work draws hands. After subsistence, a share of the hands left goes to the material an
   // agreed project of this household waits on, only when the allocation without it puts fewer hands there.
   const agreed = agreedWork(world, house, round2(hands - (reserve?.hands ?? 0)));
-  if (!agreed || handsAt(fed, agreed) + tolerance >= agreed.hands) return fed;
-  // E31 still comes first: the food reserve is kept whenever the plan with E37's hands would put fewer hands on food.
-  const without = allocateLabourV5(world, house, hands, [agreed]);
-  if (!reserve || handsAt(without, reserve) + tolerance >= reserve.hands) return { ...without, agreed };
-  return { ...allocateLabourV5(world, house, hands, [reserve, agreed]), subsistence: reserve.hands, agreed };
+  const drawn = !agreed || handsAt(fed, agreed) + tolerance >= agreed.hands ? fed : (() => {
+    // E31 still comes first: the food reserve is kept whenever the plan with E37's hands would put fewer hands on food.
+    const without = allocateLabourV5(world, house, hands, [agreed]);
+    if (!reserve || handsAt(without, reserve) + tolerance >= reserve.hands) return { ...without, agreed };
+    return { ...allocateLabourV5(world, house, hands, [reserve, agreed]), subsistence: reserve.hands, agreed };
+  })();
+  if (!wave14(world)) return drawn;
+  // LAW E43 (wave 14, profile v16): routine keeping draws hands. After E31 and E37, a share of the hands left goes to the
+  // upkeep materials the household owes for the year and does not hold, only where the allocation so far puts fewer hands.
+  const keeping = keepingWork(world, house, round2(hands - (reserve?.hands ?? 0) - (drawn.agreed?.hands ?? 0))).filter(item => handsAt(drawn, item) + tolerance < item.hands);
+  if (!keeping.length) return drawn;
+  const before: Reserve[] = [...(drawn.agreed ? [drawn.agreed] : [])];
+  const kept = allocateLabourV5(world, house, hands, [...before, ...keeping]);
+  // E31 still comes first: the food reserve is kept whenever the plan with E43's hands would put fewer hands on food.
+  if (!reserve || handsAt(kept, reserve) + tolerance >= reserve.hands) return { ...kept, ...(drawn.agreed ? { agreed: drawn.agreed } : {}), keeping };
+  return { ...allocateLabourV5(world, house, hands, [reserve, ...before, ...keeping]), subsistence: reserve.hands, ...(drawn.agreed ? { agreed: drawn.agreed } : {}), keeping };
+}
+/**
+ * E43 (Law, wave 14, profile v16): the hands routine keeping draws from this household's `hands` (those left after E31 and
+ * E37): for each upkeep material it owes for the year (`householdUpkeep`: the places it keeps and its agreed shares) and
+ * holds less of than it owes (beyond what it holds toward its oldest agreed stalled project), the hands that gather what is
+ * missing (grossed up for each season's spoilage until the year's upkeep), spread over the seasons left in which the land
+ * yields it, at the target one worker makes most of it this season; together at most `routineKeeping.share` of `hands`, materials in id order.
+ */
+export function keepingWork(world: World, house: Household, hands: number): KeepingWork[] {
+  if (hands <= tolerance || !living(world, house).length) return [];
+  const owed = householdUpkeep(world, house.id), held = heldForAgreed(world, house);
+  const season = st(world).clock.season, left = seasonsPerYear - season;
+  let free = round2(hands * shareFraction[routineKeeping.share]);
+  const out: KeepingWork[] = [];
+  for (const resource of Object.keys(owed).sort()) {
+    if (free <= tolerance) break;
+    // LAW E43: what must be gathered so that, after each season's spoilage (E5) up to the year's upkeep, the household holds what it owes.
+    const keeps = Math.max(tolerance, 1 - (world.codexResources?.[resource]?.spoilage ?? 0));
+    const missing = round2(owed[resource] / keeps ** left - Math.max(0, amountOf(house.stocks, resource) - (held[resource] ?? 0)));
+    if (missing <= tolerance) continue;
+    const best = bestSource(world, house, resource);
+    if (!best) continue;
+    // LAW E43: spread over the seasons left before the upkeep in which the land yields it (a workplace makes it every season).
+    const yields = best.land ? wildBySeason(world, house, resource) : null;
+    const seasons = Math.max(1, Array.from({ length: left }, (_, index) => season + index).filter(item => !yields || yields[item] > tolerance).length);
+    const need = round2(Math.min(free, Math.ceil(missing / seasons / best.perWorker * percentScale) / percentScale));
+    if (need <= tolerance) continue;
+    out.push({ target: best.target, land: best.land, resource, hands: need });
+    free = round2(free - need);
+  }
+  return out;
 }
 /**
  * The target one worker of this household makes the most of a resource at this season: the resource gathered from the
@@ -1386,6 +1466,8 @@ function advanceSeason(ctx: Ctx) {
       // LAW E37: a stall that hands work toward this season is not untouched (E19 gives up only work nobody touches).
       if (agreed) draft.settlementProjects![agreed.project].stall!.touched = when(draft);
     }
+    // E43 (wave 14, profile v16): counted when routine keeping changed a household's allocation.
+    if (wave14(draft)) for (const house of houses) countFallbackOn(draft, 'E43', !!labour.get(house.id)!.keeping?.length);
     // LAW P14 (profile v11): once a year (the last season), the hands on places whose kinds name skills practise them.
     if (season === lastSeason && wave9(draft)) for (const house of houses) practiseAtWork(draft, house, labour.get(house.id)!.places, year);
     const tending = (placeId: string) => houses.reduce((sum, house) => sum + (labour.get(house.id)!.places[placeId] ?? 0), 0);
@@ -1394,6 +1476,8 @@ function advanceSeason(ctx: Ctx) {
     for (const place of Object.values(draft.places!).filter(isStanding).sort((a, b) => a.id.localeCompare(b.id))) {
       const kind = kindOf(draft, place);
       if (!kind || (!kind.outputs.length && !kind.inputs.length)) continue;
+      // LAW E45 (wave 14, profile v16): a kind that makes nothing takes nothing (a correction or a founding once gave shelters per-season inputs).
+      if (wave14(draft) && !kind.outputs.length) continue;
       const runner = runnerOf(place);
       const house = runner ? draft.households![runner] : undefined;
       if (!house || !living(draft, house).length) { shortInputs[place.id] = ['hands']; continue; }
@@ -1593,8 +1677,17 @@ function advanceSeason(ctx: Ctx) {
           lapses.push({ place: place.id, house: payer ?? '', missing });
         }
       }
+      // LAW E44 (wave 14, profile v16): a kept place (its keeping household has someone living) wears at the year's upkeep: the
+      // season's wear is held as due and taken with the mending the year's upkeep pays for, so a place whose upkeep is paid does
+      // not decline in between; a kind whose upkeep is nothing is kept for nothing (its year's wear is mended). Any other place
+      // wears each season, with any wear still due.
+      const keptPlace = wave14(draft) && !!kind && (() => { const runner = runnerOf(place), house = runner ? draft.households![runner] : undefined; return !!house && living(draft, house).length > 0; })();
+      if (keptPlace && season !== lastSeason) { place.wearDue = conditionRound((place.wearDue ?? 0) + wear); continue; }
+      if (keptPlace && !kind!.upkeep.length) mended = wear * seasonsPerYear;
+      const worn_ = wear + (place.wearDue ?? 0);
+      if (place.wearDue !== undefined) delete place.wearDue;
       // PLUMBING E41 (wave 13): condition kept to finer places, so a small wear is not rounded away.
-      place.condition = t13 ? conditionRound(clamp(place.condition - wear + mended, 0, 1)) : round2(clamp(place.condition - wear + mended, 0, 1));
+      place.condition = t13 ? conditionRound(clamp(place.condition - worn_ + mended, 0, 1)) : round2(clamp(place.condition - worn_ + mended, 0, 1));
       if (place.condition <= 0) {
         place.status = 'abandoned';
         line(draft, place.id, { kind: 'abandoned', text: 'Fell into ruin', threads: [] });

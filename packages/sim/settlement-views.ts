@@ -6,10 +6,10 @@ import type { Place, SettlementRule } from '../contracts/settlement.ts';
 import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, gatherYield, householdShortfalls, labourOptions, stalledNeeds, techniqueLimits, visibleKinds } from './settlement-needs.ts';
-import { techniqueFacts } from './settlement-techniques.ts';
+import { namedTechniques, techniqueFacts } from './settlement-techniques.ts';
 import { settlementView } from './settlement-society-view.ts';
 import { describeCompiled, enforcedForm, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13 } from './settlement-world.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13, wave14 } from './settlement-world.ts';
 import { allocateLabour, breachWay, correctionResources, economyTotals, hungerFacts, eventCeiling, placeLifeView, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps, correctionStep, departure, techniqueBounds } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
@@ -149,8 +149,12 @@ export function residentView(world: World, request: TurnRequest) {
       ...(wave10(world) ? { handsPledged: (plan.pledged ?? []).map(item => ({ rule: item.rule, place: item.place, owed: item.hands, given: item.given })) } : {}),
       /** J3 (wave 13, profile v15): hands your household pledged to joint undertakings being built (owed, and given after food). */
       ...(wave13(world) ? { handsToJointWork: (plan.joint ?? []).map(item => ({ project: item.project, owed: item.hands, given: item.given })) } : {}),
+      /** E43 (wave 14, profile v16): hands routine keeping puts this season on upkeep materials the household owes for the year and does not hold, and where they go. */
+      ...(wave14(world) ? { handsToKeeping: (plan.keeping ?? []).map(item => ({ material: item.resource, hands: item.hands, at: item.target })) } : {}),
       /** T1 to T6 (wave 13, profile v15): what is known to be possible on this land, with its numbers (facts, no advice). */
-      ...(wave13(world) ? { possibleHere: techniqueFacts(world, house, { gather: resource => gatherYield(world, house.id, resource, 1), spoilage: resource => world.codexResources?.[resource]?.spoilage ?? 0 }) } : {}) },
+      ...(wave13(world) ? { possibleHere: techniqueFacts(world, house, { gather: resource => gatherYield(world, house.id, resource, 1), spoilage: resource => world.codexResources?.[resource]?.spoilage ?? 0 })
+        // V6 (wave 14, profile v16): the kinds of the codex that make each product (none until a build is ruled one).
+        .map(item => wave14(world) ? { ...item, kindsMakingIt: Object.values(world.codexKinds ?? {}).filter(kind => kind.outputs.some(output => output.resource === item.makes)).map(kind => kind.id).sort() } : item) } : {}) },
     /** H4: the kinds of place you know of (near you or used by your household), with their numbers. */
     kinds,
     resources: codexDigest(world).resources,
@@ -236,6 +240,9 @@ export function rulingView(world: World, request: RulingRequest) {
     /** T1 (wave 13, profile v15): for an exploration, the bounds of what it may make known (`newTechniques`). */
     // LAW T1: an exploration may make techniques known; its view carries their bounds.
     ...(wave13(world) && project.verb === 'explore' ? { techniqueLimits: techniqueLimits(world, techniqueBounds.perFind) } : {}),
+    /** T8 (wave 14, profile v16): the techniques of the codex this request names; a kind ruled for it makes one of their products. */
+    // LAW T8: only a build or a repurposing is ruled a kind.
+    ...(wave14(world) && (project.verb === 'build' || project.verb === 'repurpose') ? { namedTechniques: namedTechniques(world, project.object).map(item => ({ id: item.id, product: item.product, inputs: item.inputs, yields: item.yields, perWorker: item.perWorker, madeAt: item.madeAt })) } : {}),
   };
 }
 export function worldTurnView(world: World) {

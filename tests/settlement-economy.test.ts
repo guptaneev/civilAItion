@@ -121,8 +121,8 @@ test('crowding past the founding camp is a physical shortfall, and the camp itse
   assert.ok(shelter, JSON.stringify(shortfalls));
   assert.match(shelter.detail, /7 people, shelter for 5/);
   assert.ok(!/build|dwelling|house/i.test(shortfalls.map(item => item.detail).join(' ')), 'facts only, no suggestions');
-  // No reeds, no upkeep: the camp wears down and shelters fewer.
-  const { world: later, until } = game('camp-wear', { years: 10, hazard: 'calm', founders: defaultFounders, startingStocks: { food: 10, timber: 0, stone: 0, reeds: 0, clay: 0, tools: 0 } });
+  // No reeds, no upkeep: the camp wears down and shelters fewer. (v15: from v16 its keeper's hands gather the reeds, E43; tests/settlement-w14-keeping.test.ts.)
+  const { world: later, until } = game('camp-wear', { years: 10, hazard: 'calm', founders: defaultFounders, startingStocks: { food: 10, timber: 0, stone: 0, reeds: 0, clay: 0, tools: 0 }, profile: { id: 'default', version: '15' } });
   until(4);
   const worn = later().places!['place:camp:h-ari'];
   assert.ok(worn.condition < 1 && worn.history.some(line => line.kind === 'lapsed'), worn.history.map(line => line.text).join('; '));
@@ -160,7 +160,8 @@ test('a stalled build waits on a named resource, resumes when its household buil
 test('new codex entries from one scene apply in a fixed order, whatever order the input lists them in', () => {
   const run = (order?: 'reverse') => {
     const { world, play } = game('order');
-    const a = kind({ id: 'mill', name: 'Mill A', capacity: 8 }), b = kind({ id: 'mill', name: 'Mill B', capacity: 12 });
+    // E45 (v16): a kind that needs workers makes something; these two only differ in capacity, so they need none.
+    const a = kind({ id: 'mill', name: 'Mill A', capacity: 8, operators: 0 }), b = kind({ id: 'mill', name: 'Mill B', capacity: 12, operators: 0 });
     const rulings = (key: string) => ruling(/water/.test(key) ? a : b);
     play({ ari: { initiative: terms({ verb: 'build', object: 'a water mill', people: ['ari'], zone: 'clearing' }) },
       bryn: { initiative: terms({ verb: 'build', object: 'a grinding mill', people: ['bryn'], zone: 'high-ground' }) } }, { ruling: rulings, order });

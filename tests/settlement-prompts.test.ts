@@ -14,7 +14,8 @@ const root = new URL('../', import.meta.url);
 const profiles = new URL('packages/scenarios/profiles/', root);
 const strings = (value: unknown): string[] => typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
 /** Engine files whose strings reach a model: views, feedback, wake reasons, thread engine messages. */
-const modelFacing = ['views', 'threads', 'actions', 'economy', 'people', 'world', 'needs', 'compiler', 'core', 'profiles'].map(name => 'packages/sim/settlement-' + name + '.ts');
+// Wave 14: the technique facts and the settlement block are model-facing too.
+const modelFacing = ['views', 'threads', 'actions', 'economy', 'people', 'world', 'needs', 'compiler', 'core', 'profiles', 'techniques', 'society-view'].map(name => 'packages/sim/settlement-' + name + '.ts');
 
 test('the example-object detector catches anchoring and lets plain instructions through', () => {
   assert.ok(exampleObjects('Say "build a raised grain store", not the steps.', verbs).length >= 2);
@@ -55,11 +56,12 @@ test('no instruction, feedback or view string in the engine holds an example obj
 // handsToFoodFirst, "real wear shows" from the compiler's restatement of one rule). The fixture is run 1's 1,106
 // initiatives; tests/settlement-w12-causes.test.ts checks the views themselves.
 test('no current profile or engine string holds a phrase residents reused in more than 2% of a recorded run\'s initiatives', () => {
-  const recorded = JSON.parse(readFileSync(new URL('../tests/fixtures/settlement-anchor-v13-run1.json', import.meta.url), 'utf8')) as { texts: InitiativeText[] };
+  // Wave 14: also the live v15 check's run 46aef9 ("must stay within" from the v15 ruling instructions, 22 of 443).
+  const recorded = ['settlement-anchor-v13-run1.json', 'settlement-anchor-v15-run1.json'].map(name => JSON.parse(readFileSync(new URL('../tests/fixtures/' + name, import.meta.url), 'utf8')) as { texts: InitiativeText[] });
   const handed: string[] = [];
   for (const file of readdirSync(profiles).filter(name => name.endsWith('.json') && !name.includes('@'))) handed.push(...strings(JSON.parse(readFileSync(new URL(file, profiles), 'utf8'))));
   for (const file of modelFacing) if (existsSync(new URL(file, root))) handed.push(...literalsOf(readFileSync(new URL(file, root), 'utf8')).map(literal => literal.text));
-  const found = anchoredPhrases(handed, recorded.texts);
+  const found = recorded.flatMap(fixture => anchoredPhrases(handed, fixture.texts));
   if (found.length) console.log('Anchored phrases:\n' + found.map(item => '  ' + item.phrase + ' (' + item.initiatives + ' initiatives)').join('\n'));
   assert.deepEqual(found, []);
 });
