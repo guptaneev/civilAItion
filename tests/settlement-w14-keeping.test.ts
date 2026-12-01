@@ -87,7 +87,7 @@ function round(world: World, turns: Record<string, Partial<ResidentTurn>>, numbe
 // ---------------------------------------------------------------- the profile
 
 test('profile v16 is current; v15 is archived verbatim; v16 adds a keeping fact and words the output bound as data, with no example objects', () => {
-  assert.equal(defaultProfileRef.version, String(wave14ProfileVersion));
+  assert.ok(Number(defaultProfileRef.version) >= wave14ProfileVersion, 'v16 or later is current (v17 from wave 15)');
   const head = execFileSync('git', ['show', '37d94ee:packages/scenarios/profiles/default.json'], { cwd: root, encoding: 'utf8' });
   assert.equal(JSON.parse(head).version, '15');
   assert.equal(readFileSync(new URL('packages/scenarios/profiles/default@15.json', root), 'utf8'), head);

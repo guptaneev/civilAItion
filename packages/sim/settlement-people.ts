@@ -7,13 +7,13 @@ import {
   constitutionOf, successionDefaultReason,
 } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
-import { adultAge, apprenticeLevel, autoCouple, lawPartnering, namingWindowYears, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons,
+import { adultAge, apprenticeLevel, autoCouple, birthCrowdMargin, lawPartnering, lawPartneringV17, lodging, partnersBeyond, namingWindowYears, birthChance, chanceResolution, memoryCaps, turnCaps, carerMaxAge, causeAges, departure, inheritance, mortality, shortfallWakeSeasons,
   householdSplit, practice, uniqueNames, workerShare } from './settlement-laws.ts';
 import { demographyFor, householdShortfalls } from './settlement-needs.ts';
 import { hungerFacts, shelterCapacity } from './settlement-economy.ts';
 import { agencyOf, callable } from './settlement-threads.ts';
 import { loadProfile } from './settlement-profiles.ts';
-import { skillNamed, wave7, wave9, wave10, wave12 } from './settlement-world.ts';
+import { skillNamed, wave7, wave9, wave10, wave12, wave15 } from './settlement-world.ts';
 
 // People and generations. Births, coming of age, deaths and departures are engine rules tied to food,
 // housing and care: demography, not social structure. Who inherits a seat, who keeps a place, who teaches
@@ -214,6 +214,17 @@ function causeOf(world: World, person: Person) {
   return short >= causeAges.hungerSeasons ? 'hunger and illness' : age >= causeAges.old ? 'old age' : age < causeAges.child ? 'a childhood illness' : 'illness';
 }
 
+/**
+ * LAW P2: whether a household is crowded for a birth. Before v9 a household at its shelter's capacity (or past it)
+ * counted; from v9 (P11) only one where more people live than its standing shelter holds, the same crowding that raises
+ * P1's mortality; from v17 (wave 15) only one past its shelter plus P5's margin (`birthCrowdMargin`).
+ */
+export function crowdedForBirth(world: World, house: string) {
+  const living = world.households![house].members.filter(id => world.people![id]?.alive).length;
+  // LAW P2/P11 (wave 15, profile v17): crowded for a birth only past the shelter plus P5's margin.
+  if (wave15(world)) return living > housing(world, house) + birthCrowdMargin;
+  return wave7(world) ? demographyFor(world, house).crowded : demographyFor(world, house).crowded || living >= housing(world, house);
+}
 /** Once a year: coming of age, deaths, births and departures. */
 export function yearEnd(ctx: Ctx, year: number) {
   const seed = w(ctx).seed;
@@ -266,10 +277,7 @@ export function yearEnd(ctx: Ctx, year: number) {
   for (const house of Object.values(w(ctx).households ?? {}).sort((a, b) => a.id.localeCompare(b.id))) for (const [index, pair] of couples(w(ctx), house.id).entries()) {
     const world = w(ctx);
     const v9 = wave7(world);
-    const living = world.households![house.id].members.filter(id => world.people![id]?.alive).length;
-    // LAW P2: crowded for a birth. Before v9 a household at its shelter's capacity (or past it) counted; from v9 (P11)
-    // only one where more people live than its standing shelter holds, the same crowding that raises P1's mortality.
-    const crowded = v9 ? demographyFor(world, house.id).crowded : demographyFor(world, house.id).crowded || living >= housing(world, house.id);
+    const crowded = crowdedForBirth(world, house.id);
     // PLUMBING P10: from v9 each couple of a household has its own draw; before, the household's one couple used the household key.
     const key = 'birth:' + house.id + ':' + year + (v9 && index > 0 ? ':' + pair[0].id : '');
     if (chance(seed, key) >= birthChance(world.households![house.id].shortSeasons ?? 0, crowded)) continue;
@@ -308,10 +316,17 @@ export function yearEnd(ctx: Ctx, year: number) {
       const person = w(ctx).people![id];
       const age = ageOf(w(ctx), person);
       if (person.seat || age < adultAge || age > departure.maxAge) continue;
+      const v17 = wave15(w(ctx));
+      // LAW P17 (wave 15, profile v17): crowding never parts partners who live in the same household.
+      if (v17 && !hungry && partnerOf(w(ctx), person)?.household === person.household) continue;
       // P5: a role, or an initiative this year, ties a person to the place.
       const engaged = person.roles.length > 0 || person.agency?.initiated === year;
       const base = hungry ? departure.hungerChance : departure.crowdChance;
-      if (chance(seed, 'leave:' + id + ':' + year) < base * (engaged ? departure.engagedFactor : 1)) die(ctx, id, hungry ? 'hunger' : 'no room at home', true);
+      if (chance(seed, 'leave:' + id + ':' + year) >= base * (engaged ? departure.engagedFactor : 1)) continue;
+      // LAW P16 (wave 15, profile v17): room before leaving: crowding moves the person to the household with the most room to spare.
+      const host = v17 && !hungry ? roomElsewhere(w(ctx), person.household) : null;
+      if (host) lodge(ctx, id, host);
+      else die(ctx, id, hungry ? 'hunger' : 'no room at home', true);
     }
   }
   if (Object.values(w(ctx).households ?? {}).some(house => house.shortSeasons && house.members.some(id => w(ctx).people![id]?.alive))) {
@@ -410,7 +425,9 @@ export function pairSingles(ctx: Ctx, year: number) {
     return !!asked?.alive && !partnerOf(world, asked) || people.some(other => other.alive && other.agency?.asked === person.id && !partnerOf(world, other));
   };
   // LAW P10: single adults who have been adults unpartnered for `singleYears`, below the child-bearing limit, with no ask of their own pending.
-  const pool = people.filter(person => person.alive && !partnerOf(world, person) && ageOf(world, person) >= autoCouple.minAge + lawPartnering.singleYears
+  // LAW P10 (wave 15, profile v17): a shorter wait (`lawPartneringV17`).
+  const wait = wave15(world) ? lawPartneringV17.singleYears : lawPartnering.singleYears;
+  const pool = people.filter(person => person.alive && !partnerOf(world, person) && ageOf(world, person) >= autoCouple.minAge + wait
     && ageOf(world, person) <= autoCouple.maxAge && !pending(person)).sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
   const taken = new Set<string>();
   const match = (a: Person, other: Person) => other.id !== a.id && !taken.has(other.id) && !kin(world, a, other) && Math.abs(a.born - other.born) <= lawPartnering.maxGap && !(a.seat && other.seat);
@@ -450,6 +467,67 @@ export function pairSingles(ctx: Ctx, year: number) {
     });
     if (from) householdEmptied(ctx, from);
   }
+  if (wave15(w(ctx))) partnerFromBeyond(ctx, year);
+}
+
+/** P18 (Law fallback, wave 15, profile v17): a single adult with no possible partner here may be joined by one from beyond the settlement (`partnersBeyond`). */
+function partnerFromBeyond(ctx: Ctx, year: number) {
+  const world = w(ctx);
+  const people = Object.values(world.people ?? {});
+  const fertile = (person: Person) => person.alive && ageOf(world, person) >= autoCouple.minAge && ageOf(world, person) <= autoCouple.maxAge;
+  const single = (person: Person) => fertile(person) && !partnerOf(world, person);
+  const pending = (person: Person) => !!person.agency?.asked && !!world.people?.[person.agency.asked]?.alive || people.some(other => other.alive && other.agency?.asked === person.id);
+  // LAW P18: waited `waitYears` as an adult of child-bearing age, no ask pending, and nobody here they could pair with (P10's terms).
+  const waiting = people.filter(person => single(person) && ageOf(world, person) >= autoCouple.minAge + partnersBeyond.waitYears && !pending(person)
+    && !people.some(other => other.id !== person.id && single(other) && !kin(world, person, other) && Math.abs(other.born - person.born) <= lawPartnering.maxGap))
+    .sort((a, b) => a.born - b.born || a.id.localeCompare(b.id));
+  for (const person of waiting) {
+    if (chance(world.seed, 'beyond:' + person.id + ':' + year) >= partnersBeyond.yearlyChance) continue;
+    const now = w(ctx);
+    const spread = partnersBeyond.ageSpread;
+    // LAW P18: the newcomer's age is drawn within `ageSpread` years either side of the person's, kept to child-bearing age.
+    const age = Math.min(autoCouple.maxAge, Math.max(autoCouple.minAge, ageOf(now, person) + seedNumber(now.seed + ':beyond-age:' + person.id + ':' + year) % (2 * spread + 1) - spread));
+    const name = childName(now, 'beyond:' + person.id + ':' + year);
+    const id = uniqueId(slug(name), new Set(Object.keys(now.people ?? {})));
+    const house = person.household;
+    ctx.journal.emit({ category: 'world', title: name + ' came from beyond the settlement to make a household with ' + person.name, detail: 'Aged ' + age + '; nobody here was free to partner ' + person.name + ' (Law fallback). ' + name + ' lives in ' + householdName(now, house) + '.',
+      person: id, subject: id, links: [id, person.id, house], moment: { kind: 'arrival', record: id, people: [{ id, part: 'newcomer' }, { id: person.id, part: 'party' }] } }, draft => {
+      draft.people![id] = { ...newPerson(id, name, year - age, house, null), agency: { partner: person.id, asked: null, partnerBy: 'law' } };
+      draft.households![house].members = [...draft.households![house].members, id];
+      draft.people![person.id].agency = { ...draft.people![person.id].agency, partner: id, asked: null, partnerBy: 'law' };
+      remember(draft.people![person.id], 'Made a household with ' + name + ', who came from beyond the settlement, in year ' + year);
+      remember(draft.people![id], 'Came from beyond the settlement to make a household with ' + person.name + ' in year ' + year);
+      countFallback(draft, 'P18', true);
+      wake(draft, id, 'You came from beyond the settlement to make a household with ' + person.name + ' (' + person.id + '), in ' + draft.households![house].name + '. Decide for yourself what you will do here.', person.id, null, 'arrival', true);
+      wake(draft, seatHolderOf(draft, house), name + ' came from beyond the settlement to make a household with ' + person.name + ' and lives in your household.', id, null, 'arrival');
+    });
+  }
+}
+
+/**
+ * P16 (Law, wave 15, profile v17): the household of the settlement, other than `from`, with the most shelter to spare
+ * (its shelter less the people living in it, at least `lodging.minSpare`), ties by id; null when none has room.
+ */
+export function roomElsewhere(world: World, from: string) {
+  const spare = (id: string) => housing(world, id) - world.households![id].members.filter(member => world.people![member]?.alive).length;
+  return Object.keys(world.households ?? {}).filter(id => id !== from && world.households![id].members.some(member => world.people![member]?.alive) && spare(id) >= lodging.minSpare)
+    .sort((a, b) => spare(b) - spare(a) || a.localeCompare(b))[0] ?? null;
+}
+/** P16: a person crowded out of their household moves in with `host`; they and the host's voice are told. Where they live afterwards is their own move. */
+function lodge(ctx: Ctx, id: string, host: string) {
+  const world = w(ctx);
+  const person = world.people![id];
+  const from = person.household;
+  const people = (house: string) => world.households![house].members.filter(member => world.people![member]?.alive).length;
+  ctx.journal.emit({ category: 'world', title: person.name + ' moved in with ' + householdName(world, host), detail: 'No room at home: ' + householdName(world, from) + ' has ' + people(from) + ' people and shelter for ' + housing(world, from)
+    + '; ' + householdName(world, host) + ' has ' + people(host) + ' and shelter for ' + housing(world, host) + '.', person: id, subject: id, links: [id, from, host] }, draft => {
+    draft.households![from].members = draft.households![from].members.filter(member => member !== id);
+    draft.households![host].members = [...draft.households![host].members, id];
+    draft.people![id].household = host;
+    remember(draft.people![id], 'Moved in with ' + draft.households![host].name + ' in year ' + st(draft).clock.year + ': no room at home');
+    wake(draft, id, 'There was no room in ' + draft.households![from].name + '; you moved in with ' + draft.households![host].name + ', which had room.', host, null, 'arrival', true);
+    wake(draft, seatHolderOf(draft, host), draft.people![id].name + ' moved in with your household: there was no room in ' + draft.households![from].name + '.', id, null, 'arrival');
+  });
 }
 
 /** P7: a parent names a newborn child (once, within its first year). */

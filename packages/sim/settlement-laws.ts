@@ -312,6 +312,13 @@ export const wave13ProfileVersion = 15;
  */
 export const wave14ProfileVersion = 16;
 /**
+ * Wave 15 (Plumbing, version switch): runs recorded from this behavior-profile version on use the wave-15 people rules
+ * (P2/P11 crowding for a birth past the same margin P5 reads, P16 room before leaving, P17 partners kept together, P10's
+ * shorter wait), so older saves replay unchanged. Gate any behaviour change of wave 15 on `wave15(world)` in
+ * `settlement-world.ts`.
+ */
+export const wave15ProfileVersion = 17;
+/**
  * E43 (Law, wave 14; profile v16 on): routine keeping is execution of the decision of who keeps a place, not a decision.
  * Each season, after subsistence (E31) and agreed work (E37), a household that owes upkeep (E7, O9: the places it keeps and
  * its agreed shares of others') and holds less of an upkeep material than it owes for the year (beyond what it holds
@@ -385,6 +392,14 @@ export const agreedWorkShare: Share = 'some';
  * (fired for a Law pairing, not fired for a pair who chose each other).
  */
 export const lawPartnering = { singleYears: 3, maxGap: 12, yearlyChance: .5 };
+/**
+ * P10 (Law fallback, wave 15; profile v17 on): the wait before the Law pairs single adults across households is
+ * `singleYears` year(s) as an adult of child-bearing age (age at least `autoCouple.minAge` + 1), down from 3. Residents'
+ * own asks still come first: an ask pending, either way, keeps a person out of the pool. Live v16 centuries: every couple
+ * of the terraced bank (10 of 10) and 6 of 7 of the divided founders were the Law's; the cross-household pool opened only at
+ * 21, and youths crowded out of their homes left at 17, 20 and 24 (terraced bank) unpaired.
+ */
+export const lawPartneringV17 = { ...lawPartnering, singleYears: 1 };
 /**
  * E34 (Plumbing, wave 7; profile v9 on): a repair needs wear to mend: a place at or above this condition has nothing to
  * repair yet (the term check says so with its condition), and a repair of a place that already has a repair under way
@@ -487,6 +502,38 @@ export const birthChance = (shortSeasons: number, crowded: boolean) => .25 * (sh
 export const departure = { maxAge: 40, hungerSeasons: 3, hungerChance: .2, crowdChance: .1, crowdMargin: 2, engagedFactor: .5 };
 /** P4 (Law fallback): when nobody has chosen, an unrelated pair aged 18 to 45 sharing a household counts as a couple for births. Residents' own choice (both asking) comes first. */
 export const autoCouple = { minAge: 18, maxAge: 45 };
+/**
+ * P2 / P11 (Law, wave 15; profile v17 on): a household is too crowded for a birth only when more people live in it than
+ * its shelter holds plus P5's `departure.crowdMargin`, the same line at which people go for want of room (P5, P16); the
+ * mortality modifier (P1) still reads crowding as more people than shelter. Live v16 centuries: 37 of the divided
+ * founders' 43 couple-years and 45 of the terraced bank's 104 were crowded (a couple and two or three children in a camp
+ * for 3 or 4, or a household whose camp had fallen to ruin), so their births ran at 35% of the base.
+ */
+export const birthCrowdMargin = departure.crowdMargin;
+/**
+ * P16 (Law, wave 15; profile v17 on): room before leaving. Someone P5's crowding would drive away (the same seeded draw)
+ * moves in with the household of the settlement that has the most shelter to spare (its shelter less the people living
+ * in it, at least `minSpare`; ties by household id) and leaves the settlement only when no household has room. Hunger
+ * departures are unchanged. The person and the receiving household's voice are told; where to live afterwards stays
+ * their own move. Live v16 terraced bank: Tobin's household lived 24 years in a ruined camp (shelter 0) and lost 4 young
+ * adults to "no room at home" while Hale's and Sefa's camps had 2 or 3 places to spare.
+ * P17 (Law, wave 15; profile v17 on): crowding never parts partners: a person whose partner lives in the same household is
+ * not driven away or moved by crowding. Live v16 divided founders: all 4 crowding departures (aged 27 to 40) left a
+ * partner of child-bearing age behind.
+ */
+export const lodging = { minSpare: 1 };
+/**
+ * P18 (Law fallback, wave 15; profile v17 on): partners from beyond. A settlement this small finds partners beyond itself.
+ * Once a year, after the residents' own asks and P10's pairing, a single adult of child-bearing age (at least
+ * `autoCouple.minAge` + `waitYears`, at most `autoCouple.maxAge`) with no ask of their own pending, and for whom the
+ * settlement holds no possible partner (no single, unrelated adult of child-bearing age within P10's `maxGap` years), is
+ * joined with a seeded `yearlyChance` by a partner from outside: a newcomer within `ageSpread` years of their age (kept to
+ * child-bearing age) who comes to live in their household. The newcomer is told and has their own turn; where the two live
+ * afterwards is their own move. Counted in `settlement.fallbacks.P18`. Live v16 centuries: of the fertile-age years adults
+ * spent single, 82 of 139 (terraced bank) and 94 of 129 (divided founders) had no possible partner in the settlement;
+ * Juno (33 at the founding) never had one, and the world, asked each turn what events happen, sent no newcomers in either.
+ */
+export const partnersBeyond = { waitYears: 2, yearlyChance: .25, ageSpread: 4 };
 /** P7 (Law fallback): parents may name a newborn within this many years; a child still unnamed after it keeps the provisional name (counted as a fallback firing). */
 export const namingWindowYears = 1;
 /**

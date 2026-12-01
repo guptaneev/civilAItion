@@ -10,7 +10,7 @@ import { digest } from '../../packages/scenarios/index.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
 import { Provider } from '../../packages/agency/provider.ts';
 import { runProviderSmoke } from './smoke.ts';
-import { emergentProtocol, Simulation } from './simulation.ts';
+import { emergentProtocol, recordingsDirectory, Simulation } from './simulation.ts';
 import { registerSettlementReads } from './settlement.ts';
 import { forkChangeSchema, settlementSceneLimit, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
 import type { FoundersResponse, ScenariosResponse } from '../../packages/contracts/settlement.ts';
@@ -406,12 +406,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     // Public (hosted) mode: refuse to start with any OpenAI key in the environment; visitors bring their own.
     assertPublicEnvironment();
     const config = publicConfig();
-    const { app, port } = buildServer({ port: config.port, public: { origin: config.origin, trustProxy: config.trustProxy, recordings: config.recordings, limits: config.limits } });
+    const { app, port } = buildServer({ port: config.port, public: { origin: config.origin, trustProxy: config.trustProxy, recordings: config.recordings ?? recordingsDirectory, limits: config.limits } });
     await app.listen({ host: config.listen, port });
     console.log('civilAItion (public mode, no server key) listening on ' + config.listen + ':' + port + ' for ' + config.origin);
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
   } else {
-    const { app, port } = buildServer({ envKey: process.env.OPENAI_API_KEY });
+    const { app, port } = buildServer({ envKey: process.env.OPENAI_API_KEY, recordings: recordingsDirectory });
     await app.listen({ host: '127.0.0.1', port });
     console.log('civilAItion running at http://127.0.0.1:' + port);
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });

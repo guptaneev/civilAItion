@@ -4,7 +4,8 @@ import type { Run, Scene } from '../contracts/index.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { forkChangeSchema, narratorSchema, residentTurnSchema, ruleCompileSchema, settlementSceneLimit, settlementSetupSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
-import type { SettlementInput } from '../contracts/settlement.ts';
+import type { SettlementInput, SettlementSetup } from '../contracts/settlement.ts';
+import { defaultProfileRef } from '../sim/settlement-profiles.ts';
 import { currentEngine, engineFor, engines } from '../sim/settlement-engine.ts';
 import { narratorSchemaR3, residentTurnSchemaR3, worldRulingSchemaR3, worldTurnSchemaR3 } from '../sim/settlement-r3/contracts.ts';
 import { validateReviewedProtection } from '../adjudication/protection-rules.ts';
@@ -105,15 +106,25 @@ export function importSettlement(store: Store, document: unknown, options: { id?
   // The schema validates each scene input; replay and the input hash use the input exactly as recorded, since parsing
   // can add defaults or reorder union members (a parsed copy would no longer hash to the recorded input).
   const raw = (document as { scenes: { input: unknown }[] }).scenes;
-  const { head: _head, ...run } = file.run;
+  const { head: _head, ...stated } = file.run;
+  let run = stated;
   return store.transaction(() => {
     let previous: Scene | null = null, created: Run | null = null;
     for (const [index, record] of file.scenes.entries()) {
       if (record.number !== index) throw new Error('The export has a missing or unordered scene.');
       const input = raw[index].input as Scene['input'] & { settlement?: SettlementInput };
-      // Scene 0 is rebuilt by whichever engine version reproduces the recorded hash (a rules '3' export starts on the frozen engine).
-      const scene: Scene = !previous ? Object.values(engines).map(engine => baseline(engine.initialSettlement(file.run.seed, file.run.settlement))).find(item => item.hash === record.hash)
-        ?? baseline(currentEngine.initialSettlement(file.run.seed, file.run.settlement)) : runScene(previous.state, index, input).scene;
+      // Scene 0 is rebuilt by whichever engine version reproduces the recorded hash (a rules '3' export starts on the frozen
+      // engine), and, for an export whose setup names no behavior profile (made before exports carried it), with whichever
+      // archived profile version reproduces it: a setup without a profile means the default at the time it was recorded,
+      // not the default now. The run is stored with the profile that matched.
+      const founding = () => {
+        for (const setup of setupsToTry(file.run.settlement)) for (const engine of Object.values(engines)) {
+          const scene = baseline(engine.initialSettlement(file.run.seed, setup));
+          if (scene.hash === record.hash) { if (setup !== file.run.settlement) run = { ...stated, settlement: setup }; return scene; }
+        }
+        return baseline(currentEngine.initialSettlement(file.run.seed, file.run.settlement));
+      };
+      const scene: Scene = !previous ? founding() : runScene(previous.state, index, input).scene;
       if (scene.hash !== record.hash || scene.minute !== record.minute) throw new Error('Replay does not reproduce scene ' + index + '.');
       if (record.inputHash && index > 0 && record.inputHash !== digest(input)) throw new Error('Recorded input differs at scene ' + index + '.');
       if (record.journalHash && record.journalHash !== digest(scene.events)) throw new Error('Replay does not reproduce journal evidence at scene ' + index + '.');
@@ -126,6 +137,13 @@ export function importSettlement(store: Store, document: unknown, options: { id?
     }
     return store.run(created!.id)!;
   });
+}
+
+/** The setup as stated, then (when it names no profile) the same setup at each default profile version, newest first. */
+function* setupsToTry(setup: SettlementSetup): Generator<SettlementSetup> {
+  yield setup;
+  if (setup.profile) return;
+  for (let version = Number(defaultProfileRef.version); version >= 1; version--) yield { ...setup, profile: { id: defaultProfileRef.id, version: String(version) } };
 }
 
 // ---------------------------------------------------------------- curated recordings (production, part A)
@@ -160,9 +178,13 @@ export function exportSettlement(store: Store, id: string, options: { label?: st
     scenes.push({ number, minute, hash, input, inputHash: evidence?.input ?? digest(input), journalHash: evidence?.journal ?? digest(events) });
   }
   const label = (options.label ?? run.label).slice(0, 80);
+  // The behavior profile the run was founded with (recorded in its first state) goes into the setup, so the recording
+  // replays with its own profile whatever the default is when it is imported (a setup without one means the default).
+  const founded = store.scene(id, 0)!.state.settlement?.profile;
+  const settlement = run.settlement.profile || !founded ? run.settlement : { ...run.settlement, profile: founded };
   const document: SettlementRecording = {
     format: 'civilAItion/1',
-    run: { engine: run.engine, settlement: run.settlement, label, seed: run.seed, variant: run.variant, policy: run.policy, cap: run.cap, head: run.head,
+    run: { engine: run.engine, settlement, label, seed: run.seed, variant: run.variant, policy: run.policy, cap: run.cap, head: run.head,
       ...(run.models ? { models: run.models } : {}), ...(run.protocol ? { protocol: run.protocol } : {}) },
     curation: { title: label, ...(options.summary ? { summary: options.summary.slice(0, 600) } : {}), recorded: new Date().toISOString(),
       years: head.state.settlement?.clock.year ?? 0, scenes: scenes.length },

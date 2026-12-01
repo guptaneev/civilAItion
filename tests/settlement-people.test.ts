@@ -29,7 +29,9 @@ test('a quiet century has births, coming of age, deaths and successions, replays
   const world = last(scenes);
   const demography = world.settlement!.demography!;
   assert.ok(demography.births > 0 && demography.deaths > 0 && demography.comingOfAge > 0 && demography.successions > 0, JSON.stringify(demography));
-  const born = Object.values(world.people!).filter(person => person.born > 0);
+  // From v17 (P18) a partner from beyond the settlement may arrive after the founding with no parents here.
+  const fromBeyond = (person: { parents: string[]; generation?: number }) => !person.parents.length && (person.generation ?? 1) === 1;
+  const born = Object.values(world.people!).filter(person => person.born > 0 && !fromBeyond(person));
   assert.ok(born.every(person => person.parents.length === 2 && (person.generation ?? 1) >= 2), 'births have two parents and a later generation');
   assert.ok(born.every(person => person.parents.every(parent => world.people![parent].children.includes(person.id))));
   const started = Date.now();
@@ -112,9 +114,10 @@ test('coming of age gives one turn of their own: a youth can start a household',
   const scenes = playScripted('youth-1', setup, agents(resident));
   const world = last(scenes);
   assert.notEqual(world.people!.pell.household, 'h-cato');
-  const house = world.households![world.people!.pell.household];
+  // The household Pell founded (from v17, P10's shorter wait may pair Pell at 19 and move them on by year 4).
+  const house = Object.values(world.households!).find(item => item.founded?.from === 'h-cato' && item.founded.by !== 'law')!;
   assert.equal(house.zone, 'terrace');
-  assert.deepEqual(house.members, ['pell']);
+  assert.deepEqual(scenes.find(scene => scene.state.households![house.id])!.state.households![house.id].members, ['pell']);
   assert.ok(world.settlement!.exempt!.used >= 1);
   assert.ok(scenes.some(scene => Object.keys(scene.input.settlement?.turns ?? {}).some(id => id.endsWith(':pell'))));
 });

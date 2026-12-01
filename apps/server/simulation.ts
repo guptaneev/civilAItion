@@ -131,7 +131,9 @@ export class Simulation {
     this.providerFor = options.providerFor ?? (() => this.provider);
     this.settlement = new SettlementRunner(store, provider);
     this.recorded = fixtures ? openRecording() : [];
-    loadSettlementRecordings(this.store, options.recordings);
+    // Curated recordings load only when a directory is given (the dev, local and public entry points pass one), so tests
+    // and embedded servers don't replay every shipped century at start.
+    if (options.recordings) loadSettlementRecordings(this.store, options.recordings);
     if (fixtures && !this.store.run(settlementDemoId)) this.store.create({ label: riverbankName, seed: demoSeed, mode: 'recorded', variant: 'riverbank', policy: 'selective', rules: [], cap: 100 },
       this.recorded.slice(0, demoCheckpoint + 1), { id: settlementDemoId });
   }

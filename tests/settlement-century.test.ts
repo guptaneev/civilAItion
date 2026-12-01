@@ -15,8 +15,12 @@ test('a 100-year live-like fake run stays inside its envelopes without pausing, 
   const root = mkdtempSync(join(tmpdir(), 'civil-century-'));
   const database = join(root, 'century.sqlite');
   let bytes = 0;
+  // Wave 15 (profile v17) keeps more people alive (this run: 12 to 42 living at year 100 on v17, 12 to 20 on v16), and
+  // resident calls grow with them (34.7 a year, $15.74 projected, still inside every era envelope and the $16 projection;
+  // see tests/settlement-w15-people.test.ts). The 15 to 25 call band was set for v16's population, so this test, which
+  // checks the governor, the envelopes and the call band, runs on v16; pacing itself did not change in wave 15.
   const result = await runSettlementStudy({ seeds: ['century'], years: 100, maxDollars: 20, repeats: 1, variantSeat: null, scenario: 'riverbank', live: false, parallel: false, narrator: false,
-    agents: 'chatty', database }).finally(() => {
+    agents: 'chatty', database, profile: '16' }).finally(() => {
     bytes = ['', '-wal'].reduce((sum, suffix) => sum + (existsSync(database + suffix) ? statSync(database + suffix).size : 0), 0);
     rmSync(root, { recursive: true, force: true });
   });

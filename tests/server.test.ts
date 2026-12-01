@@ -249,7 +249,7 @@ test('portable import replays v1 input instead of trusting exported world state 
     const damaged = structuredClone(original);
     damaged.scenes[1].hash = '0'.repeat(64);
     assert.throws(() => importRecording(store, damaged), /Replay does not reproduce scene 1/);
-    assert.equal(store.list().length, 2);
+    assert.equal(store.list().filter(run => !run.id.startsWith('starter-')).length, 2);
   } finally { store.close(); }
 });
 

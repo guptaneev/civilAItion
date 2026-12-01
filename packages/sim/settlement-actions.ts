@@ -402,7 +402,11 @@ export function householdEmptied(ctx: Ctx, house: string) {
 function claimPlace(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string | null) {
   const world = w(ctx);
   const placeId = terms.place!;
-  const houses = [...new Set(terms.people.map(id => world.people![id].household))];
+  // A claim whose place no longer resolves (or never did) settles nothing: the sponsor is told, and no rule is written.
+  if (!world.places?.[placeId]) { feedback(ctx, sponsor, 'The claim on ' + placeId + ' names no place that exists.', thread ? [thread] : []); return; }
+  // Only living or recorded people name households; an id that no longer resolves (a person gone since the thread opened) is skipped.
+  const named = terms.people.filter(id => world.people?.[id]);
+  const houses = [...new Set((named.length ? named : [sponsor]).map(id => world.people![id].household))];
   const id = 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
   ctx.journal.emit({ category: 'agreement', title: 'Claimed: ' + world.places![placeId].name, detail: describeTerms(world, terms), person: sponsor, subject: placeId, links: [placeId, id, ...(thread ? [thread] : [])] }, draft => {
     const place = draft.places![placeId];

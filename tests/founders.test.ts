@@ -81,7 +81,8 @@ test('live-only server starts without fixture saves and raises caps across a sav
     const session = (await get('/api/v1/session')).json();
     assert.equal(session.demo, null);
     assert.equal(session.fixtures, false);
-    assert.deepEqual((await get('/api/v1/saves')).json().saves, []);
+    // Curated recordings shipped with the app are imported read-only; the live-only server has no saves of its own.
+    assert.deepEqual((await get('/api/v1/saves')).json().saves.filter((save: { mode: string }) => save.mode !== 'recorded'), []);
     const headers = { host, origin: 'http://' + host, 'x-civil-session': session.token, 'content-type': 'application/json' };
     const post = (route: string, payload: object) => app.inject({ method: 'POST', url: '/api/v1' + route, headers,
       payload: { ...payload, commandId: randomUUID() } });
