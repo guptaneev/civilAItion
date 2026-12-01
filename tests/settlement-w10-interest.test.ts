@@ -66,9 +66,11 @@ function untilUpkeep(world: World) {
 // ---------------------------------------------------------------- the profile
 
 test('profile v12 is current; v11 is archived verbatim; v12 changes only the resident, world-turn and compiler instructions', () => {
-  assert.equal(defaultProfileRef.version, String(wave10ProfileVersion));
-  assert.equal(setup().settlement!.profile!.version, '12');
-  const head = execFileSync('git', ['show', 'HEAD:packages/scenarios/profiles/default.json'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+  // Wave 11 moved the current profile to v13 (tests/settlement-w11-lean.test.ts); v12 stays archived as default@12.json.
+  assert.ok(Number(defaultProfileRef.version) >= wave10ProfileVersion);
+  assert.equal(setup({ id: 'default', version: '12' }).settlement!.profile!.version, '12');
+  // v11 as it was current at the commit before wave 10 (df57f5a).
+  const head = execFileSync('git', ['show', 'df57f5a:packages/scenarios/profiles/default.json'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   assert.equal(readFileSync(new URL('../packages/scenarios/profiles/default@11.json', import.meta.url), 'utf8'), head);
   const now = loadProfile('default', '12'), before = loadProfile('default', '11');
   for (const field of ['worldRulingInstructions', 'narratorInstructions', 'terrainInstructions', 'foundingInstructions', 'traitDescriptions', 'residentVariety'] as const) assert.deepEqual(now[field], before[field], field);

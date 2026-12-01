@@ -11,13 +11,13 @@ import * as core from './settlement-core.ts';
 import {
   campRing, damagedOutput, damagedShelter, destroyBelowCondition, eventAllowance, eventsPerTurn, exposureWear, floorHundredths, foodPerPerson, foodResource, householdBufferSeasons,
   labourDefault, lastSeason, maxBatchSeasons, monitorBounds, monitorSeason, outcomeScale, partialRepair, percent, percentScale, rejectionsToStall, rulingRepairs, stallReasonCap, seasonsPerYear, seededRotation, severityCaps, shareFraction, stallAbandonYears, tolerance, treadmillBounds,
-  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, agreedWorkShare,
+  workerShare, wornBelowCondition, skillOutput, correctionFields, wave3ProfileVersion, subsistenceSeasons, subsistenceHorizonSeasons, agreedWorkShare,
 } from './settlement-laws.ts';
 import { ownershipFromTerms } from './settlement-actions.ts';
 import { applyCompiledRules, pledgedHands, recordApplied, ruleAllows, teachingFactor, upkeepShares } from './settlement-compiler.ts';
 import { newPerson, practise, practiseAtWork, shortfallSeasonEnd, uniqueName, yearEnd } from './settlement-people.ts';
 import { businessItems, callable, governBusiness, recordPacing, reopen, staleThreads } from './settlement-threads.ts';
-import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10 } from './settlement-world.ts';
+import { adjustOdds, bestSkill, damageChance, effectAmount, isCachedKey, kindFromDraft, normalizeObject, outcomeOf, roll, rulingKind, skillOf, validateKind, validateRuling, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11 } from './settlement-world.ts';
 import { narrationDue, recordNarration, worldTurnDue } from './settlement.ts';
 
 // Stream A (codex and economy). The world writes the economy once per new thing (resources, kinds, event effects);
@@ -951,6 +951,7 @@ function allocateOwnLabour(world: World, house: Household, hands: number): Labou
   if (!wave5Consistency(world)) return plain;
   // LAW E31 (profile v7): subsistence first. The household's best food target gets the hands that cover next season's
   // eating (less the food it holds) before the plan places the rest, only when the plan alone would put fewer there.
+  // From profile v13 it looks ahead: the hands also gather what the household must carry into the lean seasons (`leanCarry`).
   const reserve = subsistenceReserve(world, house, hands);
   const fed: LabourAllocation = reserve && handsAt(plain, reserve) + tolerance < reserve.hands ? { ...allocateLabourV5(world, house, hands, [reserve]), subsistence: reserve.hands } : plain;
   if (!wave8(world)) return fed;
@@ -967,12 +968,12 @@ function allocateOwnLabour(world: World, house: Household, hands: number): Labou
  * The target one worker of this household makes the most of a resource at this season: the resource gathered from the
  * first zone in its gather order where it grows and is left, or a workplace it runs whose kind makes it into its stocks.
  */
-function bestSource(world: World, house: Household, resource: string): { target: string; land: boolean; perWorker: number } | null {
+function bestSource(world: World, house: Household, resource: string, season = st(world).clock.season): { target: string; land: boolean; perWorker: number } | null {
   const options: { target: string; land: boolean; perWorker: number }[] = [];
   const wild = world.codexResources?.[resource];
   if (wild && isLand(world, resource)) {
     const zone = gatherOrder(world, house.zone).find(id => wild.zones.includes(id) && regrown(world, wild, id) > tolerance);
-    if (zone) options.push({ target: resource, land: true, perWorker: gatherRate(world, wild, zone) });
+    if (zone) options.push({ target: resource, land: true, perWorker: gatherRate(world, wild, zone, season) });
   }
   for (const place of Object.values(world.places ?? {}).filter(item => isWorkplace(world, item) && runnerOf(item) === house.id).sort((a, b) => a.id.localeCompare(b.id))) {
     const kind = kindOf(world, place)!;
@@ -980,16 +981,58 @@ function bestSource(world: World, house: Household, resource: string): { target:
     const operators = kind.operators ?? 0;
     if (!made || kind.holds.includes(resource) || operators <= 0) continue;
     const inputs = Math.min(1, ...kind.inputs.map(item => (amountOf(place.holdings, item.resource) + amountOf(house.stocks, item.resource)) / item.amount));
-    options.push({ target: place.id, land: false, perWorker: made.amount * inputs * outputFactor(world, place, kind, resource) / operators });
+    options.push({ target: place.id, land: false, perWorker: made.amount * inputs * outputFactor(world, place, kind, resource, season) / operators });
   }
   return options.filter(item => item.perWorker > tolerance).sort((a, b) => b.perWorker - a.perWorker || Number(b.land) - Number(a.land))[0] ?? null;
 }
 /** E31: the food target one worker of this household makes the most food at this season, and the hands that cover its eating. */
 export function subsistenceReserve(world: World, house: Household, hands: number): Reserve | null {
+  // LAW E31 (profile v13): subsistence looks ahead to the lean seasons.
+  if (wave11(world)) return leanReserve(world, house, hands);
   const need = round2(living(world, house).length * foodPerPerson * subsistenceSeasons - Math.max(0, amountOf(house.stocks, foodResource)));
   if (need <= tolerance || hands <= 0) return null;
   const best = bestSource(world, house, foodResource);
   if (!best) return null;
+  return { target: best.target, land: best.land, hands: round2(Math.min(hands, Math.ceil(need / best.perWorker * percentScale) / percentScale)) };
+}
+/**
+ * E31 (Plumbing view fact, wave 11, profile v13): what one worker of this household gathers of a land resource in each
+ * season from spring to winter, at the first zone in its gather order where it grows and is left (the codex's seasonal
+ * yields times the active modifiers), so residents see the lean season coming.
+ */
+export function wildBySeason(world: World, house: Household, resource: string): number[] {
+  const wild = world.codexResources?.[resource];
+  const zone = wild && isLand(world, resource) ? gatherOrder(world, house.zone).find(id => wild.zones.includes(id) && regrown(world, wild, id) > tolerance) : undefined;
+  return Array.from({ length: seasonsPerYear }, (_, season) => wild && zone ? round2(gatherRate(world, wild, zone, season)) : 0);
+}
+/**
+ * E31 (Law, wave 11, profile v13): the food a household must hold when the next season starts so that, with every hand on
+ * its best food target in each later season of the coming year (`subsistenceHorizonSeasons`; the codex's seasonal yields
+ * and spoilage at home), it eats every season until the year comes round. Worked back from the span's end: a season must
+ * start with what it eats and what the season after must start with (grossed up for this season's spoilage), less what all
+ * its hands gather there. Zero when every later season's gathering feeds the household by itself.
+ */
+export function leanCarry(world: World, house: Household, hands: number): number {
+  const season = st(world).clock.season, eats = living(world, house).length * foodPerPerson;
+  const keeps = Math.max(tolerance, 1 - (world.codexResources?.[foodResource]?.spoilage ?? 0));
+  let carry = 0;
+  for (let ahead = subsistenceHorizonSeasons - 1; ahead >= 1; ahead--) {
+    const perWorker = bestSource(world, house, foodResource, (season + ahead) % seasonsPerYear)?.perWorker ?? 0;
+    carry = Math.max(0, carry / keeps + eats - hands * perWorker);
+  }
+  return round2(carry);
+}
+/**
+ * E31 (Law, wave 11, profile v13): the hands on the household's best food target this season that cover this season's
+ * eating and leave, after spoilage, the food it must carry into the next season (`leanCarry`), less the food it holds.
+ */
+function leanReserve(world: World, house: Household, hands: number): Reserve | null {
+  if (hands <= 0) return null;
+  const best = bestSource(world, house, foodResource);
+  if (!best) return null;
+  const keeps = Math.max(tolerance, 1 - (world.codexResources?.[foodResource]?.spoilage ?? 0));
+  const need = round2(living(world, house).length * foodPerPerson + leanCarry(world, house, hands) / keeps - Math.max(0, amountOf(house.stocks, foodResource)));
+  if (need <= tolerance) return null;
   return { target: best.target, land: best.land, hands: round2(Math.min(hands, Math.ceil(need / best.perWorker * percentScale) / percentScale)) };
 }
 /**
@@ -1247,7 +1290,8 @@ function advanceSeason(ctx: Ctx) {
       }
       // LAW E11 (fallback until residents' terms say who deposits): owners keep a buffer at home and store the rest in their own places.
       for (const id of codexResourceIds(draft)) {
-        const keep = id === foodResource ? members * foodPerPerson * householdBufferSeasons : 0;
+        // LAW E31 (profile v13): a household keeps at home at least the food it must carry into the lean seasons.
+        const keep = id === foodResource ? Math.max(members * foodPerPerson * householdBufferSeasons, wave11(draft) ? leanCarry(draft, house, workers.get(house.id) ?? 0) : 0) : 0;
         if (!draft.codexResources![id].spoilage) continue;
         for (const place of storesFor(draft, house.id, id)) {
           const surplus = amountOf(house.stocks, id) - keep;

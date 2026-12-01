@@ -31,7 +31,7 @@ async function liveRun(setup = grainStoreSetup, steps = 6) {
   return log;
 }
 
-test('every settlement call carries a prompt-cache key: residents by person, world calls by shape; the default effort is unchanged', async () => {
+test('every settlement call carries a prompt-cache key: residents by person, world calls by shape; world calls keep low effort', async () => {
   assert.equal(maxParallel, 32);
   assert.equal(settlementConcurrency, 32);
   const log = await liveRun();
@@ -44,7 +44,10 @@ test('every settlement call carries a prompt-cache key: residents by person, wor
   assert.equal(cacheKey('resident_turn', 'ari'), people.get('ari'));
   const world = log.filter(entry => entry.name === shapeName('world_ruling'));
   assert.ok(world.length && world.every(entry => entry.cacheKey === 'civ:world_ruling'));
-  assert.ok(log.filter(entry => entry.name !== 'civil_probe_v1').every(entry => entry.effort === 'low'), 'no reasoning setting: low effort as before');
+  // Wave 11: a new live run records hybrid residents (low or none per turn); world calls keep low, and a run recorded without a setting keeps low.
+  assert.ok(log.filter(entry => entry.name !== 'civil_probe_v1' && entry.name !== shapeName('resident_turn')).every(entry => entry.effort === 'low'), 'world calls: low as before');
+  assert.ok(residents.every(entry => entry.effort === 'low' || entry.effort === 'none'));
+  assert.equal(callEffort({ settlement: grainStoreSetup } as unknown as Run, { cls: 'resident', effort: 'low' }), 'low', 'no setting recorded: low as before');
 });
 
 test('a run’s reasoning setting lowers a purpose class to none; residents recorded above low keep their effort', async () => {

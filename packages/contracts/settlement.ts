@@ -193,9 +193,12 @@ export const settlementModelsSchema = z.strictObject({
   /** Wave 10: the model for a resident turn whose only business is replying to routine threads (absent: `resident`). A model needs a pinned rate (provider `rateTable`) to be called. */
   reply: z.string().min(1).max(80).optional(),
 });
-/** Wave 10: reasoning effort per purpose class, for live runs only (replay never calls). Absent: the person's recorded effort (low) for residents, low for world calls. */
+/**
+ * Wave 10: reasoning effort per purpose class, for live runs only (replay never calls). Absent: the person's recorded effort (low) for residents, low for world calls.
+ * Wave 11: `hybrid` (residents and replies; the default recorded on new live runs) sends low reasoning when the turn's business is high-stakes and none otherwise.
+ */
 export const settlementReasoningSchema = z.strictObject({
-  resident: z.enum(['none', 'low']).optional(), reply: z.enum(['none', 'low']).optional(), world: z.enum(['none', 'low']).optional(), narrator: z.enum(['none', 'low']).optional(),
+  resident: z.enum(['none', 'low', 'hybrid']).optional(), reply: z.enum(['none', 'low', 'hybrid']).optional(), world: z.enum(['none', 'low']).optional(), narrator: z.enum(['none', 'low']).optional(),
 });
 export type SettlementReasoning = z.infer<typeof settlementReasoningSchema>;
 export type SettlementModels = z.infer<typeof settlementModelsSchema>;
@@ -636,7 +639,9 @@ export type Governor = {
 
 // ---------------------------------------------------------------- scene input
 
-export type CallResult<T> = { value?: T; error?: string; attempts: number[]; source: 'provider' | 'scripted' };
+export type CallResult<T> = { value?: T; error?: string; attempts: number[]; source: 'provider' | 'scripted';
+  /** Wave 11: the reasoning effort the live call was sent with, and under hybrid reasoning the stakes that earned it low (the engine never reads them; replay is unaffected). */
+  effort?: 'none' | 'low' | 'medium' | 'high'; stakes?: string[] };
 export type BudgetNote = {
   thrift: boolean; era: number;
   /** Resident calls this season may make (pacing governor). Absent for unpaced runs. */

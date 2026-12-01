@@ -63,7 +63,9 @@ export function importRecording(store: Store, document: unknown) {
 
 // ---------------------------------------------------------------- settlement-v1 exports
 
-const call = <T extends z.ZodType>(value: T) => z.strictObject({ value: value.optional(), error: z.string().max(2000).optional(), attempts: z.array(z.number().int().positive()).max(16), source: z.enum(['provider', 'scripted']) });
+const call = <T extends z.ZodType>(value: T) => z.strictObject({ value: value.optional(), error: z.string().max(2000).optional(), attempts: z.array(z.number().int().positive()).max(16), source: z.enum(['provider', 'scripted']),
+  // Wave 11: the effort a live call was sent with, and the stakes behind a hybrid low (recorded only; the engine never reads them).
+  effort: z.enum(['none', 'low', 'medium', 'high']).optional(), stakes: z.array(z.string().max(200)).max(16).optional() });
 const settlementInput = z.strictObject({
   kind: z.enum(['round', 'season']),
   // Live shapes, or the frozen rules '3' shapes for older exports.

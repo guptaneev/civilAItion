@@ -17,6 +17,7 @@ import { budgetConfig, defaultCallCost, eraStatus, planCall, seasonAllowance } f
 import type { Category } from '../../packages/sim/settlement-budget.ts';
 import { placeHistory, placesAt, threadTranscript } from '../../packages/sim/settlement-history.ts';
 import { residentEffort } from '../../packages/sim/settlement-people.ts';
+import { residentStakes, threadOfReason } from './settlement-stakes.ts';
 import { narratorInstructions, residentTurnInstructions, worldRulingInstructions, worldTurnInstructions } from '../../packages/sim/settlement-views.ts';
 import { buildMoment, codexAt, erasAt, forkOptions, markerOf, momentEvents, momentTouches, parseHardcodedRules, peopleAt } from '../../packages/sim/settlement-read.ts';
 import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/sim/settlement-read.ts';
@@ -50,20 +51,28 @@ export const defaultModels: SettlementModels = { resident: model, world: model, 
  * whose only business is replying to routine threads is a `reply`; other resident turns are `resident`.
  */
 type CallClass = 'resident' | 'reply' | 'world' | 'narrator';
-type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; effort?: Effort; cls: CallClass; cacheKey: string; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
+type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; effort?: Effort; cls: CallClass; cacheKey: string;
+  /** Wave 11: the high-stakes reasons in a resident's business (`residentStakes`); hybrid reasoning sends low for them, none otherwise. */
+  stakes?: string[]; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
 export type StepResult = { revision: number; blocked: boolean; reason?: string };
 /** Wave 10: the prompt-cache key for a call: its shape, and for residents the person (their calls share the most prefix). */
 export const cacheKey = (shape: SettlementShape, person?: string) => 'civ:' + shape + (person ? ':' + digest(person).slice(0, 12) : '');
 /**
- * Wave 10: the reasoning effort a call is sent with. A run's `reasoning` setting (live only; absent by default) may lower a
- * purpose class to `none`; a resident whose recorded effort is above low keeps it. Without the setting: the person's
- * recorded effort for residents (absent: low) and low for world calls, as before.
+ * Wave 10: the reasoning effort a call is sent with. A run's `reasoning` setting (live only) may lower a purpose class to
+ * `none`; a resident whose recorded effort is above low keeps it. Without the setting: the person's recorded effort for
+ * residents (absent: low) and low for world calls, as before.
+ * Wave 11: `hybrid` (residents and replies; recorded on new live runs by default) sends low when the turn's business is
+ * high-stakes (`residentStakes`) and none otherwise.
  */
-export function callEffort(run: Run, request: Pick<Request, 'cls' | 'effort'>): Effort | undefined {
+export function callEffort(run: Run, request: Pick<Request, 'cls' | 'effort' | 'stakes'>): Effort | undefined {
   const setting = run.settlement?.reasoning?.[request.cls] ?? (request.cls === 'reply' ? run.settlement?.reasoning?.resident : undefined);
   if (!setting || request.effort && request.effort !== 'low') return request.effort;
+  // PLUMBING B3 (wave 11): hybrid reasoning spends reasoning where decisions shape the society.
+  if (setting === 'hybrid') return request.stakes?.length ? 'low' : 'none';
   return setting;
 }
+/** Wave 11: the reasoning setting recorded on a new live run: hybrid residents unless the setup names one. */
+export const defaultReasoning = (setup: SettlementSetup): SettlementSetup['reasoning'] => ({ resident: 'hybrid', ...setup.reasoning });
 
 export class SettlementRunner {
   store: Store;
@@ -128,7 +137,9 @@ export class SettlementRunner {
     const models = { ...defaultModels, ...setup.models };
     // Wave 10: a reply model is only worth naming when its spend can be reserved (a pinned rate); else every reply would be refused.
     if (models.reply && !rateTable[models.reply]) throw new StoreError('invalid_setup', 'No rate is pinned for the reply model ' + models.reply + '; pin its rate in the provider first.');
-    return this.store.create({ ...input, engine: 'settlement-v1', settlement: setup, protocol: settlementProtocol, models, ...(spendCap === undefined ? {} : { spendCap }) },
+    // Wave 11: new live runs record hybrid resident reasoning unless the setup names a setting (scripted runs never call).
+    const recorded = input.mode === 'live' ? { ...setup, reasoning: defaultReasoning(setup) } : setup;
+    return this.store.create({ ...input, engine: 'settlement-v1', settlement: recorded, protocol: settlementProtocol, models, ...(spendCap === undefined ? {} : { spendCap }) },
       [baseline(currentEngine.initialSettlement(input.seed, setup))]);
   }
   complete(run: Run, head: Scene): boolean { return engineFor(head.state).settlementComplete(head.state) || run.head >= settlementSceneLimit; }
@@ -161,13 +172,14 @@ export class SettlementRunner {
       instructions: compilerInstructionsFor(world), view: engine.compileView(world, request.rule), category: { kind: 'normal' as const }, cls: 'world' as const, cacheKey: cacheKey('rule_compile'),
       slot: input => input.compilations?.[request.key], save: (input, result) => { input.compilations = { ...input.compilations, [request.key]: result as CallResult<RuleCompile> }; } }));
     if (plan.kind === 'round') return [...compilations, ...plan.turns.map((turn): Request => {
-      const contested = turn.reasons.map(reason => /thread ([\w:-]+)/.exec(reason)?.[1]).find(id => id && world.threads?.[id]?.tier === 'contested');
+      // Wave 11: thread ids are read without the colon that starts the topic (the old pattern kept it, so no thread was found).
+      const contested = turn.reasons.map(threadOfReason).find(id => id && world.threads?.[id]?.tier === 'contested');
       // Succession, handovers and coming of age draw on the exempt pool.
       const category: Category = turn.reasons.some(reason => /succession|heir|hand over|came of age|now hold seat/i.test(reason)) ? { kind: 'exempt' } : contested ? { kind: 'crisis', id: contested } : { kind: 'normal' };
       // Stream B (L4): the reasoning effort recorded on the person (absent: low).
-      const routineReplies = turn.reasons.length > 0 && turn.reasons.every(reason => { const id = /^Reply in thread ([\w:-]+)/.exec(reason)?.[1]; return !!id && world.threads?.[id]?.tier === 'routine'; });
+      const routineReplies = turn.reasons.length > 0 && turn.reasons.every(reason => { const id = reason.startsWith('Reply in thread ') ? threadOfReason(reason) : null; return !!id && world.threads?.[id]?.tier === 'routine'; });
       return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category, effort: engine.rules === currentEngine.rules ? residentEffort(world, turn.person) : undefined,
-        cls: routineReplies ? 'reply' as const : 'resident' as const, cacheKey: cacheKey('resident_turn', turn.person),
+        cls: routineReplies ? 'reply' as const : 'resident' as const, cacheKey: cacheKey('resident_turn', turn.person), stakes: residentStakes(world, turn),
         slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = result; } };
     })];
     const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: instructions.ruling, view: rulingView(world, request),
@@ -239,8 +251,11 @@ export class SettlementRunner {
         return;
       }
       const chosen = request.cls === 'reply' ? models.reply ?? models.resident : request.cls === 'resident' ? models.resident : request.cls === 'narrator' ? models.narrator : models.world;
+      const effort = callEffort(run, request);
       const result = await this.provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
-        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort: callEffort(run, request), cacheKey: request.cacheKey });
+        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort, cacheKey: request.cacheKey });
+      // Wave 11: the effort sent (absent: low) is recorded with the result, and under hybrid the stakes that earned low.
+      const sent = { effort: effort ?? 'low', ...(effort === 'low' && run.settlement?.reasoning?.resident === 'hybrid' && request.stakes?.length ? { stakes: request.stakes } : {}) };
       if (!result.ok && !result.attempts.length && blocking.includes(result.code)) {
         blocked ??= result.detail;
         // A call refused because the step lost its lease (the viewer paused or left) is a viewer pause, not a provider fault.
@@ -253,7 +268,7 @@ export class SettlementRunner {
         pause ??= 'provider';
         return;
       }
-      request.save(input, (result.ok ? { value: result.value, attempts: result.attempts, source: 'provider' } : { error: result.detail, attempts: result.attempts, source: 'provider' }) as CallResult<never>);
+      request.save(input, (result.ok ? { value: result.value, attempts: result.attempts, source: 'provider', ...sent } : { error: result.detail, attempts: result.attempts, source: 'provider', ...sent }) as CallResult<never>);
       save();
     }));
     if (blocked || !permit()) {

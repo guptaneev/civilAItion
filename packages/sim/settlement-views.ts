@@ -7,11 +7,15 @@ import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
 import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
 import { describeCompiled, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10 } from './settlement-world.ts';
-import { allocateLabour, correctionResources, economyTotals, eventCeiling, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, placeLife, regrown, repairTreadmill, shelterCapacity } from './settlement-economy.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11 } from './settlement-world.ts';
+import { allocateLabour, correctionResources, economyTotals, eventCeiling, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
 import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
+import type { LabourOption } from '../contracts/settlement.ts';
+
+/** Wave 11 (Plumbing view order, profile v13): the land food target first, then the rest in labourOptions' order. */
+const foodFirst = (options: LabourOption[]) => [...options.filter(item => item.kind === 'resource' && item.target === foodResource), ...options.filter(item => !(item.kind === 'resource' && item.target === foodResource))];
 
 // Fixed-size views. Every list is capped so a view stays well under the 40 KB provider cap.
 
@@ -121,10 +125,15 @@ export function residentView(world: World, request: TurnRequest) {
       hands: round2(handsOf(world, house)),
       /** Wave 5 (E31, profile v7): hands that go to food before the plan places the rest this season (enough to cover next season's eating, less the food held). */
       ...(wave5Consistency(world) ? { handsToFoodFirst: plan.subsistence ?? 0 } : {}),
+      /** Wave 11 (E31, profile v13): the food the household must hold when next season starts to eat through the lean seasons of the coming year with every hand on food; handsToFoodFirst gathers it. */
+      ...(wave11(world) ? { foodToCarryForLeanSeasons: leanCarry(world, house, handsOf(world, house)) } : {}),
       /** Wave 8 (E37, profile v10): hands working this season toward an agreed project stalled for materials, before the plan places the rest: the project, what it waits on, and where those hands go. */
       ...(wave8(world) ? { handsToAgreedProjects: plan.agreed ? { hands: plan.agreed.hands, project: world.settlementProjects![plan.agreed.project].object, waitingOn: plan.agreed.resource,
         work: plan.agreed.land ? 'gathering ' + (world.codexResources?.[plan.agreed.target]?.name ?? plan.agreed.target) : 'working ' + (world.places?.[plan.agreed.target]?.name ?? plan.agreed.target) + ' (' + plan.agreed.target + ')' } : null } : {}),
-      labourTargets: labourOptions(world, house.id).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name, perWorkerThisSeason: item.perWorker,
+      // Wave 11 (profile v13): food is listed first, so the view's cap never leaves it out.
+      labourTargets: (wave11(world) ? foodFirst(labourOptions(world, house.id)) : labourOptions(world, house.id)).slice(0, viewCaps.labourTargets).map(item => ({ target: item.target, name: item.name, perWorkerThisSeason: item.perWorker,
+        /** Wave 11 (E31, profile v13): what one worker gathers of food in each season, spring to winter. */
+        ...(wave11(world) && item.kind === 'resource' && item.target === foodResource ? { perWorkerBySeason: wildBySeason(world, house, foodResource) } : {}),
         handsNow: round2((plan.resources[item.target] ?? 0) + (plan.places[item.target] ?? 0)),
         ...(item.kind === 'resource' ? { leftInLand: item.left, regrowsPerSeason: item.regrows, zones: item.zones,
           /** E32 (wave 6, profile v8): what the household holds of it now, and what its own stalled projects need of it in all. */

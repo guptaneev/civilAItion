@@ -122,13 +122,17 @@ test('the resident view has no full codex: only the kinds the person can see, an
   assert.ok(!('codex' in view), 'no codex digest');
   assert.deepEqual(view.kinds.map(kind => kind.id).sort(), visibleKinds(world, 'ari').map(kind => kind.id).sort().slice(0, laws.viewCaps.kinds));
   if (far) assert.ok(!view.kinds.some(kind => kind.id === 'kind:far'), 'a far kind nobody of the household uses is not shown');
-  assert.deepEqual(view.household.labourTargets.map(item => item.target), labourOptions(world, 'h-ari').map(item => item.target).slice(0, laws.viewCaps.labourTargets));
+  // Wave 11 (E31, profile v13): the land food target comes first, the rest in labourOptions' order.
+  const options = labourOptions(world, 'h-ari').map(item => item.target);
+  assert.deepEqual(view.household.labourTargets.map(item => item.target), ['food', ...options.filter(id => id !== 'food')].slice(0, laws.viewCaps.labourTargets));
   // Wave 3 (W3-economy): each target carries what one worker there yields this season as a plain fact, nothing that ranks or advises.
   for (const item of view.household.labourTargets) assert.ok(Object.keys(item).every(key => ['name', 'target', 'perWorkerThisSeason', 'handsNow', 'leftInLand', 'regrowsPerSeason', 'zones', 'workers', 'takesPerSeason',
     // Wave 6 (E32, profile v8): what the household holds of a resource and what its own stalled projects need of it.
     'heldNow', 'yourStalledProjectsNeed',
     // Wave 10 (V3, profile v12): what the household's places take of a resource a year in upkeep.
-    'yourUpkeepPerYear'].includes(key)), 'targets and facts only, nothing that ranks or advises');
+    'yourUpkeepPerYear',
+    // Wave 11 (E31, profile v13): what one worker gathers of food in each season.
+    'perWorkerBySeason'].includes(key)), 'targets and facts only, nothing that ranks or advises');
   assert.doesNotMatch(JSON.stringify(view), /recommend|suggest|should|advice/i);
   assert.ok(Buffer.byteLength(JSON.stringify(view)) < 40_000);
   assert.equal(view.household.youSpeakForIt, true);

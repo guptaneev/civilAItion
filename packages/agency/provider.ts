@@ -230,13 +230,15 @@ export class Provider {
     // and byte-stable (the instructions, then the shape's schema), the per-call view last (`input`). `prompt_cache_key`
     // routes calls that share a prefix to the same cache; the server keys resident calls by person, so a person's calls
     // (instructions plus the start of their own view) stay warm and no one key carries more than a few calls a minute.
-    const body = JSON.stringify({ model: chosen, store: false, instructions, input, reasoning: { effort: kind === 'probe' ? 'none' : options.effort ?? 'low' },
+    const effort: Effort = kind === 'probe' ? 'none' : options.effort ?? 'low';
+    const body = JSON.stringify({ model: chosen, store: false, instructions, input, reasoning: { effort },
       max_output_tokens: shape.max, text: { format: { type: 'json_schema', name: shape.name, strict: true, schema: providerSchema(kind) } },
       ...(options.cacheKey ? { prompt_cache_key: options.cacheKey.slice(0, 64) } : {}) });
     const authorized = () => generation === this.generation && permit();
     const reserve = shape.purpose ? settlementReserve(Buffer.byteLength(body), shape.max, rate)
       : Math.ceil((Buffer.byteLength(body) + 1024) * rates.input + shape.max * rates.output);
-    const meta = { model: chosen, bucket: options.bucket, parallel: options.parallel ? Math.min(maxParallel, Math.max(1, options.parallel)) : undefined };
+    // Wave 11: the effort sent is recorded on the attempt (the ledger's `effort` column), so a run's mix of efforts is visible.
+    const meta = { model: chosen, bucket: options.bucket, parallel: options.parallel ? Math.min(maxParallel, Math.max(1, options.parallel)) : undefined, effort };
     const first = await this.attempt(kind, run, binding, body, authorized, reserve, meta);
     let result = first;
     if (!first.ok && retry && ['rate_limit', 'provider_unavailable'].includes(first.code)) {
@@ -263,7 +265,7 @@ export class Provider {
     if (index >= 0) { this.active++; this.queue.splice(index, 1)[0].resolve(); }
   }
   private async attempt(kind: Inference | 'metadata', run: string | null, binding: string, body: string | undefined, permit: () => boolean, reserve = 0,
-    meta: { model?: string; bucket?: string; parallel?: number } = {}): Promise<Result<unknown>> {
+    meta: { model?: string; bucket?: string; parallel?: number; effort?: Effort } = {}): Promise<Result<unknown>> {
     const declared = kind === 'metadata' ? undefined : shapeInfo(kind).purpose;
     const purpose: Purpose = declared ?? (kind === 'smoke_inbox' || kind === 'emergent_resident' || kind === 'collaborative_resident' || kind === 'chronicle_resident' || kind === 'society_resident'
       ? 'resident' : kind === 'interpretation' ? 'referee' : kind as Purpose);
@@ -276,7 +278,7 @@ export class Provider {
       const key = this.key;
       if (!key) return error('disconnected');
       let id: number;
-      try { id = this.store.reserve(run, purpose, binding, reserve, { model: chosen, bucket: meta.bucket }); }
+      try { id = this.store.reserve(run, purpose, binding, reserve, { model: chosen, bucket: meta.bucket, effort: meta.effort }); }
       catch (failure) {
         return failure instanceof StoreError ? error(failure.code, [], undefined, undefined, failure.message) : error('storage');
       }

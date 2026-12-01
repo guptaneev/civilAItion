@@ -36,7 +36,7 @@ export type StudyOptions = {
   retryMs?: number;
   /** Replay-verify each run at the end (default true). */
   verify?: boolean;
-  /** Wave 10: per-purpose reasoning for live calls (absent: as recorded per person, low). An A/B arm for `none`, never a default. */
+  /** Wave 10: per-purpose reasoning for live calls. Absent: the server's default for new live runs (wave 11: hybrid residents, low world calls). */
   reasoning?: SettlementSetup['reasoning'];
   /** Wave 10: a model for turns that only reply to routine threads (needs a pinned rate in the provider). */
   replyModel?: string;
@@ -298,11 +298,12 @@ export async function runSettlementStudy(options: StudyOptions) {
   } catch (error) { throw lockedError(error, options.database); } finally { await built.app.close(); }
 }
 
-/** `--reasoning resident=none,reply=none`: per-purpose reasoning for live calls (wave 10). */
+/** `--reasoning resident=none,reply=none`: per-purpose reasoning for live calls (wave 10). Wave 11: residents and replies may also be `hybrid`. */
 export function parseReasoning(text: string | undefined): SettlementSetup['reasoning'] {
   if (!text) return undefined;
   const entries = text.split(',').map(item => item.trim()).filter(Boolean).map(item => item.split('=').map(part => part.trim()));
-  for (const [purpose, effort] of entries) if (!['resident', 'reply', 'world', 'narrator'].includes(purpose) || !['none', 'low'].includes(effort)) throw new Error('--reasoning takes purpose=effort pairs: resident, reply, world or narrator; none or low.');
+  for (const [purpose, effort] of entries) if (!['resident', 'reply', 'world', 'narrator'].includes(purpose) || !['none', 'low', ...(['resident', 'reply'].includes(purpose) ? ['hybrid'] : [])].includes(effort))
+    throw new Error('--reasoning takes purpose=effort pairs: resident, reply, world or narrator; none or low (hybrid for resident and reply).');
   return Object.fromEntries(entries) as SettlementSetup['reasoning'];
 }
 /** A clear message for a database another process (usually `npm run dev`) holds. */

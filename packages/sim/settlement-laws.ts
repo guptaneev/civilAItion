@@ -285,6 +285,12 @@ export const wave9ProfileVersion = 11;
  */
 export const wave10ProfileVersion = 12;
 /**
+ * Wave 11 (Plumbing, version switch): runs recorded from this behavior-profile version on use the wave-11 rules (E31 looks
+ * ahead to the lean seasons: households gather and keep the food they will eat until gathering can feed them again), so
+ * older saves replay unchanged. Gate any behaviour change of wave 11 on `wave11(world)` in `settlement-world.ts`.
+ */
+export const wave11ProfileVersion = 13;
+/**
  * P13 (Law fallback, wave 9; profile v11 on): residents found households first (any adult without a seat may start one with
  * `move_household`, taking a partner from any household and their young children). Only when a household has held more
  * than `overShelter` times its shelter, and at least `minPeople` people, for `years` years in a row with nobody leaving it by
@@ -364,6 +370,14 @@ export const stallFacts = { spareHouseholds: 3, birthYears: 5 };
  * `settlement.fallbacks.E31` when it changes an allocation (the plan alone would have put fewer hands on food).
  */
 export const subsistenceSeasons = 1;
+/**
+ * E31 (Law, wave 11; profile v13 on): how far subsistence looks ahead, in seasons (a year). Before the plan places its hands,
+ * enough go to food that the household, with every hand on its best food target in each later season of this span (the
+ * codex's seasonal yields, spoilage at home), eats every season of it: this season's eating plus the food it must carry
+ * into the next season, less what it holds. Live v12 runs went short in 80 to 88% of years beside full wild food pools:
+ * one season's cover left nothing put by for winter, when one worker gathers half or less of a summer's food.
+ */
+export const subsistenceHorizonSeasons = seasonsPerYear;
 /**
  * A15 (Plumbing, wave 3): a proposed agreement or custom whose parties are the same households as one in force and whose
  * words mostly match it (at least this share of content words in common, Jaccard) is recorded as reaffirming that one,

@@ -4,7 +4,7 @@ import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Plac
 import { seedNumber } from '../scenarios/index.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, repairNeededBelow,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, repairNeededBelow,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -85,6 +85,8 @@ export const wave8 = (world: World) => Number(world.settlement?.profile?.version
 export const wave9 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave9ProfileVersion;
 /** Wave 10 (Plumbing): runs on profile v12 and later use the wave-10 rules (`wave10ProfileVersion`). */
 export const wave10 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave10ProfileVersion;
+/** Wave 11 (Plumbing): runs on profile v13 and later use the wave-11 rules (`wave11ProfileVersion`): E31 looks ahead to the lean seasons. */
+export const wave11 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave11ProfileVersion;
 /** P14: whether a person's skill `name` is one a kind names (names match when one contains the other, as A10's `bestSkill` reads them). */
 export const skillNamed = (name: string, skills: string[]) => skills.some(skill => { const a = name.toLowerCase(), b = skill.toLowerCase(); return a === b || a.includes(b) || b.includes(a); });
 /**

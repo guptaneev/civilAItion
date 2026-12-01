@@ -11,10 +11,13 @@ import type { World } from '../../packages/contracts/index.ts';
 export const targetResidentCalls = 15;
 export type AttemptRow = { purpose: string; binding: string; status: string; elapsed: number | null;
   /** Wave 10: tokens, when the ledger has them (input, of which cached; output, of which reasoning). */
-  input?: number | null; cached?: number | null; output?: number | null; reasoning?: number | null };
+  input?: number | null; cached?: number | null; output?: number | null; reasoning?: number | null;
+  /** Wave 11: the reasoning effort the call was sent with, when the ledger records it. */
+  effort?: string | null };
 /** Reads the token columns of an attempts-ledger row (absent or null: unknown). */
 export const tokenColumns = (row: Record<string, unknown>) => ({ input: row.input === null || row.input === undefined ? null : Number(row.input), cached: row.cached === null || row.cached === undefined ? null : Number(row.cached),
-  output: row.output === null || row.output === undefined ? null : Number(row.output), reasoning: row.reasoning === null || row.reasoning === undefined ? null : Number(row.reasoning) });
+  output: row.output === null || row.output === undefined ? null : Number(row.output), reasoning: row.reasoning === null || row.reasoning === undefined ? null : Number(row.reasoning),
+  effort: typeof row.effort === 'string' ? row.effort : null });
 export type LatencyStats = { calls: number; failed: number; p50: number; p90: number; mean: number; max: number };
 export type SceneShape = { scene: number; kind: 'round' | 'season'; classes: string[]; slowest: number };
 
@@ -27,14 +30,14 @@ export function quantile(sorted: number[], q: number) {
 /** The scene a call belongs to, from its binding (`s<scene>:turn:<person>`, `s<scene>:ruling:…`, `s<scene>:world-turn`). */
 export const sceneOf = (binding: string) => { const match = /^s(\d+):/.exec(binding); return match ? Number(match[1]) : null; };
 /**
- * A call's latency class: residents by their recorded reasoning effort (low when none is recorded), world calls by
+ * A call's latency class: residents by the effort the call was sent with (wave 11 ledgers), else their recorded reasoning effort (low when none is recorded), world calls by
  * shape (ruling, world turn, rule compile, founding), then narrator and anything else by purpose.
  */
 export function latencyClass(row: AttemptRow, world?: World) {
   const binding = row.binding;
   if (binding.includes(':turn:')) {
     const person = binding.slice(binding.indexOf(':turn:') + ':turn:'.length);
-    return 'resident:' + (world?.people?.[person]?.agency?.style?.effort ?? 'low');
+    return 'resident:' + (row.effort ?? world?.people?.[person]?.agency?.style?.effort ?? 'low');
   }
   if (binding.includes(':ruling:')) return 'world:ruling';
   if (binding.endsWith(':world-turn')) return 'world:turn';
@@ -55,6 +58,14 @@ export function latencyStats(rows: AttemptRow[], world?: World): Record<string, 
     return [key, { calls: items.length, failed: items.filter(item => item.status !== 'accepted').length, p50: round(quantile(values, .5)), p90: round(quantile(values, .9)),
       mean: round(values.reduce((sum, value) => sum + value, 0) / values.length), max: round(values.at(-1)!) }];
   }));
+}
+/** Wave 11: resident calls by the effort they were sent with (ledgers that record it), and the share at each. Null when none is recorded. */
+export function residentEfforts(rows: AttemptRow[]) {
+  const residents = rows.filter(row => row.binding.includes(':turn:') && row.effort);
+  if (!residents.length) return null;
+  const counts: Record<string, number> = {};
+  for (const row of residents) counts[row.effort!] = (counts[row.effort!] ?? 0) + 1;
+  return { calls: residents.length, counts, shares: Object.fromEntries(Object.entries(counts).map(([effort, count]) => [effort, round(count / residents.length, 3)])) };
 }
 /** Every scene that made calls: its kind (a round of resident turns, or a season's world calls), its calls' classes and its slowest call. */
 export function sceneShapes(rows: AttemptRow[], world?: World): SceneShape[] {
@@ -114,7 +125,7 @@ export function wallClock(rows: AttemptRow[], years: number, options: { world?: 
   }
   const roundsPerYear = rounds.length / Math.max(years, .25);
   return {
-    classes: latencyStats(rows, world),
+    classes: latencyStats(rows, world), efforts: residentEfforts(rows),
     scenes: { rounds: rounds.length, seasonScenes: seasonScenes.length, roundsPerYear: round(roundsPerYear), roundsPerSeason: options.seasons ? round(rounds.length / options.seasons) : null,
       callsPerRound: round(callsPerRound), maxCallsInFlight: Math.max(0, ...shapes.map(shape => shape.classes.length)) },
     minutes: { rounds: round(rounds.reduce((sum, shape) => sum + shape.slowest, 0) / 60, 1), seasons: round(seasonScenes.reduce((sum, shape) => sum + shape.slowest, 0) / 60, 1) },
@@ -183,6 +194,7 @@ export function readableWallClock(value: WallClock, tokens?: ReturnType<typeof t
     '  wall clock: ' + value.scenes.rounds + ' round scenes (' + value.scenes.roundsPerYear + '/year, ' + value.scenes.callsPerRound + ' calls each, at most ' + value.scenes.maxCallsInFlight + ' in flight) take ' + value.minutes.rounds + ' min, ' +
       value.scenes.seasonScenes + ' season scenes ' + value.minutes.seasons + ' min; per century: measured ' + c.measured + ', projected ' + c.projected + ', all residents low ' + c.allLow +
       (c.atTarget === null ? '' : ', at ' + c.targetResidentCalls + ' resident calls/year (low) ' + c.atTarget) + ' min',
+    ...(value.efforts ? ['  resident reasoning: ' + Object.entries(value.efforts.counts).sort((a, b) => b[1] - a[1]).map(([effort, count]) => effort + ' ' + count + ' (' + Math.round(value.efforts!.shares[effort] * 100) + '%)').join(', ') + ' of ' + value.efforts.calls + ' calls'] : []),
     ...(tokens && Object.keys(tokens).length ? ['  tokens: ' + Object.entries(tokens).map(([purpose, item]) => purpose + ' in ' + item.input + ' (cached ' + Math.round(item.cachedShare * 100) + '%, ' + Math.round(item.callsHit * 100) + '% of calls hit, prefix ' + item.prefix + ') out ' + item.output + ' (reasoning ' + item.reasoning + ')').join('; ')] : []),
     ...(projections ? ['  projected per century: as measured ' + projections.measured + ', residents without reasoning ' + projections.residentNoReasoning + ', resident output 30% shorter ' + projections.residentShorterOutput +
       ' min (' + projections.fit.fixed + ' s + ' + Math.round(projections.fit.perToken * 1000 * 100) / 100 + ' ms a token)'] : [])];

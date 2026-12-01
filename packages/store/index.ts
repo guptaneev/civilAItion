@@ -79,6 +79,8 @@ export class Store {
   private written = new Map<string, { number: number; hash: string; state: World }>();
   /** Whether the scene table has the keyframe column (a version 1 database opened read-only does not). */
   private keyframes = true;
+  /** Wave 11: whether the attempts ledger has the effort column (older read-only databases may not). */
+  private efforts = true;
   readonly readOnly: boolean;
 
   /** `readOnly` opens an existing database without migrating or writing anything (for re-scoring saved studies). */
@@ -90,6 +92,7 @@ export class Store {
       const version = this.get('PRAGMA user_version')?.user_version;
       if (version !== 1 && version !== 2) throw new Error('Unsupported civilAItion database version.');
       this.keyframes = this.all('PRAGMA table_info(scenes)').some(row => row.name === 'keyframe');
+      this.efforts = this.all('PRAGMA table_info(attempts)').some(row => row.name === 'effort');
       return;
     }
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -130,6 +133,8 @@ export class Store {
     const columns = new Set(this.all('PRAGMA table_info(attempts)').map(row => String(row.name)));
     if (!columns.has('reasoning')) this.db.exec('ALTER TABLE attempts ADD COLUMN reasoning INTEGER');
     if (!columns.has('bucket')) this.db.exec('ALTER TABLE attempts ADD COLUMN bucket TEXT');
+    // Wave 11: the reasoning effort a call was sent with (live calls only; replay never calls).
+    if (!columns.has('effort')) this.db.exec('ALTER TABLE attempts ADD COLUMN effort TEXT');
     this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
       requestLimits.installation, requestLimits.spend);
   }
@@ -321,7 +326,7 @@ export class Store {
     return Object.fromEntries(this.all("SELECT purpose, COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend, count(*) AS calls FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=? GROUP BY purpose", lineage)
       .map(row => [String(row.purpose), { spend: Number(row.spend), calls: Number(row.calls) }]));
   }
-  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string } = {}) {
+  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string; effort?: string } = {}) {
     return this.transaction(() => {
       const budget = this.usage(run);
       if (!budget.remaining || (budget.run && budget.run.attempted >= budget.run.limit)) throw new StoreError('request_budget', 'The request allowance is exhausted.');
@@ -341,8 +346,8 @@ export class Store {
           : (purpose === 'resident' ? Math.max(82, Math.ceil(saved.cap * .82)) : Math.max(10, Math.ceil(saved.cap / 10)));
         if (used >= limit) throw new StoreError('purpose_budget', 'The run’s allowance for this request purpose is exhausted.');
       }
-      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket) VALUES (?,?,?,?,?,?,?,?)',
-        budget.period, run, purpose, binding, options.model ?? model, reserve, 'started', options.bucket ?? null).lastInsertRowid);
+      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket,effort) VALUES (?,?,?,?,?,?,?,?,?)',
+        budget.period, run, purpose, binding, options.model ?? model, reserve, 'started', options.bucket ?? null, options.effort ?? null).lastInsertRowid);
     });
   }
   cancelUnsent(id: number) { this.write("DELETE FROM attempts WHERE id=? AND status='started'", id); }
@@ -374,7 +379,7 @@ export class Store {
       metadata: purposes.metadata ?? 0, confirmed, reserved, spendLimit, tokens, purposes, run: runUsage };
   }
   attemptsForRun(run: string) {
-    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket FROM attempts WHERE run=? ORDER BY id', run);
+    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket' + (this.efforts ? ',effort' : '') + ' FROM attempts WHERE run=? ORDER BY id', run);
   }
   attempts(through = Number(this.budget().id)) {
     return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,cost,elapsed FROM attempts WHERE period=? ORDER BY id', through);
