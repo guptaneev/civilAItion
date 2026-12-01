@@ -1,12 +1,12 @@
 import { Activity, CircleAlert, CircleCheck, Clock3, GitFork, KeyRound, Plus, Settings2, X, Zap } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SettlementSetup } from '../../packages/contracts/settlement.ts';
-import { settlementFounders, settlementOptions, settlementScenarios } from './api.ts';
+import { isPublic, settlementFounders, settlementOptions, settlementScenarios } from './api.ts';
 import type { SettlementOptions } from './api.ts';
 import { ScenarioPicker } from './ScenarioPicker.tsx';
 import type { Scenario } from '../../packages/contracts/settlement.ts';
 import { FounderEditor } from './FounderEditor.tsx';
-import { rememberedKey } from './ownKey.ts';
+import { keyRemembering, rememberedKey } from './ownKey.ts';
 import { buildSettlementSetup, checkSettlementSetup, draftFrom } from './settlement.ts';
 import type { SettlementDraft } from './settlement.ts';
 import type { ChronicleSetup, Connector, EmergentSetup, EngineProfile, Mode, Projection, Resident, RouteClosure, Run, Site, SocietyExperiment, Usage, Variant, WorldPolicy } from '../../packages/contracts/index.ts';
@@ -178,17 +178,23 @@ export function ProviderDialog({ connector, usage, close, command, smoke, busy, 
   const [costCap, setCostCap] = useState(5);
   const [runCap, setRunCap] = useState<number | null>(null);
   const ready = connector?.state === 'ready';
+  // Public (hosted) mode: the visitor's own key for this tab's session, with a dollar cap they choose; nothing is remembered.
+  const hosted = isPublic();
+  const visitor = (usage as (Usage & { visitor?: { spent: number; spendCap: number; maxSpendCap: number } }) | null)?.visitor;
+  const [spendCap, setSpendCap] = useState(visitor ? visitor.spendCap / 1e6 : 2);
   return <Modal title="OpenAI connection" icon={KeyRound} close={close} error={error}>
     <div className={'connection-state' + (ready ? ' ready' : '')}>{ready ? <CircleCheck size={18}/> : <KeyRound size={18}/>}<div><strong>{connector ? label(connector.state) : 'Loading connector'}</strong><p>{connector?.detail}</p>{connector?.requestId && <code>{connector.requestId}</code>}{connector?.cooldownUntil && <small>Retry after {new Date(connector.cooldownUntil).toLocaleTimeString()}.</small>}</div></div>
     <form onSubmit={event => {
       event.preventDefault();
       const secret = key.trim();
       if (busy || (!secret && connector?.state !== 'disconnected')) return;
-      void command('connect', { secret: secret || null, verify: check, remember }).then(success => { if (success) setKey(''); });
+      void command('connect', { secret: secret || null, verify: check, ...(hosted ? { spendCap: Math.round(spendCap * 1e6) } : { remember }) }).then(success => { if (success) setKey(''); });
     }}>
+      {hosted && <p className="usage-detail">Use your own OpenAI project key. It is sent only to this server, held in memory for this tab's session to make your settlement's calls, and dropped when you disconnect, close the tab, or stay idle. It is never stored, logged or exported, and no one else's runs can use it.</p>}
       <label className="field">Project API key<input type="password" autoComplete="off" spellCheck={false} minLength={8} maxLength={512} placeholder="sk-proj-…" value={key} disabled={busy} onChange={event => setKey(event.target.value)}/></label>
       <label className="check"><input type="checkbox" checked={check} onChange={event => setCheck(event.target.checked)}/> Verify model metadata on Connect</label>
-      <label className="check"><input type="checkbox" checked={remember} onChange={event => { setRemember(event.target.checked); if (!event.target.checked) rememberedKey.clear(); }}/> Remember this key in this browser (stored locally, never exported)</label>
+      {hosted && <label className="field">Spend cap for this session (USD)<input type="number" min={0.01} max={(visitor?.maxSpendCap ?? 50e6) / 1e6} step={0.01} required value={spendCap} disabled={busy} onChange={event => setSpendCap(event.target.valueAsNumber)}/></label>}
+      {keyRemembering() && <label className="check"><input type="checkbox" checked={remember} onChange={event => { setRemember(event.target.checked); if (!event.target.checked) rememberedKey.clear(); }}/> Remember this key in this browser (stored locally, never exported)</label>}
       <div className="provider-actions"><button className="button primary" disabled={busy || (!key.trim() && connector?.state !== 'disconnected')}>Connect</button><button type="button" className="button" disabled={busy || !connector || connector.state === 'disconnected'} onClick={() => void command('test')}>Test connection</button><button type="button" className="button ghost" disabled={busy || !connector || connector.state === 'disconnected'} onClick={() => void command('disconnect')}>Disconnect</button></div>
     </form>
     {smoke && <section className="usage-section">
@@ -199,7 +205,9 @@ export function ProviderDialog({ connector, usage, close, command, smoke, busy, 
       }}>Run smoke test (up to 3 requests)</button>
       {smokeResult && <p className="usage-detail" role="status">{smokeResult}</p>}
     </section>}
-    {usage && <section className="usage-section"><h3><Activity size={15}/> Installation allowance</h3><div className="usage-grid"><div><small>Attempts used</small><strong>{usage.attempted} / {usage.limit}</strong></div><div><small>Estimated spend</small><strong>{dollars(usage.confirmed)} / {dollars(usage.spendLimit)}</strong></div><div><small>Unsettled reserve</small><strong>{dollars(usage.reserved)}</strong></div><div><small>Run requests</small><strong>{usage.run ? usage.run.attempted + ' / ' + usage.run.limit : '—'}</strong></div></div>
+    {hosted && visitor && <section className="usage-section"><h3><Activity size={15}/> Your session's spend</h3><div className="usage-grid"><div><small>Estimated spend</small><strong>{dollars(visitor.spent)} / {dollars(visitor.spendCap)}</strong></div><div><small>Run requests</small><strong>{usage?.run ? usage.run.attempted + ' / ' + usage.run.limit : '—'}</strong></div></div>
+      <p className="usage-detail">Calls stop when they would pass your cap. Model <code>{connector?.model}</code></p></section>}
+    {usage && !hosted && <section className="usage-section"><h3><Activity size={15}/> Installation allowance</h3><div className="usage-grid"><div><small>Attempts used</small><strong>{usage.attempted} / {usage.limit}</strong></div><div><small>Estimated spend</small><strong>{dollars(usage.confirmed)} / {dollars(usage.spendLimit)}</strong></div><div><small>Unsettled reserve</small><strong>{dollars(usage.reserved)}</strong></div><div><small>Run requests</small><strong>{usage.run ? usage.run.attempted + ' / ' + usage.run.limit : '—'}</strong></div></div>
       <p className="usage-detail">{usage.inference} inference · {usage.metadata} metadata. Tokens: {number.format(usage.tokens.input)} input ({number.format(usage.tokens.cached)} cached), {number.format(usage.tokens.output)} output.</p>
       {!!Object.keys(usage.purposes).length && <p className="usage-detail">{Object.entries(usage.purposes).map(([purpose, count]) => label(purpose) + ' ' + count).join(' · ')}</p>}
       {usage.run && usage.run.limit < requestLimits.run && <form className="allowance-form" onSubmit={event => {

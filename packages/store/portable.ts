@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { maxSceneRevision, requestLimits, decisionSchema, emergentSetupSchema, interventionSchema, residentSchema, rulingSchema, variants, worldInterpretationRecordSchema } from '../contracts/index.ts';
-import type { Scene } from '../contracts/index.ts';
+import type { Run, Scene } from '../contracts/index.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { forkChangeSchema, narratorSchema, residentTurnSchema, ruleCompileSchema, settlementSceneLimit, settlementSetupSchema, worldRulingSchema, worldTurnSchema } from '../contracts/settlement.ts';
 import type { SettlementInput } from '../contracts/settlement.ts';
-import { currentEngine, engines } from '../sim/settlement-engine.ts';
+import { currentEngine, engineFor, engines } from '../sim/settlement-engine.ts';
 import { narratorSchemaR3, residentTurnSchemaR3, worldRulingSchemaR3, worldTurnSchemaR3 } from '../sim/settlement-r3/contracts.ts';
 import { validateReviewedProtection } from '../adjudication/protection-rules.ts';
 import { validateRule } from '../adjudication/index.ts';
@@ -91,25 +93,92 @@ const settlementManifest = z.object({
     inputHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), journalHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   })).min(1).max(settlementSceneLimit + 1),
 });
-/** Imports a settlement-v1 export (a recorded starter or a shared run) after replaying every scene and checking its hashes. */
+/**
+ * Imports a settlement-v1 export (a curated recording or a shared run) after replaying every scene and checking its
+ * hashes. Scenes are replayed and written one at a time (keyframes plus patches, wave 7), so a century never holds more
+ * than the scene being checked and the state before it; the whole import is one transaction, so a recording that fails
+ * part-way leaves nothing behind.
+ */
 export function importSettlement(store: Store, document: unknown, options: { id?: string; label?: string; mode?: 'recorded' | 'scripted' } = {}) {
   const file = settlementManifest.parse(document);
   if (file.run.head !== file.scenes.length - 1) throw new Error('The export does not include its stated final scene.');
-  const scenes: Scene[] = [];
   // The schema validates each scene input; replay and the input hash use the input exactly as recorded, since parsing
   // can add defaults or reorder union members (a parsed copy would no longer hash to the recorded input).
   const raw = (document as { scenes: { input: unknown }[] }).scenes;
-  for (const [index, record] of file.scenes.entries()) {
-    if (record.number !== index) throw new Error('The export has a missing or unordered scene.');
-    const input = raw[index].input as Scene['input'] & { settlement?: SettlementInput };
-    // Scene 0 is rebuilt by whichever engine version reproduces the recorded hash (a rules '3' export starts on the frozen engine).
-    const scene = index === 0 ? Object.values(engines).map(engine => baseline(engine.initialSettlement(file.run.seed, file.run.settlement))).find(item => item.hash === record.hash)
-      ?? baseline(currentEngine.initialSettlement(file.run.seed, file.run.settlement)) : runScene(scenes[index - 1].state, index, input).scene;
-    if (scene.hash !== record.hash || scene.minute !== record.minute) throw new Error('Replay does not reproduce scene ' + index + '.');
-    if (record.inputHash && index > 0 && record.inputHash !== digest(input)) throw new Error('Recorded input differs at scene ' + index + '.');
-    if (record.journalHash && record.journalHash !== digest(scene.events)) throw new Error('Replay does not reproduce journal evidence at scene ' + index + '.');
-    scenes.push(scene);
-  }
   const { head: _head, ...run } = file.run;
-  return store.create({ ...run, rules: [], label: options.label ?? (file.run.label + ' (imported)').slice(0, 80), mode: options.mode ?? 'recorded' }, scenes, options.id ? { id: options.id } : {});
+  return store.transaction(() => {
+    let previous: Scene | null = null, created: Run | null = null;
+    for (const [index, record] of file.scenes.entries()) {
+      if (record.number !== index) throw new Error('The export has a missing or unordered scene.');
+      const input = raw[index].input as Scene['input'] & { settlement?: SettlementInput };
+      // Scene 0 is rebuilt by whichever engine version reproduces the recorded hash (a rules '3' export starts on the frozen engine).
+      const scene: Scene = !previous ? Object.values(engines).map(engine => baseline(engine.initialSettlement(file.run.seed, file.run.settlement))).find(item => item.hash === record.hash)
+        ?? baseline(currentEngine.initialSettlement(file.run.seed, file.run.settlement)) : runScene(previous.state, index, input).scene;
+      if (scene.hash !== record.hash || scene.minute !== record.minute) throw new Error('Replay does not reproduce scene ' + index + '.');
+      if (record.inputHash && index > 0 && record.inputHash !== digest(input)) throw new Error('Recorded input differs at scene ' + index + '.');
+      if (record.journalHash && record.journalHash !== digest(scene.events)) throw new Error('Replay does not reproduce journal evidence at scene ' + index + '.');
+      // A curated recording's gallery summary rides on the run record (GET /saves returns it as `run.curation`).
+      const curation = z.object({ summary: z.string().max(600).optional() }).safeParse((document as { curation?: unknown }).curation ?? {});
+      const extra = curation.success && curation.data.summary ? { curation: { summary: curation.data.summary } } : {};
+      if (!created) created = store.create({ ...run, ...extra, rules: [], label: options.label ?? (file.run.label + ' (imported)').slice(0, 80), mode: options.mode ?? 'recorded' } as Parameters<Store['create']>[0], [scene], options.id ? { id: options.id } : {});
+      else store.commit(created.id, scene);
+      previous = scene;
+    }
+    return store.run(created!.id)!;
+  });
+}
+
+// ---------------------------------------------------------------- curated recordings (production, part A)
+
+/** What the gallery shows about a curated recording (optional in older files). */
+export const curationSchema = z.strictObject({
+  title: z.string().min(1).max(80), summary: z.string().max(600).optional(), recorded: z.iso.datetime().optional(),
+  years: z.number().int().min(0).max(1000).optional(), scenes: z.number().int().min(1).optional(),
+});
+export type Curation = z.infer<typeof curationSchema>;
+export type SettlementRecording = { format: 'civilAItion/1'; run: Record<string, unknown>; curation: Curation; scenes: unknown[] };
+
+/** A credential-shaped string (an OpenAI key or the test sentinel); a recording or export containing one is refused. */
+export const secretPattern = /sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/;
+export function assertNoSecrets(text: string, what = 'This file') {
+  if (secretPattern.test(text)) throw new Error(what + ' contains a credential-shaped string; it was not written.');
+}
+
+/**
+ * A finished settlement-v1 run as a portable recording: the run's setup and, per scene, the recorded input with its
+ * scene, input and journal hashes (states are rebuilt by replay on import). Scenes are streamed from storage, so a
+ * century is never held as states. No key, ledger row or attempt is part of a recording.
+ */
+export function exportSettlement(store: Store, id: string, options: { label?: string; summary?: string; requireComplete?: boolean } = {}): SettlementRecording {
+  const run = store.run(id);
+  if (!run || run.engine !== 'settlement-v1' || !run.settlement) throw new Error('No settlement-v1 run ' + id + '.');
+  if (run.first !== 0) throw new Error('Record a run that starts at scene 0 (a fork carries its parent history; export the parent instead).');
+  const head = store.scene(id, run.head)!;
+  if (options.requireComplete && !engineFor(head.state).settlementComplete(head.state)) throw new Error('This run has not reached its horizon; finish it before recording it.');
+  const scenes: unknown[] = [];
+  for (const { number, minute, hash, input, events, evidence } of store.scenes(id, 0, run.head)) {
+    scenes.push({ number, minute, hash, input, inputHash: evidence?.input ?? digest(input), journalHash: evidence?.journal ?? digest(events) });
+  }
+  const label = (options.label ?? run.label).slice(0, 80);
+  const document: SettlementRecording = {
+    format: 'civilAItion/1',
+    run: { engine: run.engine, settlement: run.settlement, label, seed: run.seed, variant: run.variant, policy: run.policy, cap: run.cap, head: run.head,
+      ...(run.models ? { models: run.models } : {}), ...(run.protocol ? { protocol: run.protocol } : {}) },
+    curation: { title: label, ...(options.summary ? { summary: options.summary.slice(0, 600) } : {}), recorded: new Date().toISOString(),
+      years: head.state.settlement?.clock.year ?? 0, scenes: scenes.length },
+    scenes,
+  };
+  assertNoSecrets(JSON.stringify(document), 'The recording');
+  return document;
+}
+/** Writes a recording (`.json.gz` compressed, else plain JSON), refusing one with a credential-shaped string. */
+export function writeRecording(path: string, document: SettlementRecording) {
+  const text = JSON.stringify(document);
+  assertNoSecrets(text, 'The recording');
+  writeFileSync(path, path.endsWith('.gz') ? gzipSync(text) : text);
+}
+/** Reads a recording written by `writeRecording` (`.json` or `.json.gz`). */
+export function readRecording(path: string): unknown {
+  const bytes = readFileSync(path);
+  return JSON.parse((path.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8'));
 }

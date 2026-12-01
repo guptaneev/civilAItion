@@ -42,7 +42,7 @@ export const settlementProtocol = digest({
 });
 /** Provider concurrency for settlement-v1 rounds (the legacy default stays 2): the provider's `maxParallel` (wave 3: 16; wave 2: 8). */
 export const settlementConcurrency = maxParallel;
-const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
+const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'visitor_spend_budget', 'visitor_rate', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
 const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
 
@@ -84,10 +84,10 @@ export class SettlementRunner {
    * it in the setup (`terrainSpec`) before creating the run, so replay never calls. Instructions come from the behavior
    * profile the run will use.
    */
-  async describeTerrain(prompt: string, profileRef: ProfileRef = defaultProfileRef): Promise<TerrainSpec> {
+  async describeTerrain(prompt: string, profileRef: ProfileRef = defaultProfileRef, provider: Provider = this.provider): Promise<TerrainSpec> {
     const profile = loadProfile(profileRef.id, profileRef.version);
     if (!profile.terrainInstructions) throw new StoreError('invalid_setup', 'Behavior profile ' + profile.id + ' ' + profile.version + ' cannot describe a terrain; choose a later version.');
-    const result = await this.provider.infer('world_terrain', null, 'terrain:' + digest({ prompt, profile: profileRef }).slice(0, 16), profile.terrainInstructions, terrainView(prompt), () => true, true);
+    const result = await provider.infer('world_terrain', null, 'terrain:' + digest({ prompt, profile: profileRef }).slice(0, 16), profile.terrainInstructions, terrainView(prompt), () => true, true);
     if (!result.ok) throw new StoreError(result.code, 'The world could not describe that terrain: ' + result.detail);
     const problems = validateTerrain(result.value);
     if (problems.length) throw new StoreError('invalid_setup', 'The described terrain does not fit together: ' + problems.join(' '));
@@ -100,7 +100,7 @@ export class SettlementRunner {
    * in the setup as `terrainSpec`, so replay never calls. If the call fails or the answer does not validate, the setup
    * is returned unchanged: the preset's numbers apply as a labelled fallback, which the engine counts (E23).
    */
-  async found(setup: SettlementSetup): Promise<{ setup: SettlementSetup; problems: string[] }> {
+  async found(setup: SettlementSetup, provider: Provider = this.provider): Promise<{ setup: SettlementSetup; problems: string[] }> {
     if (setup.terrainSpec || setup.terrainPrompt || setup.terrain && !terrains[setup.terrain]) return { setup, problems: [] };
     const profileRef = setup.profile ?? defaultProfileRef;
     const profile = loadProfile(profileRef.id, profileRef.version);
@@ -114,7 +114,7 @@ export class SettlementRunner {
     const steady = Number(profileRef.version) >= wave13ProfileVersion;
     for (let attempt = 0; attempt <= foundingSurvival.retries; attempt++) {
       const binding = 'founding:' + digest(attempt ? { preset: preset.id, profile: profileRef, attempt } : { preset: preset.id, profile: profileRef }).slice(0, 16);
-      const result = await this.provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true);
+      const result = await provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true);
       if (!result.ok) return { setup, problems: [...refused, 'The world could not found the run: ' + result.detail] };
       const { spec, problems } = foundingFromWorld(preset, result.value, setup.founders, steady);
       if (spec) return { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems: [] };
@@ -200,7 +200,8 @@ export class SettlementRunner {
     }
     return requests;
   }
-  async step(run: Run, permit: () => boolean, persist: () => void): Promise<StepResult> {
+  /** `provider` is the one whose key pays for this run's calls (public mode: the owning visitor's). */
+  async step(run: Run, permit: () => boolean, persist: () => void, provider: Provider = this.provider): Promise<StepResult> {
     const previous = this.store.scene(run.id, run.head)!.state, next = run.head + 1;
     // A fork-from-here change applies in the fork's first scene and is recorded in its input.
     const fork = run.fork && run.fork.at === run.head ? run.fork.change : undefined;
@@ -254,14 +255,14 @@ export class SettlementRunner {
       }
       const chosen = request.cls === 'reply' ? models.reply ?? models.resident : request.cls === 'resident' ? models.resident : request.cls === 'narrator' ? models.narrator : models.world;
       const effort = callEffort(run, request);
-      const result = await this.provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
+      const result = await provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
         { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort, cacheKey: request.cacheKey });
       // Wave 11: the effort sent (absent: low) is recorded with the result, and under hybrid the stakes that earned low.
       const sent = { effort: effort ?? 'low', ...(effort === 'low' && run.settlement?.reasoning?.resident === 'hybrid' && request.stakes?.length ? { stakes: request.stakes } : {}) };
       if (!result.ok && !result.attempts.length && blocking.includes(result.code)) {
         blocked ??= result.detail;
         // A call refused because the step lost its lease (the viewer paused or left) is a viewer pause, not a provider fault.
-        pause ??= result.code === 'run_spend_budget' ? 'spend_cap' : ['request_budget', 'spend_budget', 'purpose_budget'].includes(result.code) ? 'request_cap'
+        pause ??= result.code === 'run_spend_budget' || result.code === 'visitor_spend_budget' ? 'spend_cap' : ['request_budget', 'spend_budget', 'purpose_budget', 'visitor_rate'].includes(result.code) ? 'request_cap'
           : result.code === 'revoked' && !permit() ? 'viewer' : 'provider';
         return;
       }
@@ -382,7 +383,7 @@ export class SettlementRunner {
     return { revision: scene.number, ...forkOptions(scene.state) };
   }
   /** Fork from a scene with one change, recorded in the fork's first scene input so the fork replays exactly. */
-  fork(run: Run, at: number, label: string, mode: Run['mode'], change: ForkChange) {
+  fork(run: Run, at: number, label: string, mode: Run['mode'], change: ForkChange, options: { fresh?: boolean } = {}) {
     const scene = this.store.scene(run.id, at);
     if (!scene) throw new StoreError('missing_scene', 'That revision is unavailable.');
     const engine = engineFor(scene.state);
@@ -404,7 +405,7 @@ export class SettlementRunner {
         ...(change.values ? { values: change.values } : {}), ...(change.temperament !== undefined ? { temperament: change.temperament } : {}),
         ...(change.skills ? { skills: change.skills.filter(skill => skill.level > 0) } : {}) }) };
     }
-    return this.store.fork(run.id, at, label, mode, { settlement, fork: { parent: run.id, at, change } });
+    return this.store.fork(run.id, at, label, mode, { settlement, fork: { parent: run.id, at, change } }, options);
   }
   metrics(world: World) {
     const s = world.settlement!;

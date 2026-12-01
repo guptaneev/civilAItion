@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const shots = 'test-results/v4-viewer/';
 
 test('the year snapshot draws codex kinds across render families with people, plays a codex moment, and shows the codex and laws', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/studio');
   // The newest settlement run opens by default (not the demo, not a legacy save).
   await expect(page.getByRole('heading', { name: 'v4 viewer fixture' })).toBeVisible();
   const map = page.locator('.chronicle-map .terrain-body');
@@ -51,7 +51,7 @@ test('the year snapshot draws codex kinds across render families with people, pl
 test('wave 9: the map is above the fold, shows kinds, paths, fields and households, and a moment plays on the map with its people', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto('/');
+  await page.goto('/#/studio');
   await expect(page.getByRole('heading', { name: 'v4 viewer fixture' })).toBeVisible();
   const body = page.locator('.chronicle-map .terrain-body');
   await expect.poll(async () => Number(await body.getAttribute('data-paths') ?? 0), { timeout: 15_000 }).toBeGreaterThan(0);

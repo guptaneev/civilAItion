@@ -135,6 +135,10 @@ export class Store {
     if (!columns.has('bucket')) this.db.exec('ALTER TABLE attempts ADD COLUMN bucket TEXT');
     // Wave 11: the reasoning effort a call was sent with (live calls only; replay never calls).
     if (!columns.has('effort')) this.db.exec('ALTER TABLE attempts ADD COLUMN effort TEXT');
+    // Production (public mode): the visitor session an attempt was made for (an opaque random id, never derived from a
+    // key), so each visitor's own spend cap is checked against their own attempts only. Null on local installs.
+    if (!columns.has('owner')) this.db.exec('ALTER TABLE attempts ADD COLUMN owner TEXT');
+    this.db.exec('CREATE INDEX IF NOT EXISTS attempts_owner ON attempts(owner)');
     this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
       requestLimits.installation, requestLimits.spend);
   }
@@ -250,20 +254,46 @@ export class Store {
     this.cacheWritten(run.id, scenes.at(-1)!);
     return run;
   }
-  fork(id: string, number: number, label: string, mode: Run['mode'], patch: Partial<Pick<Run, 'settlement' | 'fork'>> = {}): Run {
+  /**
+   * `fresh` gives the fork a lineage of its own (public mode): a visitor's fork then never shares a spend ledger, a dollar
+   * cap or a request limit with the run it was forked from, which may belong to someone else.
+   */
+  fork(id: string, number: number, label: string, mode: Run['mode'], patch: Partial<Pick<Run, 'settlement' | 'fork'>> = {}, options: { fresh?: boolean } = {}): Run {
     const parent = this.run(id);
     if (!parent || !this.scene(id, number)) throw new StoreError('missing_scene', 'That revision is unavailable.');
     // A plain fork copies history only; a settlement fork-from-here passes its change in the patch. The stored rows
     // are copied as they are (keyframes, patches and journal), so a fork of a long run never rebuilds its states.
     const { fork: _fork, ...rest } = parent;
     const first = Number(this.get('SELECT min(number) AS number FROM scenes WHERE run=?', id)!.number);
-    const run: Run = { ...rest, label, mode, ...patch, id: randomUUID(), model, lineage: parent.lineage, created: new Date().toISOString(), head: number, first };
+    const forkId = randomUUID();
+    const run: Run = { ...rest, label, mode, ...patch, id: forkId, model, lineage: options.fresh ? forkId : parent.lineage, created: new Date().toISOString(), head: number, first };
     this.transaction(() => {
       this.write('INSERT INTO runs VALUES (?,?)', run.id, JSON.stringify(run));
       this.write('INSERT INTO scenes(run,number,minute,hash,data,keyframe) SELECT ?,number,minute,hash,data,keyframe FROM scenes WHERE run=? AND number<=? ORDER BY number', run.id, id, number);
       this.write('INSERT INTO journal(run,scene,seq,data,title) SELECT ?,scene,seq,data,title FROM journal WHERE run=? AND scene<=? ORDER BY scene,seq', run.id, id, number);
     });
     return run;
+  }
+  /**
+   * Removes a recorded run and its rows (a curated recording replaced by a newer file). Only `recorded` runs, which never
+   * hold attempts, can be removed.
+   */
+  removeRecorded(id: string) {
+    const run = this.run(id);
+    if (!run) return false;
+    if (run.mode !== 'recorded') throw new StoreError('invalid_setup', 'Only a recorded run can be replaced.');
+    this.transaction(() => {
+      this.write('DELETE FROM journal WHERE run=?', id);
+      this.write('DELETE FROM scenes WHERE run=?', id);
+      this.write('DELETE FROM frontiers WHERE run=?', id);
+      this.write('DELETE FROM runs WHERE id=?', id);
+    });
+    this.written.delete(id);
+    return true;
+  }
+  /** Estimated spend of one visitor session (public mode): confirmed costs plus open reservations. */
+  ownerSpend(owner: string) {
+    return Number(this.get('SELECT COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend FROM attempts WHERE owner=?', owner)?.spend ?? 0);
   }
   raiseRunLimit(id: string, cap: number) {
     const run = this.run(id);
@@ -326,11 +356,20 @@ export class Store {
     return Object.fromEntries(this.all("SELECT purpose, COALESCE(SUM(COALESCE(cost, reserve)),0) AS spend, count(*) AS calls FROM attempts JOIN runs ON attempts.run=runs.id WHERE json_extract(runs.data,'$.lineage')=? GROUP BY purpose", lineage)
       .map(row => [String(row.purpose), { spend: Number(row.spend), calls: Number(row.calls) }]));
   }
-  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string; effort?: string } = {}) {
+  /**
+   * `owner` (public mode) charges the attempt to a visitor session: their own dollar cap replaces the installation's
+   * allowance (visitors pay with their own keys, so one visitor can never exhaust an allowance others share).
+   */
+  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string; effort?: string; owner?: { id: string; spendCap: number } } = {}) {
     return this.transaction(() => {
       const budget = this.usage(run);
-      if (!budget.remaining || (budget.run && budget.run.attempted >= budget.run.limit)) throw new StoreError('request_budget', 'The request allowance is exhausted.');
-      if (budget.confirmed + budget.reserved + reserve > budget.spendLimit) throw new StoreError('spend_budget', 'This attempt would exceed the estimated-spend allowance.');
+      if (options.owner) {
+        if (budget.run && budget.run.attempted >= budget.run.limit) throw new StoreError('request_budget', 'The request allowance is exhausted.');
+        if (this.ownerSpend(options.owner.id) + reserve > options.owner.spendCap) throw new StoreError('visitor_spend_budget', 'This attempt would exceed the spend cap you chose for this session.');
+      } else {
+        if (!budget.remaining || (budget.run && budget.run.attempted >= budget.run.limit)) throw new StoreError('request_budget', 'The request allowance is exhausted.');
+        if (budget.confirmed + budget.reserved + reserve > budget.spendLimit) throw new StoreError('spend_budget', 'This attempt would exceed the estimated-spend allowance.');
+      }
       if (run) {
         const saved = this.run(run)!;
         if (saved.spendCap !== undefined && this.runSpend(saved.lineage) + reserve > saved.spendCap) {
@@ -346,8 +385,8 @@ export class Store {
           : (purpose === 'resident' ? Math.max(82, Math.ceil(saved.cap * .82)) : Math.max(10, Math.ceil(saved.cap / 10)));
         if (used >= limit) throw new StoreError('purpose_budget', 'The run’s allowance for this request purpose is exhausted.');
       }
-      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket,effort) VALUES (?,?,?,?,?,?,?,?,?)',
-        budget.period, run, purpose, binding, options.model ?? model, reserve, 'started', options.bucket ?? null, options.effort ?? null).lastInsertRowid);
+      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket,effort,owner) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        budget.period, run, purpose, binding, options.model ?? model, reserve, 'started', options.bucket ?? null, options.effort ?? null, options.owner?.id ?? null).lastInsertRowid);
     });
   }
   cancelUnsent(id: number) { this.write("DELETE FROM attempts WHERE id=? AND status='started'", id); }

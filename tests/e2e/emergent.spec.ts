@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('editable starting profiles open an emergent settlement paused', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/studio');
   await page.getByRole('button', { name: 'New settlement' }).click();
   await page.getByLabel('Settlement name').fill('Emergent profile test');
   await page.getByLabel('Decision mode').selectOption('live');
@@ -59,7 +59,7 @@ for (const study of [
 });
 
 test('a new generational run opens with a thousand-year timeline and four founders', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/studio');
   await page.getByRole('button', { name: 'New settlement' }).click();
   await page.getByLabel('Settlement name').fill('Chronicle UI test');
   await page.getByLabel('Decision mode').selectOption('live');

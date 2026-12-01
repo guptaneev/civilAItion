@@ -16,7 +16,7 @@ async function create(page: Page, name: string, mode = 'scripted') {
   await expect(page.getByText('Scene 00', { exact: true })).toBeVisible();
 }
 test('recorded demo, causal links, history, fork, compare, and zero provider attempts', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/studio');
   await expect(page.getByRole('heading', { name: 'Riverbank settlement' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Communication network' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ari to Bryn, 1' })).toBeVisible();
@@ -45,7 +45,7 @@ test('recorded demo, causal links, history, fork, compare, and zero provider att
 });
 
 test('keys, explicit probe, independent first cohort, and linked deliverable reply', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/studio');
   await create(page, 'Live fixture', 'live');
   await expect(page.getByRole('button', { name: 'Next scene' })).toBeDisabled();
   await page.getByRole('button', { name: 'Connect OpenAI key' }).click();
@@ -76,7 +76,7 @@ test('keys, explicit probe, independent first cohort, and linked deliverable rep
 });
 
 test('active viewer plays offline scenes and pause freezes the cursor', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/studio');
   await create(page, 'Playback fixture');
   await page.getByLabel('Playback speed').selectOption('0');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -96,7 +96,7 @@ test('active viewer plays offline scenes and pause freezes the cursor', async ({
 test('mobile and reduced-motion view keeps map and inspector accessible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/');
+  await page.goto('/#/studio');
   await expect(page.getByRole('heading', { name: 'World map' })).toBeVisible();
   await page.getByRole('button', { name: 'Food cache', exact: true }).click();
   await expect(page.getByLabel('Record inspector').getByRole('heading', { name: 'Food cache' })).toBeVisible();
@@ -111,7 +111,7 @@ test('mobile and reduced-motion view keeps map and inspector accessible', async 
 
 test('the development proxy preserves the browser host during key entry', async ({ page }) => {
   for (const host of ['localhost', '127.0.0.1']) {
-    await page.goto('http://' + host + ':4313/');
+    await page.goto('http://' + host + ':4313/#/studio');
     await expect(page.getByRole('heading', { name: 'Riverbank settlement' })).toBeVisible();
     await page.getByRole('button', { name: /Connect OpenAI key|OpenAI connected/ }).click();
     await page.getByLabel('Project API key').fill(sentinel);

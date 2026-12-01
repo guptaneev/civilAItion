@@ -3,7 +3,7 @@ import { sentinel } from '../fixtures/responses.ts';
 
 test('the live-only game plays founder councils and displays replayable settlement snapshots', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('http://127.0.0.1:4314/');
+  await page.goto('http://127.0.0.1:4314/#/studio');
   await expect(page.getByRole('heading', { name: 'Found a settlement' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Riverbank settlement' })).toHaveCount(0);
   await page.getByRole('button', { name: 'New settlement' }).click();

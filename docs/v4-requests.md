@@ -383,3 +383,37 @@ Live v14 runs (final50, century3; four runs of 50 to 100 years): no standing pla
 - **For W13 (profile v15 `residentInstructions`).** Form only, no examples: "A reply that accepts or counters, and an initiative, may carry a pledge: what your household gives to a build, repair or repurpose it is party to (stocks, paid when the work starts; hands, each season while it is built). Only the person who speaks for a household pledges for it. A holder of an office of the constitution may name that office in the terms (`office`) to propose for the whole settlement; every household's voice is then a party."
 - **For the viewer / read side.** New optional fields: `Thread.pledges`, `Thread.office`, `SettlementProject.pledges`, `.contributions`, `.handsThisSeason`, `.office`, `Place.contributions` (by household: `{ stocks, hands }`). Joint work writes a `planned` line when it starts ("Work begun with what A and B gave: …") and an `event` line when it finishes ("Built by A, B and C; …").
 - **Fixture.** `tests/fixtures/settlement-study-agents.ts` adds `jointResident` / `jointAgents` (the chatty resident; on v15 views its accepts of joint work carry a pledge, and a shortfall several households share draws a proposal naming them, in an office when it holds one). `chattyAgents` is unchanged.
+
+## Production
+
+### From prod-security (part A: public mode, own keys, curated recordings)
+- **Two modes; see `docs/deploy.md`.**
+  - In local mode nothing changes.
+  - Public mode is `CIVIL_PUBLIC=1` with `npm run start:public`. It refuses to start if any `OPENAI_*` variable is set.
+  - Public mode serves only `CIVIL_PUBLIC_ORIGIN`.
+- **`GET /api/v1/session`** now returns `public: boolean`.
+  - In public mode the token is a per-visitor session. The viewer keeps it in `sessionStorage`; `api.ts` handles this.
+  - It also returns `spend: { spent, spendCap, maxSpendCap }`.
+  - `read()` now sends `X-Civil-Session` too. `isPublic()` is exported from `api.ts` for the gallery and landing pages: use it to show "connect your own key" copy and to hide Studio-only controls.
+- **Public-mode routes.**
+  - `GET /saves` returns the curated recordings (`mode: 'recorded'`, id `starter-<name>`), then this visitor's own runs.
+  - Every read route works with no session.
+  - Commands need a session. Stepping, playback, caps, attempts, replay and export of a live run need its owner's session; anyone else gets `403 not_owner`.
+  - `POST /saves/:id/forks/settlement` works for anyone with a key. Curated runs can be forked too.
+  - `POST /saves/:id/forks` (plain), `/interventions` and `/usage/periods` are off.
+  - Rate limits answer `429 rate_limited`.
+- **CSP in public mode:** `script-src 'self'`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`, `font-src 'self' data:`, `connect-src 'self'`. For prod-viewer: external fonts or CDNs will not load in public mode, so self-host any fonts under `apps/viewer/public`.
+- **`/provider/connect`** takes an optional `spendCap` (microdollars) in public mode. `Dialogs.tsx` sends it. `main.tsx` needs no change, because `connection()` passes the body through.
+- **Recordings.**
+  - `npm run record:settlement -- --save <id> --as <name>` writes `packages/scenarios/recordings/<name>.json.gz`.
+  - The file has a `curation` block: `{ title, summary?, recorded, years, scenes }`. The run's label is the title.
+  - Import streams scene by scene, so a century never holds all its states.
+
+### From prod-viewer (part B: visual polish)
+- **Routes (hash).** `#/` is the gallery, `#/run/<id>?year=&season=&moment=&debug=1` is the public run page, and `#/studio[/<id>]` is the previous console, unchanged. Its brand now links back to the gallery. `main.tsx` only gained the router (`Root`); the key and connect code was not touched. The legacy e2e specs now open `/#/studio`.
+- **For prod-security (gallery stories).** Curated recordings show `run.label` as the title. A one-line story comes from `apps/viewer/public/gallery.json` (`stories`/`titles`/`order`, keyed by run id or label); without one, the line is assembled from the records. Request: put the recording's `curation.summary` on the run, for example `Run.curation?: { summary?: string }` from `GET /saves`. The gallery would then prefer it over `gallery.json`.
+- **Read routes used by the public pages (all GET, no session needed):** `/saves`, `/saves/:id/places|people|eras|beats|moments|moments/index|codex|places/:place|threads/:thread`, `/settlement/laws` (Details panel only). Gallery covers are rendered in the browser with WebGL (no new server route).
+- **Self-contained under the public-mode CSP.** No external fonts or CDNs; it uses system fonts (Inter if installed). Covers are `data:` JPEGs cached in `sessionStorage`.
+- **Scene modules:** `apps/viewer/scene3d.ts` (environment, particles, baking, crowd, milestone props), `props3d.ts`, `cover.ts`, `milestones.ts`, `gallery.ts`, `Timeline.tsx`, `RunPage.tsx`, `Gallery.tsx`, `router.ts`, `prod.css`.
+- **Tests.** `node --test tests/production-viewer.test.ts`. `npx playwright test -c tests/e2e/prod/playwright.config.ts` runs on ports 4381 and 5221. It uses the fixture by default; set `CIVIL_DB=<copy>` to run it on recorded runs. Screenshots are written to `test-results/prod-viewer/`.
+- **Done (prod-security), for prod-viewer:** in public and local mode, `GET /saves` now carries `run.curation?: { summary?: string }` on curated runs, taken from the recording's `curation.summary` at import. A recording imported before this change gets it the next time its file is re-recorded, or when the database is fresh.

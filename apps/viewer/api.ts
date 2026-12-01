@@ -1,26 +1,48 @@
 import type { ChronicleSetup, Mode, Run, Usage, Variant, WorldPolicy } from '../../packages/contracts/index.ts';
 import { settlementEngine } from '../../packages/contracts/settlement.ts';
+import { setPublicKeyMode } from './ownKey.ts';
 import type { ErasResponse, ForkChange, ForkOptions, FoundersResponse, MomentIndexResponse, MomentsResponse, PeopleResponse, PlaceDetail, PlacesResponse, ScenariosResponse, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 
 const base = '/api/v1';
-let token: string;
+let token: string | undefined;
+/** Public (hosted) mode: visitors bring their own key, held by the server in memory for this tab's session only. */
+let publicMode = false;
+export const isPublic = () => publicMode;
+// Public mode: the session token lives in this tab's sessionStorage (it survives a reload, not the tab), never the key.
+const sessionSlot = 'civil:visitor-session';
+function tabStorage(): Storage | null { try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; } }
+const sessionHeader = (): Record<string, string> => token ? { 'X-Civil-Session': token } : {};
 export async function read<T>(path: string): Promise<T> {
-  const response = await fetch(base + path);
+  const response = await fetch(base + path, { headers: sessionHeader() });
   return result<T>(response);
 }
+export type Session = { token: string; demo: string | null; fixtures: boolean; public?: boolean; societyVersion?: ChronicleSetup['society'];
+  spend?: { spent: number; spendCap: number; maxSpendCap: number } };
 export async function initialize() {
-  const session = await read<{ token: string; demo: string | null; fixtures: boolean; societyVersion?: ChronicleSetup['society'] }>('/session');
+  if (!token) { try { token = tabStorage()?.getItem(sessionSlot) ?? undefined; } catch { /* No stored session. */ } }
+  const session = await read<Session>('/session');
   token = session.token;
+  publicMode = !!session.public;
+  setPublicKeyMode(publicMode);
+  if (publicMode) {
+    try { tabStorage()?.setItem(sessionSlot, session.token); } catch { /* The session ends with the page. */ }
+    // Leaving the page (closing the tab, navigating away, reloading) clears this visitor's key on the server.
+    if (typeof window !== 'undefined' && !listening) {
+      listening = true;
+      window.addEventListener('pagehide', () => { void send('/provider/disconnect', {}, true).catch(() => {}); });
+    }
+  }
   return session;
 }
+let listening = false;
 async function result<T>(response: Response): Promise<T> {
   const json = await response.json();
-  if (!response.ok) throw new Error(json.error || 'The local server could not finish the command.');
+  if (!response.ok) throw new Error(json.error || 'The server could not finish the command.');
   return json as T;
 }
 export async function send<T>(path: string, body: object = {}, keepalive = false) {
   const response = await fetch(base + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Civil-Session': token }, keepalive,
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...sessionHeader() }, keepalive,
     body: JSON.stringify({ commandId: crypto.randomUUID(), ...body }),
   });
   return (await result<{ result: T }>(response)).result;

@@ -21,7 +21,7 @@ import { SettlementRunner } from './settlement.ts';
 import { engineFor } from '../../packages/sim/settlement-engine.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { importSettlement } from '../../packages/store/portable.ts';
+import { importSettlement, readRecording } from '../../packages/store/portable.ts';
 
 /** Recorded starters (settlement-v1 exports in packages/scenarios/recordings), playable with no key. */
 export const recordingsDirectory = fileURLToPath(new URL('../../packages/scenarios/recordings/', import.meta.url));
@@ -65,18 +65,32 @@ export function compareReplayStream(scenes: Iterable<Scene>) {
     check.expected === check.stored && check.expected === check.journal && check.eventMatch),
     scenes: checks, manifestHash: digest(checks), first, last: last.number };
 }
+/** A curated recording's file name: `<name>.json` or `<name>.json.gz`; it loads as the read-only run `starter-<name>`. */
+export const recordingFile = /^([a-z0-9-]{1,60})\.json(\.gz)?$/;
+/**
+ * Imports the curated recordings in a directory as read-only `recorded` runs (`starter-<name>`), replaying and checking
+ * every scene; no model call is made. A recording already imported is kept unless its file now ends on a different
+ * scene (a re-recorded file), which replaces it. A file that does not replay is skipped with a one-line reason.
+ */
 export function loadSettlementRecordings(store: Store, directory = recordingsDirectory) {
   if (!existsSync(directory)) return [];
   const loaded: string[] = [];
-  for (const file of readdirSync(directory).filter(name => /^[a-z0-9-]{1,60}\.json$/.test(name)).sort()) {
-    const id = 'starter-' + file.replace(/\.json$/, '');
-    if (store.run(id)) { loaded.push(id); continue; }
+  const path = directory.endsWith('/') ? directory : directory + '/';
+  for (const file of readdirSync(directory).filter(name => recordingFile.test(name)).sort()) {
+    const id = 'starter-' + recordingFile.exec(file)![1];
+    if (loaded.includes(id)) continue;
     try {
-      const document = JSON.parse(readFileSync(directory + file, 'utf8')) as { run?: { label?: string } };
-      importSettlement(store, document, { id, mode: 'recorded', label: String(document.run?.label ?? id).slice(0, 80) });
+      const document = readRecording(path + file) as { run?: { label?: string; head?: number }; curation?: { title?: string }; scenes?: { hash?: string }[] };
+      const existing = store.run(id);
+      if (existing) {
+        const last = document.scenes?.at(-1)?.hash;
+        if (existing.mode === 'recorded' && existing.head === document.run?.head && store.scene(id, existing.head)?.hash === last) { loaded.push(id); continue; }
+        store.removeRecorded(id);
+      }
+      importSettlement(store, document, { id, mode: 'recorded', label: String(document.curation?.title ?? document.run?.label ?? id).slice(0, 80) });
       loaded.push(id);
     }
-    catch (failure) { console.error('Skipped recording ' + file + ': ' + (failure instanceof Error ? failure.message : failure)); }
+    catch (failure) { console.error('Skipped recording ' + file + ': ' + (failure instanceof Error ? failure.message : String(failure)).slice(0, 300)); }
   }
   return loaded;
 }
@@ -106,12 +120,18 @@ export class Simulation {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private listeners = new Map<string, Set<() => void>>();
   private clock: () => number;
+  /**
+   * The provider whose key pays for a run's calls. Locally that is the one provider; in public mode it is the owning
+   * visitor's (apps/server/public.ts), and null when no connected visitor owns the run (no one can then trigger its calls).
+   */
+  providerFor: (run: Run) => Provider | null;
 
-  constructor(store: Store, provider: Provider, clock = Date.now, fixtures = true) {
+  constructor(store: Store, provider: Provider, clock = Date.now, fixtures = true, options: { providerFor?: (run: Run) => Provider | null; recordings?: string } = {}) {
     this.store = store; this.provider = provider; this.clock = clock;
+    this.providerFor = options.providerFor ?? (() => this.provider);
     this.settlement = new SettlementRunner(store, provider);
     this.recorded = fixtures ? openRecording() : [];
-    loadSettlementRecordings(this.store);
+    loadSettlementRecordings(this.store, options.recordings);
     if (fixtures && !this.store.run(settlementDemoId)) this.store.create({ label: riverbankName, seed: demoSeed, mode: 'recorded', variant: 'riverbank', policy: 'selective', rules: [], cap: 100 },
       this.recorded.slice(0, demoCheckpoint + 1), { id: settlementDemoId });
   }
@@ -223,6 +243,10 @@ export class Simulation {
     if (lease?.viewer === viewer) this.stop(id, lease);
   }
   stopAll() { for (const [id, lease] of this.leases) this.stop(id, lease); }
+  /** Stops a run's playback whoever holds it (public mode: its owner's session ended). */
+  halt(id: string) { const lease = this.leases.get(id); if (lease) this.stop(id, lease); }
+  /** Whether a run is playing or has a scene in progress. */
+  busy(id: string) { return !!this.activeLease(id) || this.tasks.has(id); }
   private stop(id: string, lease: Lease) {
     if (this.leases.get(id) !== lease) return;
     this.leases.delete(id);
@@ -246,7 +270,12 @@ export class Simulation {
       scene_limit: 'This settlement reached its scene limit.',
       recording_end: 'This settlement reached the end of its recording.',
     }[reason]);
-    if (run.mode === 'live' && this.provider.status().state !== 'ready') throw new StoreError('provider_required', 'Test the OpenAI connection before authorizing live decisions.');
+    if (run.mode === 'live') {
+      const provider = this.providerFor(run);
+      if (!provider) throw new StoreError('not_owner', 'Only the visitor who started this settlement, with their own key connected, can advance it. You can watch it or fork it with your own key.');
+      if (run.engine !== 'settlement-v1' && provider !== this.provider) throw new StoreError('unsupported_mode', 'Only settlement runs can be played on this server.');
+      if (provider.status().state !== 'ready') throw new StoreError('provider_required', 'Test the OpenAI connection before authorizing live decisions.');
+    }
   }
   private tick(id: string, lease: Lease) {
     if (!this.allowed(id, lease)) { this.stop(id, lease); return; }
@@ -287,7 +316,9 @@ export class Simulation {
       const keepAlive = setInterval(() => { if (this.leases.get(run.id) === lease) lease.expires = Math.max(lease.expires, this.clock() + 10_000); }, 1_000);
       keepAlive.unref?.();
       try {
-        const result = await this.settlement.step(run, () => this.allowed(run.id, lease), () => this.publish(run.id));
+        const provider = run.mode === 'live' ? this.providerFor(run) : this.provider;
+        if (!provider) throw new StoreError('not_owner', 'Only the visitor who started this settlement can advance it.');
+        const result = await this.settlement.step(run, () => this.allowed(run.id, lease), () => this.publish(run.id), provider);
         this.publish(run.id);
         return result;
       } finally { clearInterval(keepAlive); }

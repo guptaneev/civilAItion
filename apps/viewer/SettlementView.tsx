@@ -156,7 +156,7 @@ export function SettlementView({ save, revision, world, run, usage, pause, pause
     <div className="chronicle-grid">
       <Suspense fallback={<div className="panel map-placeholder"><LoaderCircle className="spin" size={21}/><span>Loading settlement map</span></div>}>
         <SettlementMap world={world} places={shown?.places ?? []} villagers={villagers} households={households} diff={diffMap} changes={changes} year={year} subtitle={subtitle}
-          selected={placeId} select={id => setSide({ kind: 'place', id })} reducedMotion={reducedMotion}
+          selected={placeId} select={id => setSide({ kind: 'place', id })} reducedMotion={reducedMotion} season={shown?.season ?? 1}
           playing={side.kind === 'moment' ? { moment: side.moment, run: momentRun } : null} closeMoment={() => setSideState({ kind: 'moments' })} replayMoment={() => setMomentRun(n => n + 1)}/>
       </Suspense>
       <div className="side-stack">

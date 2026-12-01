@@ -1,0 +1,95 @@
+import { ArrowRight, Boxes, Clock3, Home, Landmark, LoaderCircle, Monitor, Moon, Sun, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { Run } from '../../packages/contracts/index.ts';
+import { isPublic } from './api.ts';
+import { galleryOrder, listRuns, loadCuration, runSummary } from './gallery.ts';
+import type { RunSummary } from './gallery.ts';
+import { seasonNames } from './play.ts';
+
+export function Brand() {
+  return <a href="#/" className="pv-brand" aria-label="civilAItion, all settlements"><span className="pv-brand-mark" aria-hidden="true"><Boxes size={16}/></span><span>civil<em>AI</em>tion</span></a>;
+}
+
+// ---------------------------------------------------------------- theme
+
+type Theme = 'system' | 'light' | 'dark';
+const themeKey = 'civil:theme';
+export function storedTheme(): Theme { try { const value = localStorage.getItem(themeKey); return value === 'light' || value === 'dark' ? value : 'system'; } catch { return 'system'; } }
+export function applyTheme(theme: Theme) {
+  if (theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  try { if (theme === 'system') localStorage.removeItem(themeKey); else localStorage.setItem(themeKey, theme); } catch { /* Not remembered. */ }
+}
+export function ThemeToggle() {
+  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const next: Record<Theme, Theme> = { system: 'light', light: 'dark', dark: 'system' };
+  const Icon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
+  return <button type="button" className="pv-icon-button" aria-label={'Theme: ' + theme + ' (switch to ' + next[theme] + ')'} title={'Theme: ' + theme}
+    onClick={() => { const value = next[theme]; setTheme(value); applyTheme(value); }}><Icon size={16}/></button>;
+}
+
+// ---------------------------------------------------------------- gallery
+
+function Cover({ summary }: { summary: RunSummary }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    import('./cover.ts').then(({ renderCover }) => renderCover(summary.run.id, summary.run.head, summary.places, summary.people, summary.places.season))
+      .then(value => { if (current) setUrl(value); }).catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [summary.run.id, summary.run.head]);
+  return <div className="pv-cover" data-season={seasonNames[summary.places.season % 4]} data-rendered={!!url}>
+    {url ? <img src={url} alt={'The settlement at year ' + summary.facts.year + ': ' + summary.facts.standing + ' buildings standing, ' + summary.facts.living + ' people'} width={880} height={560}/>
+      : <div className="pv-cover-wait" aria-hidden="true">{failed ? <Landmark size={28}/> : <span className="pv-shimmer"/>}</div>}
+  </div>;
+}
+
+function Card({ run, index }: { run: Run; index: number }) {
+  const [summary, setSummary] = useState<RunSummary | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => { runSummary(run).then(setSummary).catch(() => setError(true)); }, [run.id, run.head]);
+  const href = '#/run/' + encodeURIComponent(run.id);
+  return <li className={'pv-run-card' + (index === 0 ? ' featured' : '')} data-run={run.id}>
+    <a href={href} className="pv-run-link" aria-label={'Watch ' + (summary?.title ?? run.label)}>
+      {summary ? <Cover summary={summary}/> : <div className="pv-cover"><div className="pv-cover-wait"><span className="pv-shimmer"/></div></div>}
+      <div className="pv-run-text">
+        <p className="pv-kicker">{summary ? summary.place + ' · ' + summary.facts.year + ' years' + (run.mode === 'recorded' ? ' · recorded' : '') : run.mode === 'recorded' ? 'Recorded' : 'Live run'}</p>
+        <h2>{summary?.title ?? run.label}</h2>
+        <p className="pv-story">{summary ? summary.story : error ? 'Its records could not load.' : <span className="pv-line-wait"/>}</p>
+        {summary && <ul className="pv-chips">
+          <li><Users size={13}/> peak {summary.facts.peak}</li>
+          <li><Home size={13}/> {summary.facts.households} households</li>
+          <li><Landmark size={13}/> {summary.facts.kinds.length} kinds</li>
+          <li><Clock3 size={13}/> {summary.facts.generations} generations</li>
+        </ul>}
+        <span className="pv-watch">Watch <ArrowRight size={15}/></span>
+      </div>
+    </a>
+  </li>;
+}
+
+/** The landing page: the curated settlements, each with a cover render and a one-line story. */
+export function Gallery() {
+  const [runs, setRuns] = useState<Run[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    document.title = 'civilAItion · Settlements of AI residents';
+    Promise.all([listRuns(), loadCuration()]).then(([list, curated]) => setRuns(galleryOrder(list, curated)))
+      .catch(failure => setError(failure instanceof Error ? failure.message : 'The settlements could not load.'));
+  }, []);
+  return <div className="pv pv-page pv-gallery">
+    <header className="pv-topbar"><div className="pv-topbar-inner"><Brand/><span className="pv-spacer"/><ThemeToggle/><a className="pv-ghost-button" href="#/studio">{isPublic() ? 'Start your own' : 'Studio'}</a></div></header>
+    <main>
+      <section className="pv-intro">
+        <p className="pv-kicker">Recorded societies</p>
+        <h1>Settlements built, governed and remembered by AI residents</h1>
+        <p>Each settlement below began with a few founding households and was run for decades by language-model residents who argued, built, inherited and gave up on their own. Pick one and scrub through its history.</p>
+      </section>
+      {error && <div className="pv-notice" role="alert">{error}</div>}
+      {!runs && !error && <p className="pv-muted pv-center"><LoaderCircle className="spin" size={16}/> Loading settlements…</p>}
+      {runs && !runs.length && <div className="pv-empty"><h2>No settlements yet</h2><p>Record one in the studio, then it appears here.</p><a className="pv-button" href="#/studio">Open the studio</a></div>}
+      {runs && runs.length > 0 && <ul className="pv-run-grid">{runs.map((run, index) => <Card key={run.id} run={run} index={index}/>)}</ul>}
+    </main>
+    <footer className="pv-footer"><span>civilAItion · every scene is a recorded state; replays use no model calls.</span><a href="#/studio">Studio</a></footer>
+  </div>;
+}

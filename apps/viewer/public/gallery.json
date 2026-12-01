@@ -1,0 +1,16 @@
+{
+  "about": "Hand-written titles and one-line stories for the gallery, keyed by run id or label. Runs not listed get a title from their label and a story assembled from their records. These entries cover the November live studies (v16 and century2); add the curated recordings (starter-<name>) when they are recorded.",
+  "order": ["283fcdc1-dde6-4757-94c5-6bfba9e0e8c5", "7471b3dd-b2ae-440f-9e62-5cef9b4580bc", "a822e1c6-b13a-4668-9600-6cf2e7a33ec6", "bdd88199-8f3d-4bac-ab6e-53ecfbc13449"],
+  "titles": {
+    "283fcdc1-dde6-4757-94c5-6bfba9e0e8c5": "The High Ground",
+    "7471b3dd-b2ae-440f-9e62-5cef9b4580bc": "Dara's Stores",
+    "a822e1c6-b13a-4668-9600-6cf2e7a33ec6": "A Century of Shelves",
+    "bdd88199-8f3d-4bac-ab6e-53ecfbc13449": "Shelters by the River"
+  },
+  "stories": {
+    "283fcdc1-dde6-4757-94c5-6bfba9e0e8c5": "Four households grow to 61 people over 76 years. Their rule that the high ground is for shelter only outlives everyone who made it, and the claims on that hill are still being argued two generations later.",
+    "7471b3dd-b2ae-440f-9e62-5cef9b4580bc": "A grove-edge settlement of four kinds of building, where Dara's household grows to 31 of the 39 people and comes to hold every store by year 50.",
+    "a822e1c6-b13a-4668-9600-6cf2e7a33ec6": "A hundred years of storage shelves and weather shelters. Two founding households die out, the river meadow is abandoned, and the customs of the dead stay in force.",
+    "bdd88199-8f3d-4bac-ab6e-53ecfbc13449": "Eight households in fifty years. They rewrite the succession rule four times, abandon the terrace, and argue over the high ground until Dara's household holds half the seats."
+  }
+}

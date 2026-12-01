@@ -15,14 +15,19 @@ import { NetworkView } from './Network.tsx';
 import { ChronicleOverview, CollaborationThreads, Inspector, Milestones, Timeline, WorldStatus } from './Records.tsx';
 import { SettlementView } from './SettlementView.tsx';
 import './style.css';
+import './prod.css';
+import { applyTheme, Gallery, storedTheme } from './Gallery.tsx';
+import { RunPage } from './RunPage.tsx';
+import { useRoute } from './router.ts';
 
 const MapView = lazy(() => import('./Map.tsx'));
 type Dialog = 'new' | 'variant' | 'provider' | 'fork' | 'event' | null;
 const speeds = [{ title: '0.5×', ms: 2500 }, { title: '1×', ms: 1250 }, { title: '2×', ms: 650 }, { title: '4×', ms: 325 }];
 function Brand() {
-  return <div className="brand"><span className="brand-icon"><Boxes size={19}/></span><span>civil<span>AI</span>tion</span></div>;
+  return <a href="#/" className="brand" title="All settlements"><span className="brand-icon"><Boxes size={19}/></span><span>civil<span>AI</span>tion</span></a>;
 }
 
+/** The developer studio: the full console (playback, scenes, forks, keys and limits), at `#/studio`. */
 function App() {
   const [societyVersion, setSocietyVersion] = useState<ChronicleSetup['society']>('v2');
   const [fixtures, setFixtures] = useState(false);
@@ -353,4 +358,16 @@ function App() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<App/>);
+/** Routes: the gallery (`#/`), a public run page (`#/run/<id>`), and the studio (`#/studio[/<id>]`). */
+function Root() {
+  const route = useRoute();
+  if (route.page === 'run') return <RunPage key={route.id} id={route.id}/>;
+  if (route.page === 'studio') {
+    // Opening a run in the studio from a run page: the studio opens the run this tab last had open.
+    if (route.id) { try { sessionStorage.setItem('civil:save', route.id); } catch { /* The studio opens its default run. */ } }
+    return <App key={route.id ?? ''}/>;
+  }
+  return <Gallery/>;
+}
+applyTheme(storedTheme());
+createRoot(document.getElementById('root')!).render(<Root/>);

@@ -1,23 +1,33 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Store } from '../../packages/store/index.ts';
-import { digest } from '../../packages/scenarios/index.ts';
+import { exportSettlement, importSettlement, readRecording, writeRecording } from '../../packages/store/portable.ts';
 import { recordingsDirectory } from '../../apps/server/simulation.ts';
 
-// Exports a finished settlement-v1 run from a local database as a recorded starter
-// (packages/scenarios/recordings/<name>.json). The server imports recordings at start, replaying and
-// checking every scene, so players with no key can browse them. Makes no model calls.
+// Exports a finished settlement-v1 run from a local database as a curated recording
+// (packages/scenarios/recordings/<name>.json.gz). The public server imports recordings at start as read-only `recorded`
+// runs, replaying and checking every scene, so visitors with no key can watch them. Makes no model calls and never
+// reads a key: a recording holds the run's setup and its recorded scene inputs, never a ledger row. The written file is
+// re-imported into a scratch in-memory store before the command reports success, so a recording that would not replay
+// on the public server is caught here.
 
-const { values } = parseArgs({ options: { database: { type: 'string', default: '.data/settlements.sqlite' }, save: { type: 'string' }, as: { type: 'string' }, label: { type: 'string' } } });
-if (!values.save || !values.as || !/^[a-z0-9-]{1,60}$/.test(values.as)) throw new Error('Usage: npm run record:settlement -- --save <run id> --as <name> [--label "Riverbank"] [--database path]');
-const store = new Store(values.database!);
-const run = store.run(values.save);
-if (!run || run.engine !== 'settlement-v1') throw new Error('No settlement-v1 run ' + values.save + ' in ' + values.database + '.');
-const scenes = store.history(run.id, run.head).map(({ number, minute, hash, input, events, evidence }) => ({ number, minute, hash, input, inputHash: evidence?.input ?? digest(input), journalHash: evidence?.journal ?? digest(events) }));
-const document = { format: 'civilAItion/1', run: { engine: run.engine, settlement: run.settlement, label: values.label ?? run.label, seed: run.seed, variant: run.variant, policy: run.policy,
-  cap: run.cap, head: run.head - run.first, models: run.models, protocol: run.protocol }, scenes };
-if (run.first !== 0) throw new Error('Record a run that starts at scene 0 (a fork carries its parent history; export the parent instead).');
-mkdirSync(recordingsDirectory, { recursive: true });
-writeFileSync(recordingsDirectory + values.as + '.json', JSON.stringify(document));
-console.log('Wrote ' + recordingsDirectory + values.as + '.json (' + scenes.length + ' scenes).');
-store.close();
+const { values } = parseArgs({ options: {
+  database: { type: 'string', default: '.data/settlements.sqlite' }, save: { type: 'string' }, as: { type: 'string' }, label: { type: 'string' },
+  summary: { type: 'string' }, out: { type: 'string' }, plain: { type: 'boolean', default: false }, partial: { type: 'boolean', default: false },
+} });
+if (!values.save || !values.as || !/^[a-z0-9-]{1,60}$/.test(values.as)) {
+  throw new Error('Usage: npm run record:settlement -- --save <run id> --as <name> [--label "Riverbank"] [--summary "..."] [--database path] [--out dir] [--plain] [--partial]');
+}
+const store = new Store(values.database!, { readOnly: true });
+try {
+  const document = exportSettlement(store, values.save, { label: values.label, summary: values.summary, requireComplete: !values.partial });
+  const directory = values.out ?? recordingsDirectory;
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, values.as + (values.plain ? '.json' : '.json.gz'));
+  writeRecording(path, document);
+  const check = new Store(':memory:');
+  try { importSettlement(check, readRecording(path), { mode: 'recorded' }); }
+  finally { check.close(); }
+  console.log('Wrote ' + path + ' (' + document.scenes.length + ' scenes, ' + (document.curation.years ?? 0) + ' years); it replays exactly.');
+} finally { store.close(); }

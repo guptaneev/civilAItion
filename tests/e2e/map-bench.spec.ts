@@ -37,7 +37,7 @@ test('visible map animates four committed travelers with construction and route 
     Object.defineProperty(window, 'EventSource', { value: ControlledEvents });
   });
   await page.setViewportSize({ width: 1366, height: 900 });
-  await page.goto('/');
+  await page.goto('/#/studio');
   await page.locator('.map-actor').first().waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Show navigation diagnostics' }).click();
   await page.getByLabel('Playback speed').selectOption('0');

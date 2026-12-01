@@ -158,6 +158,9 @@ export function providerSchema(kind: Inference) {
   return kind === 'collaborative_resident' ? { ...schema, required: [...(schema.required ?? []), 'collaboration'] } : schema;
 }
 
+/** The visitor session a public-mode provider belongs to (apps/server/public.ts). Never holds or derives from a key. */
+export type ProviderOwner = { id: string; spendCap: () => number; parallelCap: number; gate: () => { code: string; detail: string } | null };
+
 export class Provider {
   private store: Store;
   private transport: typeof fetch;
@@ -170,13 +173,20 @@ export class Provider {
   private timeout: number;
   private concurrency: number;
   private allowance: () => boolean;
+  private owner?: ProviderOwner;
 
-  constructor(store: Store, options: { transport?: typeof fetch; envKey?: string; timeout?: number; allowance?: () => boolean; concurrency?: number } = {}) {
+  /**
+   * `owner` (public mode): the visitor session this provider belongs to. Its attempts are charged to that visitor's own
+   * spend cap and pass its rate gate; `parallelCap` bounds how many of its calls are in flight at once. A visitor's
+   * provider is built with no `envKey`, so it can only ever hold the key that visitor connected.
+   */
+  constructor(store: Store, options: { transport?: typeof fetch; envKey?: string; timeout?: number; allowance?: () => boolean; concurrency?: number; owner?: ProviderOwner } = {}) {
     this.store = store;
     this.transport = options.transport ?? fetch;
     this.timeout = options.timeout ?? 25_000;
     this.concurrency = Number.isInteger(options.concurrency) ? Math.min(4, Math.max(1, options.concurrency!)) : 2;
     this.allowance = options.allowance ?? (() => true);
+    this.owner = options.owner;
     this.key = this.environmentKey = options.envKey?.trim() || null;
     this.connector = this.key ? { state: 'connected', model, detail: 'Environment key loaded. Test connection to enable live decisions.' }
       : { state: 'disconnected', model, detail: 'No OpenAI provider attached.' };
@@ -260,6 +270,7 @@ export class Provider {
   }
 
   private async slot(limit = this.concurrency) {
+    if (this.owner) limit = Math.min(limit, this.owner.parallelCap);
     if (this.active < limit) this.active++;
     else await new Promise<void>(resolve => this.queue.push({ limit, resolve }));
   }
@@ -279,10 +290,12 @@ export class Provider {
     try {
       if (!permit()) return error('revoked');
       if (!this.allowance()) return error('request_budget', [], undefined, undefined, 'The explicit evaluation request limit is exhausted.');
+      const gate = this.owner?.gate();
+      if (gate) return error(gate.code, [], undefined, undefined, gate.detail);
       const key = this.key;
       if (!key) return error('disconnected');
       let id: number;
-      try { id = this.store.reserve(run, purpose, binding, reserve, { model: chosen, bucket: meta.bucket, effort: meta.effort }); }
+      try { id = this.store.reserve(run, purpose, binding, reserve, { model: chosen, bucket: meta.bucket, effort: meta.effort, ...(this.owner ? { owner: { id: this.owner.id, spendCap: this.owner.spendCap() } } : {}) }); }
       catch (failure) {
         return failure instanceof StoreError ? error(failure.code, [], undefined, undefined, failure.message) : error('storage');
       }
