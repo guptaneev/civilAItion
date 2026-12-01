@@ -53,6 +53,11 @@ export const gateThresholds = {
   populationYears: 25, populationShare: .6, disasterSeverity: 3, disasterShare: .5,
   // The report flags a run STARVING when it was short of food in more than this share of its years.
   starvingShortShare: .5,
+  // Wave 13 (echo check for techniques): residents naming a technique or its product is expected (it is how things get
+  // named), but initiatives must not collapse onto them: at most this share of initiatives name any technique, no one
+  // cluster that names a technique takes more than `techniqueClusterShare`, and the effective clusters stay at the
+  // diversity gate's `choiceClusters`.
+  techniqueNamingShare: .4, techniqueClusterShare: .2,
 } as const;
 
 // ---------------------------------------------------------------- defensive readers for fields other streams add
@@ -186,6 +191,30 @@ function choices(run: GateRun) {
   const clusters = items.map(item => targetCluster(item.before, item.terms));
   const top = [...tally(clusters)].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([cluster, count]) => cluster + ' ×' + count);
   return { initiatives: items.length, distinct: new Set(clusters).size, effective: round(entropyCount(clusters), 2), top };
+}
+/**
+ * Wave 13: the echo check for techniques. `names` are the techniques' names and product ids (hyphens as spaces); an
+ * initiative names one when its object contains it. Clusters are `clusterOf` (default: the verb and the object's last
+ * word of four letters or more). Passes when the naming share, the largest naming cluster and the effective clusters
+ * stay within `gateThresholds`.
+ */
+export function techniqueEcho(items: { verb: string; object: string }[], names: string[], clusterOf = (item: { verb: string; object: string }) => item.verb + '|' + (words(item.object).filter(word => word.length > 3).at(-1) ?? '-')) {
+  const t = gateThresholds;
+  const lowered = [...new Set(names.map(name => name.toLowerCase().replace(/-/g, ' ')).filter(name => name.length > 2))];
+  const naming = items.filter(item => lowered.some(name => item.object.toLowerCase().replace(/-/g, ' ').includes(name)));
+  const clusters = items.map(clusterOf);
+  const namingClusters = [...tally(naming.map(clusterOf))].sort((a, b) => b[1] - a[1]);
+  const share = items.length ? naming.length / items.length : 0, topShare = items.length && namingClusters.length ? namingClusters[0][1] / items.length : 0;
+  const effective = round(entropyCount(clusters), 2);
+  return { initiatives: items.length, naming: naming.length, share: round(share, 3), topNaming: namingClusters.slice(0, 3).map(([cluster, count]) => cluster + ' ×' + count), topShare: round(topShare, 3), effective,
+    pass: share <= t.techniqueNamingShare && topShare <= t.techniqueClusterShare && (items.length < t.choiceMinInitiatives || effective >= t.choiceClusters) };
+}
+function techniqueEchoOf(run: GateRun) {
+  const techniques = Object.values(run.world.codexTechniques ?? {});
+  if (!techniques.length) return null;
+  const items = initiativesOf(run);
+  const names = techniques.flatMap(item => [item.name, ...(item.product ? [item.product, run.world.codexResources?.[item.product]?.name ?? ''] : [])]);
+  return techniqueEcho(items.map(item => ({ verb: item.terms.verb, object: item.terms.object, item })), names, entry => targetCluster((entry as unknown as { item: typeof items[number] }).item.before, (entry as unknown as { item: typeof items[number] }).item.terms));
 }
 /** The worst window: the largest share one cluster takes of the initiatives in any `treadmillYears`-year window. */
 export function treadmill(run: GateRun) {
@@ -349,9 +378,13 @@ export function codexEchoes(before: World, person: string, terms: ActionTerms) {
   const content = (text: string) => ' ' + words(text).filter(word => !stopwords.has(word)).join(' ') + ' ';
   const referencedNames = refs.names.map(content);
   const inReference = (gram: string) => { const core = content(gram); return core.trim().length > 0 && referencedNames.some(name => name.includes(core)); };
+  // Wave 13: naming a technique (or its product) is how residents name what they make; the `techniqueEcho` gate measures
+  // whether initiatives collapse onto those names, so a name gram inside one is not counted here.
+  const techniqueNames = Object.values(before.codexTechniques ?? {}).flatMap(item => [item.name, ...(item.product ? [item.product.replace(/-/g, ' '), before.codexResources?.[item.product]?.name ?? ''] : [])]).map(content);
+  const ofTechnique = (gram: string) => { const core = content(gram); return core.trim().length > 0 && techniqueNames.some(name => name.includes(core)); };
   for (const [id, entry] of codexEntries(before)) {
     if (refs.entries.has(id)) continue;
-    if (!referenced) for (const gram of nameGrams(entry.name)) if (ownGrams.has(gram) && !inReference(gram)) hits.push('name:' + gram);
+    if (!referenced) for (const gram of nameGrams(entry.name)) if (ownGrams.has(gram) && !inReference(gram) && !ofTechnique(gram)) hits.push('name:' + gram);
     if (entry.description) for (const gram of phrases(entry.description)) if (own.has(gram) && !inReference(gram)) hits.push('codex:' + gram);
   }
   for (const rule of Object.values(before.settlementRules ?? {})) {
@@ -683,7 +716,7 @@ function perRun<T>(runs: GateRun[], target: string, measure: (run: GateRun) => T
 
 /** `shortfalls` defaults to Stream A's householdShortfalls (tests inject a fixed one). */
 export const societyGateNames = ['diversity', 'treadmill', 'placeVariety', 'residentProduction', 'noSilentStalls', 'agencyChanges', 'agencyGenerations', 'institutionsMatter', 'politics', 'divergence', 'founderSwap', 'economySane',
-  'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'noEcho', 'fallbacks', 'beats', 'duplicateAgreements', 'population'] as const;
+  'distinctMixes', 'citesOwnValues', 'temperamentMatters', 'noPromptEcho', 'noEcho', 'fallbacks', 'beats', 'duplicateAgreements', 'population', 'techniqueEcho'] as const;
 export type SocietyGates = Record<typeof societyGateNames[number], Gate>;
 export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls } = {}): SocietyGates {
   const t = gateThresholds;
@@ -705,6 +738,8 @@ export function societyGates(runs: GateRun[], options: { shortfalls?: Shortfalls
   return {
     diversity: perRun(runs, "residents' choices: ≥" + t.choiceClusters + ' effective verb × target clusters (over ≥' + t.choiceMinInitiatives + ' initiatives)', choices, value => value.effective >= t.choiceClusters,
       value => value.effective + ' effective clusters of ' + value.distinct + '; top ' + value.top.slice(0, 3).join(', ')),
+    techniqueEcho: perRun(runs, 'techniques named in ≤' + t.techniqueNamingShare * 100 + '% of initiatives, no technique-named cluster >' + t.techniqueClusterShare * 100 + '%, ≥' + t.choiceClusters + ' effective clusters (runs with techniques)', techniqueEchoOf,
+      value => value.pass, value => value.naming + ' of ' + value.initiatives + ' name a technique; top ' + value.topNaming.slice(0, 2).join(', ') + '; ' + value.effective + ' effective clusters'),
     treadmill: perRun(runs, 'no verb × target cluster >' + t.treadmillShare * 100 + '% of initiatives in any ' + t.treadmillYears + '-year window (≥' + t.treadmillMinInitiatives + ' initiatives)', treadmill,
       value => !value.worst || value.worst.share <= t.treadmillShare, value => value.worst ? value.worst.cluster + ' ' + value.worst.count + ' of ' + value.worst.of + ' from year ' + value.worst.from : undefined),
     placeVariety: perRun(runs, '≥' + t.renderFamilies + ' render families and ≥' + t.kinds + ' physically distinct kinds by year ' + t.diversityYear + '; no kind >' + t.maxKindShare * 100 + '% of standing places (world-written: soft)',

@@ -13,7 +13,7 @@ import { objectClass } from '../../packages/sim/settlement-world.ts';
 import { budgetConfig, eraStatus } from '../../packages/sim/settlement-budget.ts';
 import type { Spend } from '../../packages/sim/settlement-budget.ts';
 import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
-import { chattyAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
+import { chattyAgents, jointAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
 import { duplicateAgreements, failedGates, fallbackShares, populationOf, readablePopulation, societyGates, softFailures } from './settlement-gates.ts';
 import { readableWallClock, speedProjections, targetResidentCalls, tokenColumns, tokenUse, wallClock } from './settlement-latency.ts';
 import { settlementConcurrency } from '../../apps/server/settlement.ts';
@@ -26,8 +26,8 @@ import type { GateRun } from './settlement-gates.ts';
 export type StudyOptions = {
   seeds: string[]; years: number; maxDollars: number; repeats: number; variantSeat: number | null; scenario: string; hazard?: SettlementSetup['hazard'];
   live: boolean; key?: string; transport?: typeof fetch; database?: string; parallel: boolean; narrator: boolean; log?: (line: string) => void;
-  /** Offline only: which fake residents answer (the quiet study agents, or the chatty live-like ones at about $0.0044 a call). */
-  agents?: 'study' | 'chatty';
+  /** Offline only: which fake residents answer (the quiet study agents, the chatty live-like ones at about $0.0044 a call, or the chatty ones that also pledge to joint work on v15 views, W13b). */
+  agents?: 'study' | 'chatty' | 'joint';
   /** Dollars per call used to project a century from the measured call rate (the live phase 3 average by default). */
   projectAt?: number;
   /** Server clock (tests). */
@@ -40,6 +40,10 @@ export type StudyOptions = {
   reasoning?: SettlementSetup['reasoning'];
   /** Wave 10: a model for turns that only reply to routine threads (needs a pinned rate in the provider). */
   replyModel?: string;
+  /** Wave 13: the behavior profile version every run records (absent: the current default). */
+  profile?: string;
+  /** Wave 13: offline runs are founded by the (fake) world as live runs are (absent: offline runs use the preset's numbers). */
+  found?: boolean;
 };
 /** The live phase 3 average cost per call on gpt-5.4-mini, used to project a century from a measured call rate. */
 export const liveCallCost = .0044;
@@ -64,7 +68,8 @@ export function planRuns(options: StudyOptions) {
   const base = scenarioById(options.scenario);
   if (!base) throw new Error('Unknown scenario ' + options.scenario + '.');
   const setup: SettlementSetup = { ...base.setup, years: options.years, ...(options.hazard ? { hazard: options.hazard } : {}), ...(options.narrator ? { narrator: true } : {}),
-    ...(options.reasoning && Object.keys(options.reasoning).length ? { reasoning: options.reasoning } : {}), ...(options.replyModel ? { models: { ...base.setup.models, reply: options.replyModel } } : {}) };
+    ...(options.reasoning && Object.keys(options.reasoning).length ? { reasoning: options.reasoning } : {}), ...(options.replyModel ? { models: { ...base.setup.models, reply: options.replyModel } } : {}),
+    ...(options.profile ? { profile: { id: 'default', version: options.profile } } : {}) };
   const runs: { label: string; seed: string; arm: 'baseline' | 'variant'; repeat: number; setup: SettlementSetup }[] = [];
   for (const seed of options.seeds) for (let repeat = 1; repeat <= options.repeats; repeat++) {
     runs.push({ label: 'baseline ' + seed + (options.repeats > 1 ? ' #' + repeat : ''), seed, arm: 'baseline', repeat, setup });
@@ -85,7 +90,7 @@ export function checkCap(options: StudyOptions, runs: number) {
 async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<typeof planRuns>[number], spendCap: number, options: StudyOptions) {
   const { simulation, store } = built;
   // E23: a live study founds its runs through the world, exactly as POST /saves does.
-  const founded = options.live ? await simulation.settlement.found({ ...plan.setup, spendCap }) : { setup: { ...plan.setup, spendCap }, problems: [] as string[] };
+  const founded = options.live || options.found ? await simulation.settlement.found({ ...plan.setup, spendCap }) : { setup: { ...plan.setup, spendCap }, problems: [] as string[] };
   if (founded.problems.length) console.log('  founding fell back to the preset (E23): ' + founded.problems.join('; '));
   const run = simulation.create({ label: 'Study: ' + plan.label, seed: plan.seed, mode: 'live', variant: 'riverbank', policy: 'selective', rules: [], cap: requestLimits.run,
     engine: 'settlement-v1', settlement: founded.setup });
@@ -274,7 +279,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
 export async function runSettlementStudy(options: StudyOptions) {
   const plans = planRuns(options);
   const perRun = checkCap(options, plans.length);
-  if (!options.live && !options.transport) options.transport = options.agents === 'chatty' ? settlementTransport(chattyAgents, { usage: liveLikeUsage }) : settlementTransport(studyAgents);
+  if (!options.live && !options.transport) options.transport = options.agents === 'chatty' || options.agents === 'joint' ? settlementTransport(options.agents === 'joint' ? jointAgents : chattyAgents, { usage: liveLikeUsage }) : settlementTransport(studyAgents);
   if (options.database && options.database !== ':memory:') mkdirSync(dirname(resolve(options.database)), { recursive: true });
   // Live transport is the real fetch; offline it is the fake, which never leaves the process.
   let built: ReturnType<typeof buildServer>;
@@ -346,7 +351,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     repeats: { type: 'string', default: '1' }, 'variant-seat': { type: 'string' }, scenario: { type: 'string', default: 'riverbank' }, hazard: { type: 'string' },
     live: { type: 'boolean', default: false }, database: { type: 'string' }, parallel: { type: 'boolean' }, sequential: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
     reasoning: { type: 'string' }, 'reply-model': { type: 'string' },
-    chatty: { type: 'boolean', default: false }, 'project-at': { type: 'string' },
+    chatty: { type: 'boolean', default: false }, joint: { type: 'boolean', default: false }, 'project-at': { type: 'string' }, profile: { type: 'string' }, found: { type: 'boolean', default: false },
     output: { type: 'string' }, json: { type: 'boolean', default: false },
   } });
   const seeds = values['seed-list'] ? values['seed-list'].split(',').map(item => item.trim()).filter(Boolean) : Array.from({ length: Number(values.seeds) }, (_, index) => 'study-' + (index + 1));
@@ -359,7 +364,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const options: StudyOptions = { seeds, years, repeats, maxDollars: Number(values['max-dollars']), variantSeat: values['variant-seat'] === undefined ? null : Number(values['variant-seat']),
     scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, key: process.env.OPENAI_API_KEY, database: values.database ?? studyDatabase(),
     // Wave 10: every run of a study plays at the same time (a two-seed century takes one century's wall clock), unless --sequential.
-    parallel: values.parallel ?? !values.sequential, narrator: values.narrator!, reasoning: parseReasoning(values.reasoning), replyModel: values['reply-model'], log: line => console.error(line), agents: values.chatty ? 'chatty' : 'study',
+    parallel: values.parallel ?? !values.sequential, narrator: values.narrator!, reasoning: parseReasoning(values.reasoning), replyModel: values['reply-model'], log: line => console.error(line), agents: values.joint ? 'joint' : values.chatty ? 'chatty' : 'study', ...(values.profile ? { profile: values.profile } : {}), ...(values.found ? { found: true } : {}),
     ...(values['project-at'] ? { projectAt: Number(values['project-at']) } : {}) };
   if (options.variantSeat !== null && !(options.variantSeat >= 0 && options.variantSeat <= 3)) throw new Error('--variant-seat is 0 to 3.');
   const result = await runSettlementStudy(options);

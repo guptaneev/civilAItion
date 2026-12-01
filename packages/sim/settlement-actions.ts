@@ -9,7 +9,8 @@ import type { Ctx } from './settlement-core.ts';
 import { handoverPromiseCap, legacyRoleWords, reaffirmSimilarity, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
 import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
 import { amendTarget, threadMessage } from './settlement-threads.ts';
-import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9 } from './settlement-world.ts';
+import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9, wave13 } from './settlement-world.ts';
+import { actingOffice, jointVerbs, pledgingHouses } from './settlement-society-view.ts';
 
 // Stream C (rules, institutions, governance): what happens when an action is agreed. Builds and other physical
 // verbs become projects awaiting a world ruling; rules, agreements, customs, roles, seats, claims, moves and teaching
@@ -22,14 +23,20 @@ const ownerHousehold = (world: World, item: Owner) => item.kind === 'household' 
  * when the terms are silent (or name no one who exists): the sponsor's household owns, the sponsor keeps, and the
  * output is split evenly among the owner households.
  */
-export function ownershipFromTerms(world: World, project: Pick<SettlementProject, 'sponsor' | 'terms'>): Ownership {
+export function ownershipFromTerms(world: World, project: Pick<SettlementProject, 'sponsor' | 'terms'> & Partial<Pick<SettlementProject, 'pledges' | 'office'>>): Ownership {
   const terms = project.terms;
   const exists = (item: Owner) => item.kind === 'household' ? !!world.households?.[item.id] : !!world.people?.[item.id];
   const named = (terms.owners ?? []).filter(exists);
   const sponsorHouse = world.people?.[project.sponsor]?.household;
+  // LAW J4 (wave 13, profile v15): silent terms of joint work -> the households that pledged to it own it with the
+  // sponsor's; silent terms of work proposed in an office -> every household owns it. Before v15 neither applies.
+  const office = wave13(world) && !!(project.office ?? actingOffice(world, project.sponsor, terms.office));
+  const pledged = pledgingHouses(world, project.pledges);
+  const fallback = office ? Object.keys(world.households ?? {}).filter(id => world.households![id].members.some(member => world.people?.[member]?.alive)).sort()
+    : [...new Set([...(sponsorHouse ? [sponsorHouse] : []), ...pledged])];
   // LAW O1: silent terms -> the sponsor's household owns.
   const owners: Owner[] = named.length ? [...new Map(named.map(item => [item.kind + ':' + item.id, { kind: item.kind, id: item.id }])).values()]
-    : sponsorHouse ? [{ kind: 'household', id: sponsorHouse }] : [];
+    : fallback.map(id => ({ kind: 'household' as const, id }));
   // LAW O2: silent terms -> the sponsor keeps.
   const keeperId = terms.keeper && world.people?.[terms.keeper]?.alive ? terms.keeper : world.people?.[project.sponsor] ? project.sponsor : null;
   const keeper = keeperId ? { household: world.people![keeperId].household, person: keeperId } : null;
@@ -58,6 +65,17 @@ function placePosition(world: World, zoneId: string, index: number): [number, nu
 }
 function ruleText(world: World, terms: ActionTerms) {
   return terms.rule ? describeRule(world, terms.rule) : terms.object;
+}
+/**
+ * J1, J4 (wave 13, profile v15): what joint work carries from its agreed thread: the households' pledges and the office it
+ * was proposed in. Nothing before v15, for verbs that take no pledges, or for a solo decision.
+ */
+function jointOf(world: World, sponsor: string, terms: ActionTerms, thread: string | null): Partial<Pick<SettlementProject, 'pledges' | 'office'>> {
+  // LAW J1: only work that is paid for and built carries pledges.
+  if (!wave13(world) || !jointVerbs.includes(terms.verb)) return {};
+  const record = thread ? world.threads?.[thread] : undefined;
+  const office = record?.office ?? actingOffice(world, sponsor, terms.office);
+  return { ...(record?.pledges && Object.keys(record.pledges).length ? { pledges: structuredClone(record.pledges) } : {}), ...(office ? { office } : {}) };
 }
 export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: string | null) {
   // An agreed confirmation of a compiled rule puts the rule in force; it is not a new action.
@@ -99,7 +117,7 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
           id: place, name: terms.object.replace(/^(a|an|the)\s+/i, '').replace(/^./, char => char.toUpperCase()), purpose: terms.object, archetype, zone,
           position: placePosition(world, zone, index), capacity: 0, condition: 0, status: 'planned', exposure: st(world).zones[zone].exposure,
           // O1 (residents; LAW fallback in ownershipFromTerms): the build terms name the owners.
-          owners: ownershipFromTerms(world, { sponsor, terms }).owners, builders: [...people],
+          owners: ownershipFromTerms(world, { sponsor, terms, ...jointOf(world, sponsor, terms, thread) }).owners, builders: [...people],
           maintainers: [], access: null, holdings: {}, yield: {}, built: null, project, history: [],
         };
         ctx.journal.emit({ category: 'work', title: 'Planned: ' + newPlace.name, detail: describeTerms(world, terms), person: sponsor, subject: place, links: [place, project, ...threads] }, draft => {
@@ -114,7 +132,7 @@ export function execute(ctx: Ctx, sponsor: string, terms: ActionTerms, thread: s
       }
       ctx.journal.emit({ category: 'work', title: 'Awaiting a world ruling: ' + terms.object, detail: 'Cache key ' + key, person: sponsor, subject: project, links: [project, ...(place ? [place] : []), ...threads] }, draft => {
         draft.settlementProjects![project] = { id: project, verb: terms.verb, object: terms.object, sponsor, people: [...people], terms, thread, status: 'awaiting_ruling', key,
-          ruling: null, rejections: 0, place: place ?? null, remaining: 0, started: null, finished: null, roll: null, outcome: null };
+          ruling: null, rejections: 0, place: place ?? null, remaining: 0, started: null, finished: null, roll: null, outcome: null, ...jointOf(world, sponsor, terms, thread) };
         if (thread) draft.threads![thread].produced = { ...draft.threads![thread].produced, project, ...(place ? { place } : {}) };
       });
       return;

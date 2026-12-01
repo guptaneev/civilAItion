@@ -24,7 +24,7 @@ import type { CodexView, FeedScene, LawRow, MomentView } from '../../packages/si
 import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
 import type { BeatView } from '../../packages/sim/settlement-beats-read.ts';
 import type { PlaceView } from '../../packages/sim/settlement-history.ts';
-import { foundingSurvival, transientRetries } from '../../packages/sim/settlement-laws.ts';
+import { foundingSurvival, transientRetries, wave13ProfileVersion } from '../../packages/sim/settlement-laws.ts';
 import { defaultTerrain, foundingFromWorld, foundingView, terrainOf, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
 import { defaultProfileRef, loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
@@ -110,11 +110,13 @@ export class SettlementRunner {
     // E26 (wave 3): a founding the founders could not survive on (or that fails E23) is refused with its reasons and
     // re-asked `foundingSurvival.retries` times; then the preset's numbers apply (the counted E23 fallback).
     let refused: string[] = [];
+    // Wave 13 (E39, T1): runs from profile v15 are founded under the steady-state check and may record techniques.
+    const steady = Number(profileRef.version) >= wave13ProfileVersion;
     for (let attempt = 0; attempt <= foundingSurvival.retries; attempt++) {
       const binding = 'founding:' + digest(attempt ? { preset: preset.id, profile: profileRef, attempt } : { preset: preset.id, profile: profileRef }).slice(0, 16);
-      const result = await this.provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused), () => true, true);
+      const result = await this.provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true);
       if (!result.ok) return { setup, problems: [...refused, 'The world could not found the run: ' + result.detail] };
-      const { spec, problems } = foundingFromWorld(preset, result.value, setup.founders);
+      const { spec, problems } = foundingFromWorld(preset, result.value, setup.founders, steady);
       if (spec) return { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems: [] };
       refused = problems;
     }

@@ -43,7 +43,7 @@ const feedbackOf = (world: World, person: string) => world.people![person].memor
 
 test('E1: resources are open: any codex id passes the schemas, and the engine checks ids against the run\'s codex', () => {
   assert.equal(founderProfileSchema.safeParse({ ...defaultFounders[0], stocks: { charcoal: 3, food: 5 } }).success, true);
-  assert.equal(worldRulingProviderSchema.safeParse({ ...flat, kind: null, newKind: null, newResources: null, cost: { stocks: [{ stock: 'charcoal', amount: 2 }], labor: 1 } }).success, true);
+  assert.equal(worldRulingProviderSchema.safeParse({ ...flat, kind: null, newKind: null, newResources: null, newTechniques: null, cost: { stocks: [{ stock: 'charcoal', amount: 2 }], labor: 1 } }).success, true);
   const turn = residentTurnSchema.parse({ ...empty, initiative: { ...terms({ verb: 'build', object: 'a kiln', people: ['ari'], zone: 'clearing' }), offer: { stock: 'charcoal', share: 'some' } } });
   assert.equal(turn.initiative!.offer!.stock, 'charcoal');
   // Founding keeps only the terrain's resources: a founder's stock of something this terrain has never heard of is dropped.

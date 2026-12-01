@@ -21,6 +21,7 @@ async function harness(log?: Recorded[]) {
   const post = (route: string, payload: object) => app.inject({ method: 'POST', url: '/api/v1' + route, headers, payload: { ...payload, commandId: randomUUID() } });
   return { ...built, get, post };
 }
+const v14 = { id: 'default', version: '14' };
 const settings = (mode: 'scripted' | 'live') => ({ label: 'Grain store', seed: grainStoreSeed, mode, variant: 'riverbank', policy: 'selective', cap: 2000,
   engine: 'settlement-v1', settlement: grainStoreSetup });
 
@@ -77,7 +78,9 @@ test('a live settlement run through the fake provider matches the offline story,
   try {
     await provider.connect(sentinel, false, 'connect');
     assert.equal((await provider.test('probe')).state, 'ready');
-    const created = await post('/saves', settings('live'));
+    // Profile v14: from v15 (E39, T1) the fixture world founds a live run on richer land with techniques, which a scripted
+    // run (preset numbers) does not have, so the two paths are compared on the last profile where they share a founding.
+    const created = await post('/saves', { ...settings('live'), settlement: { ...grainStoreSetup, profile: v14 } });
     assert.equal(created.statusCode, 200, created.body);
     const run = created.json().result;
     assert.equal(run.spendCap, 25_000_000);
@@ -90,7 +93,7 @@ test('a live settlement run through the fake provider matches the offline story,
     }
     assert.equal(simulation.replay(run.id).valid, true);
     const live = store.scene(run.id, store.run(run.id)!.head)!.state;
-    const offline = playScripted(grainStoreSeed, grainStoreSetup).at(-1)!.state;
+    const offline = playScripted(grainStoreSeed, { ...grainStoreSetup, profile: v14 }).at(-1)!.state;
     const lines = (world: typeof live) => placeHistory(world, Object.values(world.places!).find(place => place.archetype === 'store')!.id)!.history.map(line => line.kind + ':' + line.text);
     assert.deepEqual(lines(live), lines(offline), 'the provider path tells the same story as the scripted path');
     const names = new Set(log.map(entry => entry.name));

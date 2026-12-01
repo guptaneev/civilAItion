@@ -2,7 +2,7 @@ import type { World } from '../contracts/index.ts';
 import { ruleVerbs } from '../contracts/settlement.ts';
 import type { ActionTerms, ConsentRule, Constitution, ConstitutionScope, HistoryLine, Person, Place, SettlementInput, Thread, Wake } from '../contracts/settlement.ts';
 import { Journal } from './journal.ts';
-import { adultAge, constitutionRows, dayZeroConstitution, eraYears, historyCap, legacyRoleWords, majorityShare, seasonNames } from './settlement-laws.ts';
+import { adultAge, constitutionRows, dayZeroConstitution, eraYears, historyCap, legacyRoleWords, majorityShare, seasonNames, wave13ProfileVersion } from './settlement-laws.ts';
 
 // settlement-v1 shared helpers: lookups over the world, the scene context, and the small writes every module makes
 // (history lines, feedback, wakes, memories). Shared by every stream: add helpers freely, but do not change the
@@ -119,6 +119,9 @@ export function line(draft: World, place: string, entry: Omit<HistoryLine, 'year
 export function feedback(ctx: Ctx, person: string, text: string, links: string[] = []) {
   ctx.journal.emit({ category: 'failure', title: 'Feedback to ' + nameOf(w(ctx), person), detail: text, person, links }, draft => {
     const memory = draft.people![person].memory;
+    // PLUMBING V5 (wave 13, profile v15): a repeated feedback text moves to the end instead of filling the short list twice
+    // (live v14 run 1: 275 copies of one labour notice pushed every refusal out of view).
+    if (Number(st(draft).profile?.version ?? 0) >= wave13ProfileVersion) memory.feedback = memory.feedback.filter(item => item.text !== text);
     memory.feedback = [...memory.feedback, { ...when(draft), text }].slice(-6);
   });
 }

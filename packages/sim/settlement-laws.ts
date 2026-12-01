@@ -298,6 +298,12 @@ export const wave11ProfileVersion = 13;
  */
 export const wave12ProfileVersion = 14;
 /**
+ * Wave 13 (Plumbing, version switch): runs recorded from this behavior-profile version on use the wave-13 rules (world-written
+ * techniques at founding, exploration and discovery, applied each season; repair and hunger facts; joint undertakings), so
+ * older saves replay unchanged. Gate any behaviour change of wave 13 on `wave13(world)` in `settlement-world.ts`.
+ */
+export const wave13ProfileVersion = 15;
+/**
  * E38 (Law, wave 12; profile v14 on): a correction asked for by a bounds breach moves the breached resource the way the
  * breach asks: below the low bound it may not lower the resource's regrowth or any season's wild yield, nor raise its
  * spoilage, nor lower what a kind makes of it; above the high bound the reverse. And no correction (any request) cuts a
@@ -538,3 +544,38 @@ export const conflictHouseholds = 2;
 
 /** B2 (Plumbing): how many times a call whose connection dropped or timed out is retried before its turn is recorded as lost. Reason: a network outage should pause and retry, not play on without the residents' decisions. */
 export const transientRetries = 3;
+/**
+ * T1 (Law, wave 13; profile v15 on): the bounds a world-written technique is checked against (settlement-techniques.ts
+ * `techniqueProblems`). At most `founding` techniques at the founding and `perFind` from one exploration or one event;
+ * a batch makes at most `yieldsPerInput` units of its product per unit of input (conservation: nothing from nothing);
+ * one worker makes at most the kind bound (`kindBounds.outputMultiple` at the tier times the wild food yield) a season;
+ * a yield effect multiplies one worker's work by at most 1 + `yieldGain`, and all yield effects on one resource together
+ * by at most 1 + `stackGain`; spoilage, wear and the yearly chance of death fall to no less than `spoilageFloor`,
+ * `wearFloor` and `healthFloor` of what they were; every effect but `feeds` uses up at least `minUse` of the product per
+ * worker or household each season (a tool wears out, so making goods is a lasting need); a unit eaten as food (`feeds`)
+ * gives at most the land-resource input that went into it.
+ */
+export const techniqueBounds = { founding: 8, perFind: 2, yieldsPerInput: 1, yieldGain: .5, stackGain: 1, spoilageFloor: .25, wearFloor: .5, healthFloor: .6, minUse: .05 };
+/**
+ * E39 (Law, wave 13; profile v15 on): the founding check (E26) also asks that the land feed its people for good, not only
+ * from full pools: across the food zones the food must regrow at least `regrowthMargin` times what the founders eat in a
+ * year; the first year is fed with only `foodHands` of the founding workers on food (the rest keep camps and gather
+ * materials); and the camp shelters the largest founding household. Live v14 run 1: wild food 8 a worker a year,
+ * regrowth 56 a year against 48 eaten, a camp for 3 beside a household of 4: hungry 72% of years and a shelter shortfall
+ * from day 0.
+ */
+export const foundingSteadyState = { regrowthMargin: 1.25, foodHands: .75 };
+/**
+ * E40 (Law, wave 13; profile v15 on): the run monitor (E20) also counts households that ended a season short of food:
+ * when more than `shortShare` of household-seasons in a year went short, and that holds `monitorBounds.monitorYears`
+ * years, the world is asked to correct the food physics (E38 keeps the correction moving food up). Live v14 run 1 was
+ * short in 36 of 50 years while food per person at the autumn check sat just above E20's low bound.
+ */
+export const hungerMonitor = { shortShare: .25 };
+/**
+ * E41 (Plumbing, wave 13; profile v15 on): condition is kept to `conditionPlaces` decimal places (hundredths before):
+ * the treadmill corrections of live v14 run 1 lowered wear to 0.003 a season, which rounding to hundredths swallowed, so
+ * places froze below the repair threshold and stayed open to repair for 14 years.
+ */
+export const conditionPlaces = 4;
+export const conditionRound = (value: number) => Math.round(value * 10 ** conditionPlaces) / 10 ** conditionPlaces;

@@ -46,6 +46,7 @@ import { exampleObjects, literalsOf } from './evals/settlement-lint.ts';
 //    feed the household, and the household's hunger numbers are in its view.
 
 const v13 = { id: 'default', version: String(wave11ProfileVersion) };
+const v14 = { id: 'default', version: String(wave12ProfileVersion) };
 const root = new URL('../', import.meta.url);
 const strings = (value: unknown): string[] => typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
 const empty: ResidentTurn = { replies: [], initiative: null, messages: [], social: null, note: null, handover: null };
@@ -58,7 +59,7 @@ const fixture = JSON.parse(readFileSync(new URL('fixtures/settlement-anchor-v13-
 // ---------------------------------------------------------------- the profile
 
 test('profile v14 is current; v13 is archived verbatim; v14 changes no instruction text', () => {
-  assert.equal(defaultProfileRef.version, String(wave12ProfileVersion));
+  assert.ok(Number(defaultProfileRef.version) >= wave12ProfileVersion, 'v14 or later is current (v15 from wave 13)');
   const head = execFileSync('git', ['show', '524b641:packages/scenarios/profiles/default.json'], { cwd: root, encoding: 'utf8' });
   assert.equal(JSON.parse(head).version, '13');
   assert.equal(readFileSync(new URL('packages/scenarios/profiles/default@13.json', root), 'utf8'), head);
@@ -66,7 +67,7 @@ test('profile v14 is current; v13 is archived verbatim; v14 changes no instructi
   for (const field of ['residentInstructions', 'worldRulingInstructions', 'worldTurnInstructions', 'narratorInstructions', 'compilerInstructions', 'terrainInstructions', 'foundingInstructions', 'traitDescriptions', 'residentVariety'] as const)
     assert.deepEqual(now[field], before[field], field);
   assert.equal(setup(v13).settlement!.profile!.version, '13');
-  assert.equal(setup().settlement!.profile!.version, '14');
+  assert.equal(setup(v14).settlement!.profile!.version, '14');
 });
 
 // ---------------------------------------------------------------- 1. anchored phrases
@@ -140,7 +141,7 @@ test('V4 (v14): the compiled form is put to its parties as what is enforced, and
 // ---------------------------------------------------------------- 2. the repair treadmill
 
 test('E34 and V3 (v14): a place\'s life shows below what condition a repair is taken up, and its condition at the year\'s end with and without upkeep', () => {
-  const world = setup();
+  const world = setup(v14);
   const camp = Object.values(world.places!)[0];
   camp.condition = .88;
   world.settlement!.clock.season = 1;

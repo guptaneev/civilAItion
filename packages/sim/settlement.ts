@@ -8,7 +8,7 @@ import { nextGovernor } from './settlement-budget.ts';
 import { eraOf, nameOf, order, st, successionRuleId, uniqueId, slug, w } from './settlement-core.ts';
 import type { Ctx } from './settlement-core.ts';
 import { correctionDue, foundEconomy, runSeason } from './settlement-economy.ts';
-import { adultAge, eraYears, eventBudget, exemptCap, maxRoundsPerSeason, seasonsPerYear, successionDefaultText, voicesCap, wave7ProfileVersion, worldTurnEveryYears } from './settlement-laws.ts';
+import { adultAge, eraYears, eventBudget, exemptCap, maxRoundsPerSeason, seasonsPerYear, successionDefaultText, voicesCap, wave7ProfileVersion, wave13ProfileVersion, worldTurnEveryYears } from './settlement-laws.ts';
 import { newPerson } from './settlement-people.ts';
 import { defaultProfileRef, loadProfile } from './settlement-profiles.ts';
 import { closeThread, callable, emptyAgency, pendingBusiness, runRound, staleThreads } from './settlement-threads.ts';
@@ -100,12 +100,13 @@ export function initialSettlement(seed: string, setup: SettlementSetup): World {
     revisions: [{ year: 0, season: 0, thread: null, text: successionDefaultText }] } };
   const blank = { food: 0, water: 0, wood: 0, reeds: 0, clay: 0 };
   // The world codex starts with the six stocks as resources (Stream A writes kinds, techniques and new resources).
-  const founded = foundEconomy(terrain, households, Object.fromEntries(founders.map(({ profile, household }) => [household, profile.stocks])), setup.startingStocks);
+  // T1 (wave 13): runs from profile v15 take the techniques the world wrote at the founding.
+  const founded = foundEconomy(terrain, households, Object.fromEntries(founders.map(({ profile, household }) => [household, profile.stocks])), setup.startingStocks, Number(profile.version) >= wave13ProfileVersion);
   settlement.economy = founded.economy;
   const codexResources = founded.codexResources;
   return {
     engine: 'settlement-v1', settlement, people, households, places: founded.places, threads: {}, settlementRules, settlementProjects: {}, settlementEvents: {}, rulingTemplates: {},
-    codexResources, codexKinds: founded.codexKinds, codexTechniques: {}, codexRevisions: founded.codexRevisions,
+    codexResources, codexKinds: founded.codexKinds, codexTechniques: founded.codexTechniques, codexRevisions: founded.codexRevisions,
     seed, variant: 'riverbank', policy: 'selective', rules: [], ruleSet: digest({ settlementVersions, versions }).slice(0, 12), versions, minute: 0,
     horizon: setup.years * seasonsPerYear,
     // Legacy registers stay empty: settlement-v1 never uses the fixed four `Resident` actors.

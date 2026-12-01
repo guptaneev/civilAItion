@@ -62,7 +62,7 @@ const pendingRequest = (world: World, sponsor: string) => {
 // ---------------------------------------------------------------- 1. the provider shape makes the valid ruling the easy one
 
 test('the world-ruling provider shape offers only physical effect kinds and says what targets, holdings and costs may name', () => {
-  assert.equal(shapeName('world_ruling'), 'civil_world_ruling_v4');
+  assert.equal(shapeName('world_ruling'), 'civil_world_ruling_v5');
   const schema = JSON.stringify(providerSchema('world_ruling'));
   for (const effect of physicalEffectKinds) assert.ok(schema.includes('"' + effect + '"'), effect + ' is offered');
   assert.match(schema, /sponsor's household/, 'stock targets are described');
@@ -70,7 +70,7 @@ test('the world-ruling provider shape offers only physical effect kinds and says
   assert.match(schema, /work is `labor`, never a resource|Work is `labor`/, 'costs name resources, work is labor');
   const answer = ruling(null, { effects: [{ kind: 'shelter', target: null, stock: null, amount: 4, seasons: null }] });
   assert.equal(worldRulingProviderSchema.safeParse(answer).success, false, 'an effect kind the validator refuses cannot be written');
-  assert.equal(worldRulingProviderSchema.safeParse({ ...answer, effects: [{ kind: 'stock', target: null, stock: 'food', amount: 2, seasons: null }] }).success, true);
+  assert.equal(worldRulingProviderSchema.safeParse({ ...answer, newTechniques: null, effects: [{ kind: 'stock', target: null, stock: 'food', amount: 2, seasons: null }] }).success, true);
   // Recorded answers (any effect kind, as older shapes allowed) still parse, so saves replay.
   assert.equal(worldRulingSchema.safeParse(answer).success, true);
 });

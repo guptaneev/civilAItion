@@ -1,6 +1,7 @@
 import { terrainSpecSchema } from '../contracts/settlement.ts';
 import type { FounderProfile, KindDraft, ResourceDraft, SettlementSetup, TerrainSpec, Zone } from '../contracts/settlement.ts';
-import { foodPerPerson, foodResource, foundingSurvival, foundingUpkeepCover, percentScale, seasonNames, seasonsPerYear, workerShare } from './settlement-laws.ts';
+import { foodPerPerson, foodResource, foundingSteadyState, foundingSurvival, foundingUpkeepCover, kindBounds, percentScale, seasonNames, seasonsPerYear, techniqueBounds, workerShare } from './settlement-laws.ts';
+import { techniqueProblems } from './settlement-techniques.ts';
 
 // Stream A (W8, E1, E2, E4, E5, E6, P3): terrains are data. A terrain names its zones (position, exposure, building
 // slots), where each founding household starts, its land resources (which zones hold them, how much, how fast they
@@ -132,6 +133,12 @@ export function validateTerrain(value: unknown): string[] {
   if (!terrain.camp.relieves.includes('shelter')) problems.push('The founding camp must relieve shelter.');
   if (terrain.camp.outputs.length) problems.push('The founding camp produces nothing.');
   problems.push(...upkeepProblems(terrain));
+  // LAW T1 (wave 13): techniques written at the founding are checked against the terrain's resources at tier 0.
+  if (terrain.techniques?.length) {
+    const food = terrain.resources.find(item => item.id === foodResource);
+    const baseline = food?.wild.length ? food.wild.reduce((sum, value) => sum + value, 0) / food.wild.length : 1;
+    problems.push(...techniqueProblems(terrain.techniques, { land: new Map(terrain.resources.map(item => [item.id, item.zones.length > 0])), zones, techniques: new Set(), baseline, tier: 0, cap: techniqueBounds.founding }));
+  }
   return problems;
 }
 /**
@@ -164,10 +171,13 @@ export function foundingPopulation(founders: Pick<FounderProfile, 'age' | 'house
  * gathering must be at least `foundingSurvival.margin` times what is eaten, and the stock must never end a season below
  * zero. Aggregate over the land: the law says the place is survivable with effort, not who works where.
  */
-export function survivalProblems(terrain: Pick<TerrainSpec, 'resources' | 'startingStocks' | 'homes'>, founders: Pick<FounderProfile, 'age' | 'household'>[]) {
+export function survivalProblems(terrain: Pick<TerrainSpec, 'resources' | 'startingStocks' | 'homes'> & Partial<Pick<TerrainSpec, 'camp'>>, founders: Pick<FounderProfile, 'age' | 'household'>[], steady = false) {
   const food = terrain.resources.find(item => item.id === foodResource);
   if (!food || !food.zones.length || !founders.length) return [];
-  const { people, workers } = foundingPopulation(founders);
+  const population = foundingPopulation(founders);
+  const people = population.people;
+  // LAW E39 (wave 13): the first year is fed with only `foodHands` of the workers on food.
+  const workers = steady ? population.workers * foundingSteadyState.foodHands : population.workers;
   const most = food.pool * food.zones.length;
   let pool = most, stock = (terrain.startingStocks.find(item => item.resource === foodResource)?.amount ?? 0) * terrain.homes.length, gathered = 0;
   const short: number[] = [];
@@ -184,7 +194,14 @@ export function survivalProblems(terrain: Pick<TerrainSpec, 'resources' | 'start
   const problems: string[] = [];
   const round = (value: number) => Math.round(value * percentScale) / percentScale;
   if (gathered < eaten * foundingSurvival.margin) problems.push('The founders cannot feed themselves: ' + workers + ' workers gathering ' + food.id + ' all year get ' + round(gathered) + ', and ' + people + ' people eat ' + eaten + ' a year; the land must yield at least ' + foundingSurvival.margin + ' times that.');
-  if (short.length) problems.push('The founders go hungry in ' + short.map(season => seasonNames[season]).join(' and ') + ' of their first year even with every worker gathering ' + food.id + ' and the starting stocks.');
+  if (short.length) problems.push('The founders go hungry in ' + short.map(season => seasonNames[season]).join(' and ') + ' of their first year even with ' + (steady ? foundingSteadyState.foodHands * percentScale + '% of the workers' : 'every worker') + ' gathering ' + food.id + ' and the starting stocks.');
+  if (steady) {
+    // LAW E39 (wave 13): the food regrows enough to feed the founders for good, and the camp shelters the largest household.
+    const regrows = food.regrowth * food.zones.length * seasonsPerYear;
+    if (regrows < eaten * foundingSteadyState.regrowthMargin) problems.push('The food regrows ' + round(regrows) + ' a year across its zones, and ' + people + ' people eat ' + eaten + '; it must regrow at least ' + foundingSteadyState.regrowthMargin + ' times that.');
+    const largest = Math.max(0, ...founders.map(founder => 1 + founder.household.members.length));
+    if (terrain.camp && terrain.camp.capacity < largest) problems.push('The camp shelters ' + terrain.camp.capacity + ', and the largest founding household has ' + largest + ' people.');
+  }
   return problems;
 }
 
@@ -195,23 +212,29 @@ export function survivalProblems(terrain: Pick<TerrainSpec, 'resources' | 'start
  * not found the run). Wave 3 (E26): the view says who arrives (how many people, how many workers, what they eat), and a
  * re-asked founding carries the reasons the first answer was refused.
  */
-export function foundingView(preset: TerrainPreset, founders: Pick<FounderProfile, 'age' | 'household'>[] = [], refused: string[] = []) {
+export function foundingView(preset: TerrainPreset, founders: Pick<FounderProfile, 'age' | 'household'>[] = [], refused: string[] = [], steady = false) {
   const population = foundingPopulation(founders);
+  const largest = Math.max(0, ...founders.map(founder => 1 + founder.household.members.length));
   return { description: preset.description, name: preset.name, households: preset.homes.length,
     layout: { zones: preset.zones.map(item => ({ id: item.id, name: item.name, center: item.center, exposure: item.exposure, slots: item.slots, description: item.description })), homes: preset.homes },
     ...(founders.length ? { founders: { people: population.people, workers: population.workers, eachEatsPerSeason: foodPerPerson + ' ' + foodResource } } : {}),
     limits: { zones: 'exactly the zones of the layout (same ids, names, positions, exposure, slots)', homes: 'exactly the homes of the layout', resources: '1 to 10, one of them gatherable food with id "' + foodResource + '"',
       upkeep: 'the founding camps together may use at most 1/' + foundingUpkeepCover + ' of what an upkeep resource regrows in a year',
-      survival: 'with every founding worker gathering ' + foodResource + ' from spring on, the land must yield at least ' + foundingSurvival.margin + ' times what the founders eat in a year, with no season short after the starting stocks and spoilage' },
+      survival: steady ? 'with ' + foundingSteadyState.foodHands * percentScale + '% of the founding workers gathering ' + foodResource + ' from spring on, the land must yield at least ' + foundingSurvival.margin + ' times what the founders eat in a year, with no season short after the starting stocks and spoilage; across its zones ' + foodResource + ' must regrow at least ' + foundingSteadyState.regrowthMargin + ' times what the founders eat in a year'
+        : 'with every founding worker gathering ' + foodResource + ' from spring on, the land must yield at least ' + foundingSurvival.margin + ' times what the founders eat in a year, with no season short after the starting stocks and spoilage',
+      // Wave 13 (profile v15): the camp's capacity, and the bounds of what the land's materials can become (techniques).
+      ...(steady ? { camp: 'capacity at least ' + largest + ', the largest founding household',
+        techniques: 'up to ' + techniqueBounds.founding + '; each has inputs per batch (resource ids of this land, or another technique\'s product), yields at most ' + techniqueBounds.yieldsPerInput + ' unit of product per unit of input, one worker makes at most ' + kindBounds.outputMultiple[0] + ' times the wild food one worker gathers in a season, and has 1 to 3 effects: yield factor above 1 up to ' + (1 + techniqueBounds.yieldGain) + ', spoilage factor from ' + techniqueBounds.spoilageFloor + ', wear factor from ' + techniqueBounds.wearFloor + ', health factor from ' + techniqueBounds.healthFloor + ' (each below 1), each using at least ' + techniqueBounds.minUse + ' of the product a season; feeds gives at most the land-resource input of a batch as food' } : {}) },
     ...(refused.length ? { refused } : {}) };
 }
 /** The world's founding answer for a preset, on the preset's layout. Returns the spec, or the problems that make it unusable (E23, E26). */
-export function foundingFromWorld(preset: TerrainPreset, value: unknown, founders: Pick<FounderProfile, 'age' | 'household'>[] = []): { spec: TerrainSpec | null; problems: string[] } {
+export function foundingFromWorld(preset: TerrainPreset, value: unknown, founders: Pick<FounderProfile, 'age' | 'household'>[] = [], steady = false): { spec: TerrainSpec | null; problems: string[] } {
   const { id: _id, ...layout } = preset;
-  const answer = (value && typeof value === 'object' ? value : {}) as Partial<TerrainSpec>;
-  const spec = { ...answer, name: layout.name, description: layout.description, zones: layout.zones, homes: layout.homes } as TerrainSpec;
+  const { techniques, ...answer } = (value && typeof value === 'object' ? value : {}) as Partial<TerrainSpec>;
+  // Wave 13: only runs from profile v15 (`steady`) record the techniques the world wrote; older runs never see them.
+  const spec = { ...answer, ...(steady && techniques?.length ? { techniques } : {}), name: layout.name, description: layout.description, zones: layout.zones, homes: layout.homes } as TerrainSpec;
   const shape = validateTerrain(spec);
-  const problems = shape.length ? shape : survivalProblems(spec, founders);
+  const problems = shape.length ? shape : survivalProblems(spec, founders, steady);
   return problems.length ? { spec: null, problems } : { spec, problems };
 }
 

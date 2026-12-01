@@ -126,6 +126,35 @@ export const resourceDraftSchema = z.strictObject({
   regrowth: z.number().min(0).max(40), pool: z.number().min(0).max(400), wild: z.array(z.number().min(0).max(6)).length(4), spoilage: z.number().min(0).max(1),
 });
 export type ResourceDraft = z.infer<typeof resourceDraftSchema>;
+/**
+ * Wave 13 (profile v15, T1 to T6): a technique the world states for this land: what some of its materials can become
+ * (inputs per batch, the made resource and how many units a batch yields, what one worker makes in a season, the render
+ * family of the place that makes it, the skills that help) and what holding the made resource changes physically
+ * (`effects`), each with what it uses up. The engine validates the numbers (settlement-techniques.ts) and applies them
+ * every season; residents see them as facts about their land.
+ */
+export const techniqueEffectKinds = ['yield', 'spoilage', 'wear', 'health', 'feeds'] as const;
+export type TechniqueEffectKind = typeof techniqueEffectKinds[number];
+export const techniqueEffectSchema = z.strictObject({
+  kind: z.enum(techniqueEffectKinds).describe('yield: one worker\'s gathering or making of `resource` (in `zone`, or anywhere when null) is multiplied by `factor` (above 1). spoilage: the household\'s `resource` spoils at `factor` (below 1) of its rate. wear: the places the household runs wear at `factor` (below 1). health: each member\'s yearly chance of death is `factor` (below 1) of what it was. feeds: one unit of the made resource is eaten as `factor` food when food runs out.'),
+  resource: codexId.nullable().describe('For yield and spoilage: a resource id (a land resource, or a made one); else null.'),
+  zone: z.string().max(40).nullable().describe('For yield: the one zone id where it applies, or null for every zone; else null.'),
+  factor: z.number().min(0).max(3),
+  use: z.number().min(0).max(10).describe('Units of the made resource used up: for yield, per worker per season; for spoilage, wear and health, per household per season; for feeds, 0 (the unit eaten is used).'),
+});
+export type TechniqueEffect = z.infer<typeof techniqueEffectSchema>;
+export const techniqueDraftSchema = z.strictObject({
+  id: codexId, name: z.string().trim().min(1).max(60), description: z.string().max(240),
+  /** The made resource: a new id (or an existing made resource), its name and its spoilage per season. */
+  product: z.strictObject({ id: codexId, name: z.string().trim().min(1).max(40), description: z.string().max(200), spoilage: z.number().min(0).max(1) }),
+  /** One batch: what it uses up and how many units of the product it yields. */
+  inputs: amountsSchema(40), yields: z.number().min(0).max(40),
+  /** Units of the product one worker makes in a season at a place that makes it. */
+  perWorker: z.number().min(0).max(40),
+  madeAt: archetypeSchema, skills: z.array(z.string().trim().min(1).max(40)).max(3),
+  effects: z.array(techniqueEffectSchema).max(3),
+});
+export type TechniqueDraft = z.infer<typeof techniqueDraftSchema>;
 /** A whole terrain (W8): zones, land resources, the founding camp's kind and the founders' starting stocks (E6). Presets and world-described terrains share it. */
 export const terrainSpecSchema = z.strictObject({
   name: z.string().trim().min(1).max(60), description: z.string().max(300),
@@ -135,6 +164,8 @@ export const terrainSpecSchema = z.strictObject({
   resources: z.array(resourceDraftSchema).min(1).max(10),
   camp: kindDraftSchema,
   startingStocks: amountsSchema(80),
+  /** Wave 13 (profile v15): what the land's materials can become here (absent or null: none written; runs before v15 ignore them). */
+  techniques: z.array(techniqueDraftSchema).max(8).nullable().optional(),
 });
 export type TerrainSpec = z.infer<typeof terrainSpecSchema>;
 /** Open-ended world events (W1 to W6): the world names the event and states its physical effects, bounded by severity caps (laws). */
@@ -150,13 +181,17 @@ export const eventSchema = z.strictObject({
   /** Newcomers the world describes; residents decide where they settle and whether they get a voice. */
   arrivals: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), age: z.number().int().min(0).max(80), skills: z.array(z.strictObject({ name: z.string().trim().min(1).max(40), level: z.number().int().min(1).max(5) })).max(3) })).max(6).nullable().optional(),
   /** E12: outsiders who come to trade: the resources they want and offer, and how many seasons they stay. Residents set the terms of any exchange. */
-  trade: z.strictObject({ wants: z.array(codexId).max(4), offers: z.array(codexId).max(4), seasons: z.number().int().min(1).max(8) }).nullable().optional(),
+  trade: z.strictObject({ wants: z.array(codexId).max(4), offers: z.array(codexId).max(4), seasons: z.number().int().min(1).max(8),
+    /** Wave 13 (profile v15): for each unit of `want` they receive, the outsiders give `per` units of `offer` (null: no price stated). */
+    prices: z.array(z.strictObject({ want: codexId, offer: codexId, per: z.number().min(.1).max(10) })).max(4).nullable().optional() }).nullable().optional(),
   /**
    * Wave 10 (profile v12): a land resource found in the event's zone: a new one (a new id), or a known one found where it
    * did not grow (its id). Who works or controls it is the residents' to decide. Runs before v12 ignore it.
    */
   discovery: z.strictObject({ id: codexId, name: z.string().trim().min(1).max(40), description: z.string().max(200),
     regrowth: z.number().min(0).max(40), pool: z.number().min(0).max(400), wild: z.array(z.number().min(0).max(6)).length(4), spoilage: z.number().min(0).max(1) }).nullable().optional(),
+  /** Wave 13 (profile v15): a technique the event makes known here (what some material can become, and what it changes). Runs before v15 ignore it. */
+  technique: techniqueDraftSchema.nullable().optional(),
 });
 /** A world correction (section 3b.4): revised numbers for one kind or resource, versioned in codexRevisions. */
 export const correctionSchema = z.strictObject({
@@ -265,7 +300,22 @@ export const termsCFields = {
    * (another household's stock, or what visiting outsiders offer). The sponsor's own side is `offer`.
    */
   want: z.strictObject({ stock: resourceIdSchema, share: shareSchema }).nullable(),
+  /**
+   * W13b (wave 13, profile v15): the office of the constitution the proposer holds and acts in, proposing for the whole
+   * settlement (every household's voice is a party; the constitution's `shared` consent rule decides). Null: their own.
+   */
+  office: z.string().max(60).nullable(),
 };
+/**
+ * W13b (wave 13, profile v15): what a household gives to a build, repair or repurpose it is party to: stocks, paid once
+ * when the work starts (each up to the amount, from what the household then holds), and hands each season while it is
+ * built. Only the household's voice pledges for it.
+ */
+export const pledgeSchema = z.strictObject({
+  stocks: z.array(z.strictObject({ stock: resourceIdSchema, amount: z.number().int().min(0).max(60) })).max(4),
+  hands: z.number().min(0).max(8),
+});
+export type Pledge = z.infer<typeof pledgeSchema>;
 export const actionTermsSchema = z.strictObject({
   verb: verbSchema,
   object: z.string().trim().min(1).max(160),
@@ -285,13 +335,16 @@ const withNulls = <T extends z.ZodType>(schema: T, keys: string[]) =>
   z.preprocess(value => isRecord(value) ? { ...Object.fromEntries(keys.map(key => [key, null])), ...value } : value, schema);
 /** The action terms a resident may give: the base terms plus Stream C's explicit owners, keeper, shares, heir, seat and wording. */
 export const residentTermsSchema = withNulls(actionTermsSchema.extend(termsCFields), Object.keys(termsCFields));
-export const replySchema = z.strictObject({
+export const replySchema = withNulls(z.strictObject({
   thread: recordId,
   kind: z.enum(['accept', 'decline', 'counter', 'say']),
   text: z.string().max(300),
   terms: residentTermsSchema.nullable(),
-});
-export type Reply = Omit<z.infer<typeof replySchema>, 'terms'> & { terms: ActionTerms | null };
+  /** W13b (wave 13): with an accept or a counter, what the replier's household gives to the build or repair (null: nothing pledged). */
+  pledge: pledgeSchema.nullable(),
+}), ['pledge']);
+/** `pledge` is optional in the type (older recorded and scripted replies omit it). */
+export type Reply = Omit<z.infer<typeof replySchema>, 'terms' | 'pledge'> & { terms: ActionTerms | null; pledge?: Pledge | null };
 /** Stream B: what a resident's own reasons may cite (the engine checks the citation against their own records). */
 export const whyKinds = ['value', 'temperament', 'trait', 'memory', 'note', 'promise', 'relationship', 'handover'] as const;
 export type WhyKind = typeof whyKinds[number];
@@ -322,13 +375,15 @@ const residentTurnFields = {
    * file, so it is spelled out here to avoid a load-order error).
    */
   labour: z.array(z.strictObject({ target: z.string().trim().min(1).max(90), share: z.enum(['some', 'most', 'all']) })).max(8).nullable(),
+  /** W13b (wave 13): what the proposer's household gives to the build or repair of this turn's initiative (null: nothing pledged). */
+  pledge: pledgeSchema.nullable(),
 };
-export const residentTurnSchema = withNulls(z.strictObject(residentTurnFields), ['why', 'partner', 'names', 'formation', 'labour']);
+export const residentTurnSchema = withNulls(z.strictObject(residentTurnFields), ['why', 'partner', 'names', 'formation', 'labour', 'pledge']);
 type TurnShape = z.infer<z.ZodObject<typeof residentTurnFields>>;
 /** The fields Stream B added are optional in the type (older recorded and scripted turns omit them). */
-export type ResidentTurn = Omit<TurnShape, 'replies' | 'initiative' | 'why' | 'partner' | 'names' | 'formation' | 'labour'> & {
+export type ResidentTurn = Omit<TurnShape, 'replies' | 'initiative' | 'why' | 'partner' | 'names' | 'formation' | 'labour' | 'pledge'> & {
   replies: Reply[]; initiative: ActionTerms | null;
-  why?: TurnShape['why']; partner?: TurnShape['partner']; names?: TurnShape['names']; formation?: TurnShape['formation']; labour?: TurnShape['labour'];
+  why?: TurnShape['why']; partner?: TurnShape['partner']; names?: TurnShape['names']; formation?: TurnShape['formation']; labour?: TurnShape['labour']; pledge?: Pledge | null;
 };
 
 // ---------------------------------------------------------------- world agent
@@ -365,7 +420,9 @@ const worldRulingBase = z.strictObject({
 /** Stream A (E14, E15): the ruling names the codex kind: an existing kind id, or a new kind entry (and any made resources it needs). */
 const rulingKindFields = { kind: codexId.nullable(), newKind: kindDraftSchema.nullable(), newResources: z.array(resourceDraftSchema).max(3).nullable() };
 /** What the engine accepts (rules recorded before the kind fields simply lack them). */
-export const worldRulingSchema = worldRulingBase.extend({ kind: rulingKindFields.kind.optional(), newKind: rulingKindFields.newKind.optional(), newResources: rulingKindFields.newResources.optional() });
+export const worldRulingSchema = worldRulingBase.extend({ kind: rulingKindFields.kind.optional(), newKind: rulingKindFields.newKind.optional(), newResources: rulingKindFields.newResources.optional(),
+  /** Wave 13 (profile v15): techniques an exploration makes known (explore rulings only; others ignore them). */
+  newTechniques: z.array(techniqueDraftSchema).max(2).nullable().optional() });
 /**
  * Wave 4 (E29): what the provider is asked for. Every field is required (nullable), as strict structured output needs.
  * Effect kinds are the physical kinds the validator accepts (an enum), and targets, holdings, capacity and costs are
@@ -390,6 +447,7 @@ export const worldRulingProviderSchema = worldRulingBase.extend({
   cost: z.strictObject({ stocks: z.array(z.strictObject({ stock: stockSchema.describe('A codex resource id. Work is `labor`, never a stock.'), amount: z.number().int().min(0).max(60) })).max(6), labor: z.number().int().min(0).max(40) }),
   effects: z.array(effectProviderSchema).max(6),
   kind: rulingKindFields.kind, newKind: kindDraftProviderSchema.nullable(), newResources: rulingKindFields.newResources,
+  newTechniques: z.array(techniqueDraftSchema).max(2).nullable().describe('For an exploration only: what some material found there can become, as techniques; else null.'),
 });
 export type WorldRuling = z.infer<typeof worldRulingSchema>;
 export const worldTurnSchema = z.strictObject({
@@ -401,12 +459,16 @@ export const worldTurnSchema = z.strictObject({
 /** Stream A: the provider asks for every field (nullable), as strict structured output needs. */
 export const worldTurnProviderSchema = z.strictObject({
   events: z.array(eventSchema.extend({ reach: z.enum(['exposed', 'all', 'none']).nullable(), damage: z.number().min(0).max(1).nullable(),
-    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap(), trade: eventSchema.shape.trade.unwrap(), discovery: eventSchema.shape.discovery.unwrap() })).max(2),
+    effects: eventSchema.shape.effects.unwrap(), arrivals: eventSchema.shape.arrivals.unwrap(),
+    trade: z.strictObject({ wants: z.array(codexId).max(4), offers: z.array(codexId).max(4), seasons: z.number().int().min(1).max(8),
+      prices: z.array(z.strictObject({ want: codexId, offer: codexId, per: z.number().min(.1).max(10) })).max(4).nullable() }).nullable(),
+    discovery: eventSchema.shape.discovery.unwrap(), technique: techniqueDraftSchema.nullable() })).max(2),
   note: z.string().max(200),
   corrections: z.array(correctionSchema).max(3).nullable(),
 });
 /** Stream A (W8): the provider shape for a world-described terrain at founding. */
-export const worldTerrainSchema = terrainSpecSchema;
+/** Wave 13: `techniques` is asked for as a required, nullable field (strict structured output). */
+export const worldTerrainSchema = terrainSpecSchema.extend({ techniques: z.array(techniqueDraftSchema).max(8).nullable() });
 export type WorldTurn = z.infer<typeof worldTurnSchema>;
 export const narratorSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
@@ -467,7 +529,9 @@ export type Household = { id: string; name: string; members: PersonId[]; stocks:
   /** P13 (wave 9, profile v11): when and how a household formed after the founding (residents' own move, the Law's split, or newcomers). */
   founded?: { year: number; by: 'residents' | 'law' | 'arrival'; from: string | null };
   /** P13 (wave 9, profile v11): the year since which the household has held more people than the split bound, with nobody leaving it by their own move. */
-  crowdedSince?: number | null };
+  crowdedSince?: number | null;
+  /** Wave 13 (T2 to T5, profile v15): per technique, the share of last season's use the household's held product covered (0 to 1), and what it used. */
+  techniques?: Record<string, { cover: number; used: number }> };
 export type Zone = { id: string; name: string; center: [number, number]; exposure: number; slots: number; description: string; claimedBy: string[] };
 export type HistoryLine = {
   year: number; season: number;
@@ -495,6 +559,8 @@ export type Place = {
    * another site, or left stalled). Its history says why; the map need not draw it.
    */
   neverStood?: boolean;
+  /** W13b (wave 13): what each household has given to build, repair or repurpose this place, by household (cumulative). */
+  contributions?: Record<string, Contribution>;
 };
 export type ThreadMessage = { id: string; from: PersonId; kind: Reply['kind'] | 'open' | 'message' | 'engine'; text: string; year: number; season: number; revision: number };
 export type ReopenCondition = { kind: 'withdrawal_denied'; place: string } | { kind: 'damage'; place: string } | { kind: 'shortage'; household: string } | { kind: 'raised' };
@@ -519,7 +585,15 @@ export type Thread = {
   why?: WhyRecord | null;
   /** Stream C (H1, wave 2): what the thread decides under the constitution (absent: read from its latest terms). */
   scope?: ConstitutionScope;
+  /** W13b (wave 13): what each household's voice pledged to the work in this thread, by household (the latest pledge stands). */
+  pledges?: Record<string, PledgeRecord>;
+  /** W13b (wave 13): the office the proposer acts in for the whole settlement (checked when the thread opened). */
+  office?: string | null;
 };
+/** W13b (wave 13): a household's pledge to a joint undertaking, who made it and when. */
+export type PledgeRecord = Pledge & { by: PersonId; year: number; season: number };
+/** W13b (wave 13): what a household actually gave to a project or place: stocks paid, and hand-seasons of work. */
+export type Contribution = { stocks: Record<string, number>; hands: number };
 export type SettlementRule = {
   id: string; kind: 'access' | 'ownership' | 'sharing' | 'succession' | 'agreement' | 'custom' | 'role'
     /** Stream C (H1, wave 2): a compiled change to the decision procedure. */
@@ -556,6 +630,14 @@ export type SettlementProject = {
    */
   rejected?: { problems: string[]; answer: WorldRuling; scene: number } | null;
   repairs?: number;
+  /** W13b (wave 13): pledges carried from the agreed thread, by household. */
+  pledges?: Record<string, PledgeRecord>;
+  /** W13b (wave 13): what each household gave (stocks when the work started, hands each season), by household. */
+  contributions?: Record<string, Contribution>;
+  /** W13b (wave 13): hands given this season (`minute`), for the seasons of work they add (J3). */
+  handsThisSeason?: { minute: number; hands: number };
+  /** W13b (wave 13): the office the work was proposed in, for the whole settlement. */
+  office?: string | null;
 };
 export type SettlementEventRecord = {
   /** Open-ended event kind (Stream A, W1): the world names it. */
@@ -818,7 +900,9 @@ export type KindEntry = {
   createdBy: string; version: number; description?: string;
 };
 /** A technique (section 3a): what it unlocks, and which kinds or skills it improves. */
-export type Technique = { id: string; name: string; unlocks: string[]; improves: { kinds: string[]; skills: string[] }; createdBy: string; version: number; description?: string };
+export type Technique = { id: string; name: string; unlocks: string[]; improves: { kinds: string[]; skills: string[] }; createdBy: string; version: number; description?: string;
+  /** Wave 13 (profile v15): the world-written numbers (absent on entries written before them). */
+  product?: string; inputs?: ResourceAmount[]; yields?: number; perWorker?: number; madeAt?: RenderFamily; skills?: string[]; effects?: TechniqueEffect[] };
 /** A physical event effect, bounded by severity caps (a law). Open-ended event kinds replace the fixed eight (W1, W2). */
 export type EventEffect = {
   kind: 'resource' | 'condition' | 'modifier' | 'arrival' | 'departure';
@@ -847,9 +931,13 @@ export type EconomyState = {
   founding?: { source: 'world' | 'preset'; counted: boolean };
   /** E22 (wave 2): physical initiatives (projects) by the year they were first ruled on, kept for the treadmill monitor's window. */
   initiatives?: { project: string; year: number }[];
+  /** E40 (wave 13, profile v15): household-seasons that ended short of food, and all household-seasons, by year (the last few years). */
+  hunger?: Record<string, { short: number; of: number }>;
 };
 /** Visiting traders a world event brought: what they want and offer, where (null: anywhere), and until when. */
-export type Outsiders = { event: string; kind: string; zone: string | null; wants: ResourceId[]; offers: ResourceId[]; until: number };
+export type Outsiders = { event: string; kind: string; zone: string | null; wants: ResourceId[]; offers: ResourceId[]; until: number;
+  /** Wave 13 (profile v15): units of `offer` they give for each unit of `want` they receive. */
+  prices?: { want: ResourceId; offer: ResourceId; per: number }[] };
 /** The run monitor (section 3b.4): sane-bound breaches, and whether a correction fixed them. */
 export type MonitorState = {
   breaches: { year: number; season: number; metric: string; value: number; low: number; high: number; corrected: boolean; revision?: string;
@@ -932,6 +1020,8 @@ export type PersonAgency = {
   partnerBy?: 'asked' | 'law';
   /** G2: the year of their last yearly review (any call in a year counts) and of their last initiative. */
   reviewed?: number; initiated?: number;
+  /** W13b (wave 13): told once that a household's labour plan is set by the person who speaks for it. */
+  labourTold?: boolean;
   /** P8: the year their values, temperament and traits formed (founders: 0), and how. */
   formed?: number; formedBy?: 'turn' | 'law' | 'setup';
   /** P7: the parent who named them. */

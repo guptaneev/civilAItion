@@ -2,9 +2,10 @@ import type { World } from '../contracts/index.ts';
 import { forbiddenEffectWords, physicalEffectKinds, physicalVerbs } from '../contracts/settlement.ts';
 import type { ActionTerms, Archetype, Effect, KindDraft, KindEntry, Person, Place, ResourceDraft, Verb, WorldRuling } from '../contracts/settlement.ts';
 import { seedNumber } from '../scenarios/index.ts';
+import { kindTechniqueProblems, techniqueContext, techniqueProblems } from './settlement-techniques.ts';
 import {
   damageChance, eventBudget, eventsPerTurn, foodResource, foodShortfall, kindBounds, namesSocialThing, objectTextCap, percentScale, repairConditionPenalty,
-  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, wave12ProfileVersion, repairNeededBelow,
+  skillBonusCap, skillBonusPerLevel, skillNameCap, techSkillLevel, techTierOf, tolerance, wave3ProfileVersion, wave4ProfileVersion, wave5ProfileVersion, wave6ProfileVersion, wave7ProfileVersion, wave8ProfileVersion, wave9ProfileVersion, wave10ProfileVersion, wave11ProfileVersion, wave12ProfileVersion, wave13ProfileVersion, repairNeededBelow, techniqueBounds,
 } from './settlement-laws.ts';
 
 // Stream A: the engine's side of the world contract. The world agent decides physics, cost, timing and luck, once per
@@ -89,6 +90,8 @@ export const wave10 = (world: World) => Number(world.settlement?.profile?.versio
 export const wave11 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave11ProfileVersion;
 /** Wave 12 (Plumbing): runs on profile v14 and later use the wave-12 rules (`wave12ProfileVersion`): rules shown as data, E38, P5's last resort. */
 export const wave12 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave12ProfileVersion;
+/** Wave 13 (Plumbing): runs on profile v15 and later use the wave-13 rules (`wave13ProfileVersion`): techniques, repair and hunger facts, joint undertakings. */
+export const wave13 = (world: World) => Number(world.settlement?.profile?.version ?? 0) >= wave13ProfileVersion;
 /** P14: whether a person's skill `name` is one a kind names (names match when one contains the other, as A10's `bestSkill` reads them). */
 export const skillNamed = (name: string, skills: string[]) => skills.some(skill => { const a = name.toLowerCase(), b = skill.toLowerCase(); return a === b || a.includes(b) || b.includes(a); });
 /**
@@ -147,6 +150,8 @@ export function validateKind(world: World, draft: KindDraft, extra: ResourceDraf
     'set capacity to the people it shelters, or drop shelter from relieves.'));
   if (draft.relieves.includes(foodShortfall) && !draft.outputs.some(item => item.resource === foodResource) && !draft.holds.includes(foodResource)) problems.push('Kind ' + draft.id + ' relieves food but neither makes nor holds it.');
   if (draft.preserves > 0 && !draft.holds.length) problems.push('Kind ' + draft.id + ' preserves but holds nothing.');
+  // LAW T1 (wave 13, profile v15): a kind that makes a technique's product keeps to the technique's numbers.
+  if (wave13(world)) problems.push(...kindTechniqueProblems(world, draft));
   return problems;
 }
 /** The kind a ruling names: an existing kind id, a new entry, or (rules recorded before the kind fields) its objectClass when that is a known kind. */
@@ -162,7 +167,7 @@ export function rulingKind(world: World, ruling: WorldRuling): { id: string; dra
  * or new, validated); a one-off stock effect is bounded by the baseline. `context` is optional for callers that only
  * check the effects.
  */
-export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[] }; household?: string } = {}): string[] {
+export function validateRuling(world: World, ruling: WorldRuling, context: { verb?: Verb; people?: number; trade?: { wants: string[]; offers: string[]; prices?: { want: string; offer: string; per: number }[] }; household?: string } = {}): string[] {
   const problems: string[] = [];
   const wave4 = wave4Rulings(world);
   const effectKinds = physicalEffectKinds.join(', ');
@@ -200,6 +205,18 @@ export function validateRuling(world: World, ruling: WorldRuling, context: { ver
     if (amount > 0 && !context.trade.offers.includes(effect.stock!)) problems.push('The outsiders do not offer ' + effect.stock + '.');
     if (amount < 0 && !context.trade.wants.includes(effect.stock!)) problems.push('The outsiders do not want ' + effect.stock + '.');
   }
+  // LAW T7 (wave 13, profile v15): where the outsiders state a price for what they offer, a trade brings no more of it than the price gives for what is given up.
+  if (context.trade?.prices?.length && wave13(world)) {
+    const given = (id: string) => -ruling.effects.filter(item => item.kind === 'stock' && item.stock === id && effectAmount(item) < 0).reduce((total, item) => total + effectAmount(item), 0);
+    for (const offer of [...new Set(context.trade.prices.map(item => item.offer))].sort()) {
+      const gained = ruling.effects.filter(item => item.kind === 'stock' && item.stock === offer && effectAmount(item) > 0).reduce((total, item) => total + effectAmount(item), 0);
+      const most = context.trade.prices.filter(item => item.offer === offer).reduce((total, item) => total + item.per * given(item.want), 0);
+      if (gained > most + tolerance) problems.push('The outsiders give ' + round2(most) + ' ' + offer + ' for what this trade gives up; it brings ' + round2(gained) + '.');
+    }
+  }
+  // LAW T1 (wave 13, profile v15): what an exploration makes known is checked like any technique.
+  if (wave13(world) && context.verb === 'explore' && ruling.feasible && ruling.newTechniques?.length)
+    problems.push(...techniqueProblems(ruling.newTechniques, techniqueContext(world, baselineYield(world), techTier(world), techniqueBounds.perFind)));
   if (context.verb && !cachedVerbs.includes(context.verb)) {
     const gain = ruling.effects.filter(effect => effect.kind === 'stock' && (effect.amount ?? 0) > 0).reduce((sum, effect) => sum + (effect.amount ?? 0), 0);
     const cap = kindBounds.stockEffectMultiple[techTier(world)] * baselineYield(world) * Math.max(1, context.people ?? 1);

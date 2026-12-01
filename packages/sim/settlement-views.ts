@@ -5,11 +5,13 @@ import { describeTerms, eraOf, outsidersHere, round2, ownersHouseholds, reviewEv
 import type { Place, SettlementRule } from '../contracts/settlement.ts';
 import { mayInitiate, voiceFor } from './settlement-threads.ts';
 import { kin, needsFormation, shapersOf } from './settlement-people.ts';
-import { codexDigest, codexForWorld, foodBalance, householdShortfalls, labourOptions, stalledNeeds, visibleKinds } from './settlement-needs.ts';
+import { codexDigest, codexForWorld, foodBalance, gatherYield, householdShortfalls, labourOptions, stalledNeeds, techniqueLimits, visibleKinds } from './settlement-needs.ts';
+import { techniqueFacts } from './settlement-techniques.ts';
+import { settlementView } from './settlement-society-view.ts';
 import { describeCompiled, enforcedForm, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12 } from './settlement-world.ts';
-import { allocateLabour, breachWay, correctionResources, economyTotals, hungerFacts, eventCeiling, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
-import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps, correctionStep, departure } from './settlement-laws.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13 } from './settlement-world.ts';
+import { allocateLabour, breachWay, correctionResources, economyTotals, hungerFacts, eventCeiling, placeLifeView, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
+import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps, correctionStep, departure, techniqueBounds } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
 import type { LabourOption } from '../contracts/settlement.ts';
@@ -144,14 +146,20 @@ export function residentView(world: World, request: TurnRequest) {
           /** V3 (wave 10, profile v12): what your household's places (and upkeep shares it agreed) take of it a year in upkeep. */
           ...(upkeep ? { yourUpkeepPerYear: upkeep[item.target] ?? 0 } : {}) } : { workers: item.workers, takesPerSeason: item.takes }) })),
       /** V3 (wave 10, profile v12): hands rules in force commit your household to workplaces this season (owed, and given after food). */
-      ...(wave10(world) ? { handsPledged: (plan.pledged ?? []).map(item => ({ rule: item.rule, place: item.place, owed: item.hands, given: item.given })) } : {}) },
+      ...(wave10(world) ? { handsPledged: (plan.pledged ?? []).map(item => ({ rule: item.rule, place: item.place, owed: item.hands, given: item.given })) } : {}),
+      /** J3 (wave 13, profile v15): hands your household pledged to joint undertakings being built (owed, and given after food). */
+      ...(wave13(world) ? { handsToJointWork: (plan.joint ?? []).map(item => ({ project: item.project, owed: item.hands, given: item.given })) } : {}),
+      /** T1 to T6 (wave 13, profile v15): what is known to be possible on this land, with its numbers (facts, no advice). */
+      ...(wave13(world) ? { possibleHere: techniqueFacts(world, house, { gather: resource => gatherYield(world, house.id, resource, 1), spoilage: resource => world.codexResources?.[resource]?.spoilage ?? 0 }) } : {}) },
     /** H4: the kinds of place you know of (near you or used by your household), with their numbers. */
     kinds,
     resources: codexDigest(world).resources,
     /** M3: the verbs, in an order drawn for this call from the run seed (no order of importance). */
     verbs: verbOrder(world, request.id),
     /** E12: outsiders the world brought who are here to trade now: what they want and offer, and for how many more seasons. */
-    outsiders: outsidersHere(world, null).map(item => ({ zone: item.zone, wants: item.wants, offers: item.offers, seasonsLeft: item.until - s.counters.seasons })),
+    outsiders: outsidersHere(world, null).map(item => ({ zone: item.zone, wants: item.wants, offers: item.offers, seasonsLeft: item.until - s.counters.seasons,
+      /** T7 (wave 13, profile v15): units of an offered resource they give for each unit of a wanted one. */
+      ...(wave13(world) && item.prices?.length ? { prices: item.prices } : {}) })),
     inherited: { places: places.filter(inherited).slice(0, viewCaps.places / 2).map(place => ({ id: place.id, name: place.name, builders: place.builders.map(name), built: place.built })),
       rules: Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null && !rule.engineDefault && rule.parties.some(id => predecessors.has(id))).slice(0, viewCaps.rules / 2).map(rule => ({ id: rule.id, text: rule.text })) },
     seats: Object.values(s.seats).map(seat => ({ id: seat.id, holder: name(seat.holder), heir: name(seat.heir ?? null), yours: seat.holder === me.id })),
@@ -179,7 +187,7 @@ export function residentView(world: World, request: TurnRequest) {
       keeper: name(place.maintainers.find(item => item.to === null)?.person ?? null) ?? (place.maintainers.some(item => item.to === null) ? 'a household' : null),
       yours: mine(place), inherited: inherited(place),
       /** V3 (wave 10, profile v12): the place's life as facts (wear without upkeep, upkeep, years until worn, what a repair restores, a repair under way). */
-      ...(wave10(world) ? { life: placeLife(world, place) } : {}) })),
+      ...(wave10(world) ? { life: wave13(world) ? placeLifeView(world, place) : placeLife(world, place) } : {}) })),
     rules: ranked(Object.values(world.settlementRules ?? {}).filter(rule => rule.end === null), ruleScore, viewCaps.rules).map(rule => ({ id: rule.id, kind: rule.kind, text: rule.text, places: rule.places, zone: rule.zone,
       // Stream C: the compiled form in force, and a proposed one awaiting its parties' acceptance.
       // V4 (wave 12, profile v14): as data (what the engine enforces), not the compiler's restatement of the words.
@@ -196,6 +204,8 @@ export function residentView(world: World, request: TurnRequest) {
       seasonsLeft: project.remaining, outcome: project.outcome })),
     /** V3 (wave 10, profile v12): what is yours to inherit, carry or start, as facts (no advice). */
     ...(wave10(world) ? { stakes: stakesOf(world, me.id) } : {}),
+    // PLUMBING J6 (wave 13, profile v15): the settlement as a whole, as neutral data (population, households, shared places, open settlement-wide matters, builds, shared shortfalls).
+    ...(wave13(world) ? { settlement: settlementView(world, me.id) } : {}),
     thrift: s.thrift,
   };
 }
@@ -210,7 +220,7 @@ export function rulingView(world: World, request: RulingRequest) {
   return {
     action: { verb: project.verb, object: project.object, offer: project.terms.offer, want: project.terms.want ?? null },
     /** E12: for a trade, the outsiders here to trade (what they want and offer); the exchange may only bring what they offer and give up what they want. */
-    outsiders: project.verb === 'open_trade' ? outsidersHere(world, project.terms.zone).map(item => ({ wants: item.wants, offers: item.offers })) : null,
+    outsiders: project.verb === 'open_trade' ? outsidersHere(world, project.terms.zone).map(item => ({ wants: item.wants, offers: item.offers, ...(wave13(world) && item.prices?.length ? { prices: item.prices } : {}) })) : null,
     people: project.people.map(id => ({ id, skills: Object.entries(world.people![id].skills).map(([name, skill]) => ({ name, level: skill.level })) })),
     site: zone ? { zone: zone.id, name: zone.name, exposure: exposureClass(zone.exposure), description: zone.description } : null,
     target: place ? { id: place.id, archetype: place.archetype, kind: place.kind ?? null, condition: Math.round(place.condition * 100), status: place.status, capacity: place.capacity } : null,
@@ -223,6 +233,9 @@ export function rulingView(world: World, request: RulingRequest) {
     codex: codexForWorld(world, { kinds: place?.kind ? [place.kind] : [], zones: zone ? [zone.id] : [], households: [...new Set(project.people.map(id => world.people![id].household))], object: project.object }),
     bounds: { outputPerWorker: round2(kindBounds.outputMultiple[tier] * baselineYield(world)), capacity: kindBounds.capacityCap[tier], maxWorkers: kindBounds.maxOperators,
       oneOffGainPerPerson: round2(kindBounds.stockEffectMultiple[tier] * baselineYield(world)), cached: !project.key.startsWith('once|') },
+    /** T1 (wave 13, profile v15): for an exploration, the bounds of what it may make known (`newTechniques`). */
+    // LAW T1: an exploration may make techniques known; its view carries their bounds.
+    ...(wave13(world) && project.verb === 'explore' ? { techniqueLimits: techniqueLimits(world, techniqueBounds.perFind) } : {}),
   };
 }
 export function worldTurnView(world: World) {
@@ -249,6 +262,9 @@ export function worldTurnView(world: World) {
       people: house.members.filter(id => world.people?.[id]?.alive).length, food: house.stocks.food ?? 0, shelter: shelterCapacity(world, house.id) })),
     recentEvents: cap(Object.values(world.settlementEvents ?? {}), viewCaps.recentEvents).map(event => ({ kind: event.kind, year: event.year, zone: event.zone })),
     codex: codexForWorld(world, { kinds: correction ? [...correction.kinds, ...producersOf(world, correctionResources(world, correction))] : [] }),
+    /** T1, T7 (wave 13, profile v15): the bounds an event's technique is held to, and what households hold of each made resource. */
+    ...(wave13(world) ? { techniqueLimits: techniqueLimits(world, techniqueBounds.perFind),
+      madeHeld: Object.fromEntries(Object.values(world.codexResources ?? {}).filter(item => !item.zones.length).map(item => [item.id, round2(Object.values(world.households ?? {}).reduce((sum, house) => sum + Math.max(0, house.stocks[item.id] ?? 0), 0))])) } : {}),
     economy: { ...economyTotals(world), monitor: s.monitor?.last ?? null },
     /** E32 (wave 6, profile v8): how many people the land now feeds against the founding, so a correction scales to the people actually here. */
     ...(wave6Facts(world) ? { population: populationTrend(world) } : {}),

@@ -28,18 +28,22 @@ function settlementShapeTable() {
     // v2 (rules '4'): the turn carries a why, partner, names and formation, and the explicit owners, keeper, shares, heir, seat, wording and want terms.
     // v3 (wave 2): the turn carries the household `labour` plan. A resident whose recorded effort is above low gets the
     // reasoning budget again on top of `max` (L4: per-person effort, see `effortMax`).
-    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v3', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
+    // v4 (wave 13): replies and the turn may carry a `pledge`; terms carry `office` (recorded v3 answers still parse).
+    resident_turn: { schema: residentTurnSchema, name: 'civil_resident_turn_v4', visible: 1600, reasoning: 900, max: 2500, input: 40_000, purpose: 'resident' },
   } as const;
   // ==== Stream A: codex
   const codex = {
     // v2: the ruling names a codex kind (existing id or a new entry, plus made resources); the turn carries open events with effects and corrections.
     // v3: resource ids are open (any codex resource, E1); world-turn events may bring outsiders who trade (E12).
     // v4 (wave 4, E29): effect kinds are the validator's physical kinds (an enum); targets, holdings, capacity and costs are described as the validator reads them.
-    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v4', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
+    // v5 (wave 13, profile v15): `newTechniques` (nullable; exploration only).
+    world_ruling: { schema: worldRulingProviderSchema, name: 'civil_world_ruling_v5', visible: 1900, reasoning: 1100, max: 3000, input: 40_000, purpose: 'world' },
     // v4 (wave 10, profile v12): events may carry a `discovery` (nullable; recorded v3 answers still parse).
-    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v4', visible: 900, reasoning: 900, max: 1800, input: 40_000, purpose: 'world' },
+    // v5 (wave 13, profile v15): events may carry a `technique`, and traders `prices` (both nullable).
+    world_turn: { schema: worldTurnProviderSchema, name: 'civil_world_turn_v5', visible: 1400, reasoning: 900, max: 2300, input: 40_000, purpose: 'world' },
     // One call at founding when the player describes a terrain in a line; the result is recorded in the setup (terrainSpec).
-    world_terrain: { schema: worldTerrainSchema, name: 'civil_world_terrain_v1', visible: 1800, reasoning: 900, max: 2700, input: 40_000, purpose: 'world' },
+    // v2 (wave 13, profile v15): `techniques` (nullable): what the land's materials can become. Larger visible budget for them.
+    world_terrain: { schema: worldTerrainSchema, name: 'civil_world_terrain_v2', visible: 3600, reasoning: 900, max: 4500, input: 40_000, purpose: 'world' },
   } as const;
   // ==== Stream C: rules & governance
   const governance = {

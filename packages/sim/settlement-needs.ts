@@ -1,8 +1,9 @@
 import type { World } from '../contracts/index.ts';
 import type { FoodBalance, LabourOption, ResourceAmount } from '../contracts/settlement.ts';
-import { demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, foodShortfall, percent, percentScale, seasonsPerYear, shortfallSeverity, stallFacts, wornBelowCondition } from './settlement-laws.ts';
+import { kindBounds, techniqueBounds, demographyModifiers, kindRank, worldViewKinds, foodPerPerson, foodResource, foodShortfall, percent, percentScale, seasonsPerYear, shortfallSeverity, stallFacts, wornBelowCondition } from './settlement-laws.ts';
 import { allocateLabour, costOf, gatherOrder, gatherRate, handsOf, isStanding, isWorkplace, kindOf, outputFactor, regrown, rotationFor, shelterCapacity } from './settlement-economy.ts';
-import { baselineYield, techTier, wave5Consistency, wave6Facts } from './settlement-world.ts';
+import { baselineYield, techTier, wave5Consistency, wave6Facts, wave13 } from './settlement-world.ts';
+import { healthFactor, techniquesForWorld } from './settlement-techniques.ts';
 
 // settlement-v4 Stream A: physical needs and the codex digest. Read-side and pure: no model calls, no writes.
 // Shortfalls are physical facts only (no suggestions); the digest is a compact, view-sized summary of the codex.
@@ -144,7 +145,9 @@ export function demographyFor(world: World, householdId: string) {
   const people = house ? house.members.filter(id => world.people?.[id]?.alive).length : 0;
   const crowded = people > shelterCapacity(world, householdId);
   const relieved = new Set(Object.values(world.places ?? {}).filter(place => isStanding(place) && owns(world, place.owners, householdId)).flatMap(place => kindOf(world, place)?.relieves ?? []));
-  return { crowded, mortality: crowded ? demographyModifiers.crowdedMortality : 1, relieved: [...relieved].sort() };
+  // LAW T5 (wave 13, profile v15): a household's held product (a health effect) lowers its yearly chance of death.
+  const health = wave13(world) ? healthFactor(world, householdId) : 1;
+  return { crowded, mortality: (crowded ? demographyModifiers.crowdedMortality : 1) * health, relieved: [...relieved].sort() };
 }
 
 /** A compact, view-sized summary of the codex. */
@@ -194,7 +197,15 @@ export function codexForWorld(world: World, focus: CodexFocus = {}) {
       outputs: kind.outputs, seasonal: kind.seasonal ?? null, relieves: kind.relieves, skills: kind.skills ?? [], vulnerability: kind.vulnerability, standing })),
     omittedKinds: ranked.slice(worldViewKinds).map(item => item.kind.id),
     baseline: { wildFoodPerWorker: round2(baselineYield(world)), tier: techTier(world), foodResource },
+    /** T1 (wave 13, profile v15): the techniques known here with their numbers; a kind that makes a product keeps to them. */
+    ...(wave13(world) ? { techniques: techniquesForWorld(world) } : {}),
   };
+}
+/** T1 (wave 13): the bounds a new technique is held to, as the world's views state them. */
+export function techniqueLimits(world: World, cap: number) {
+  return { most: cap, yieldsPerInputUnit: techniqueBounds.yieldsPerInput, oneWorkerMakesAtMost: round2(kindBounds.outputMultiple[techTier(world)] * baselineYield(world)),
+    yieldFactor: { above: 1, atMost: 1 + techniqueBounds.yieldGain }, spoilageFactor: { atLeast: techniqueBounds.spoilageFloor, below: 1 }, wearFactor: { atLeast: techniqueBounds.wearFloor, below: 1 },
+    healthFactor: { atLeast: techniqueBounds.healthFloor, below: 1 }, useAtLeast: techniqueBounds.minUse, feedsAtMost: 'the land-resource input of a batch, as food' };
 }
 
 // ---------------------------------------------------------------- wave 2: labour options and visible kinds (H2, H4)

@@ -1,4 +1,4 @@
-import type { ActionTerms, KindDraft, ResidentTurn, RuleCompile, WorldRuling, WorldTurn } from '../../packages/contracts/settlement.ts';
+import type { ActionTerms, KindDraft, Pledge, ResidentTurn, RuleCompile, WorldRuling, WorldTurn } from '../../packages/contracts/settlement.ts';
 import type { ScriptedAgents } from '../../packages/scenarios/grain-store.ts';
 import { fixtureNarrator } from '../../packages/scenarios/grain-store.ts';
 import type { compileView } from '../../packages/sim/settlement-compiler.ts';
@@ -50,10 +50,17 @@ export function studyResident(view: View): ResidentTurn {
   const dry = zones.slice().sort((a, b) => (a.exposure === 'sheltered' ? 0 : 1) - (b.exposure === 'sheltered' ? 0 : 1) || a.id.localeCompare(b.id))[0];
   const rich = zones.slice().sort((a, b) => (b.exposure === 'exposed' ? 1 : 0) - (a.exposure === 'exposed' ? 1 : 0) || a.id.localeCompare(b.id))[0];
   const others = view.seats.filter(seat => !seat.yours && seat.holder).length;
+  // Profile v15 views list what is possible here: a resident whose household makes none of it yet may build a place for one
+  // (chosen by their own id and the year, so households differ), as a model reading those facts might.
+  const possible = ((view.household as { possibleHere?: { id: string; name: string; makes: string; youHold: number; placesMakingIt: string[] }[] }).possibleHere ?? []);
+  const making = new Set(view.places.filter(place => place.owners.includes(view.household.id)).map(place => place.name.toLowerCase()));
+  const open = possible.filter(item => ![...making].some(name => name.includes(item.name.toLowerCase())));
+  const known = open.length && hash(me.id + ':' + view.when.year) % 3 === 0 ? open[hash(me.id + view.when.year) % open.length] : undefined;
   const busy = view.projects.some(project => ['awaiting_ruling', 'building'].includes(project.status)) || view.threads.some(thread => thread.current.by === me.id);
   if (!busy) {
     if (/common|shar|together/.test(values) && !view.places.some(place => place.archetype === 'store') && dry && others)
       turn.initiative = terms({ verb: 'build', object: 'a shared granary', people: [me.id, ...view.others.slice(0, 2).map(item => item.id)], zone: dry.id, rule: { kind: 'access', who: 'everyone', households: [], share: 'some' } });
+    else if (known && rich) turn.initiative = terms({ verb: 'build', object: 'a place for ' + known.name.toLowerCase(), people: [me.id], zone: rich.id });
     else if (!mine.some(place => place.archetype === 'field') && rich) turn.initiative = terms({ verb: 'build', object: hash(me.id + view.when.year) % 2 ? 'a barley field' : 'a bean garden', people: [me.id], zone: rich.id });
     else if (!mine.some(place => place.archetype === 'dwelling' && !place.id.startsWith('place:camp:')) && dry) turn.initiative = terms({ verb: 'build', object: /yours|first|family/.test(values) ? 'a stout timber house' : 'a longhouse', people: [me.id], zone: dry.id });
     else {
@@ -68,6 +75,12 @@ export function studyResident(view: View): ResidentTurn {
     }
     if (turn.initiative) turn.why = whyFor(view, 'My household needs this');
   }
+  // Profile v15: the household's voice puts some hands on the materials its workplaces for known techniques take, after food.
+  const workshops = possible.filter(item => item.placesMakingIt.some(id => mine.some(place => place.id === id)));
+  const takes = [...new Set(workshops.flatMap(item => ((item as { batch?: { takes: { resource: string }[] } }).batch?.takes ?? []).map(entry => entry.resource)))].filter(id => id !== 'food' && view.household.labourTargets.some(target => target.target === id)).sort();
+  const shops = workshops.flatMap(item => item.placesMakingIt.filter(id => mine.some(place => place.id === id))).sort();
+  if ((view.household as { youSpeakForIt?: boolean }).youSpeakForIt && takes.length && !view.household.labour?.some(entry => entry.target === shops[0]))
+    turn.labour = [{ target: shops[0], share: 'some' }, { target: takes[hash(me.id + view.when.year) % takes.length], share: 'some' }, { target: 'food', share: 'all' }];
   const heir = view.household.members.filter(member => member.id !== me.id && member.age >= 16).sort((a, b) => b.age - a.age)[0];
   if (heir && (me.dying || !view.seats.find(seat => seat.yours)?.heir)) turn.handover = { heir: heir.id, message: 'Look after ' + view.household.name + ' and keep what we agreed.', promises: [] };
   if (view.others[0] && view.when.year % 4 === 0) turn.social = { to: view.others[hash(me.id) % view.others.length].id, text: 'Good work this year.', tone: /independ/.test(values) ? 'neutral' : 'warm' };
@@ -79,8 +92,14 @@ export function studyResident(view: View): ResidentTurn {
 const slug = (text: string) => objectClass(text).replace(/ /g, '-').slice(0, 40) || 'thing';
 const mean = (values: number[] | null) => values ? values.reduce((sum, value) => sum + value, 0) / values.length : 1;
 /** A rules '4' kind for an object, sized inside the view's bounds (as a careful world would). */
+type FixtureTechnique = { id: string; name: string; product: string; inputs: { resource: string; amount: number }[]; yields: number; perWorker: number; madeAt: KindDraft['renderFamily']; skills: string[] };
 function fixtureKind(view: ReturnType<typeof rulingView>): KindDraft {
   const object = view.action.object.toLowerCase();
+  // Profile v15: a place for a known technique makes its product with one worker, taking the batch's inputs in proportion.
+  const technique = ((view.codex as { techniques?: FixtureTechnique[] }).techniques ?? []).find(item => object.includes(item.name.toLowerCase()));
+  if (technique) return { id: slug(object), name: view.action.object.replace(/^(a|an|the)\s+/i, '').slice(0, 60), renderFamily: technique.madeAt, description: '', cost: [{ resource: technique.inputs[0].resource, amount: 2 }], labor: 2, seasons: 2,
+    upkeep: [], wear: .01, capacity: 10, holds: [], preserves: 0, operators: 1, inputs: technique.inputs.map(item => ({ resource: item.resource, amount: Math.ceil(item.amount * technique.perWorker / technique.yields * 100) / 100 })),
+    outputs: [{ resource: technique.product, amount: technique.perWorker }], seasonal: null, relieves: [], skills: technique.skills, vulnerability: [], repair: .5 };
   const resources = view.codex.resources.map(item => item.id);
   const made = resources.find(id => !view.codex.resources.find(item => item.id === id)!.zones.length) ?? resources.find(id => id !== 'food') ?? 'food';
   const raw = resources.find(id => id !== 'food' && id !== made) ?? 'food';
@@ -145,6 +164,13 @@ export function studyWorldTurn(view: ReturnType<typeof worldTurnView>): WorldTur
     arrivals: [{ name: 'Oren', age: 30, skills: [{ name: 'masonry', level: 2 }] }, { name: 'Sefa', age: 27, skills: [{ name: 'farming', level: 2 }] }, { name: 'Pim', age: 8, skills: [] }], trade: null }], note: 'Newcomers.' };
   // Outsiders come to trade: what they want and offer is the world's; whether anyone trades is the residents'.
   const ids = view.codex.resources.map(item => item.id).filter(id => id !== 'food');
+  // Profile v15 views carry technique limits: traders want a made good and state a price in food.
+  if ('techniqueLimits' in view) {
+    const made = view.codex.resources.filter(item => !item.zones.length).map(item => item.id);
+    const want = made[view.year % Math.max(1, made.length)] ?? ids[0];
+    return { events: [{ kind: 'traders', zone: null, severity: 1, text: 'Traders camp by the ford.', reach: 'none', damage: null, effects: null, arrivals: null,
+      trade: { wants: [want], offers: ['food'], seasons: 4, prices: [{ want, offer: 'food', per: 3 }] } }], note: 'Visitors.' };
+  }
   return { events: [{ kind: 'traders', zone: null, severity: 1, text: 'Traders camp by the ford.', reach: 'none', damage: null, effects: null, arrivals: null,
     trade: { wants: ids.slice(0, 1), offers: ids.slice(-1), seasons: 4 } }], note: 'Visitors.' };
 }
@@ -230,3 +256,40 @@ export function chattyResident(view: View): ResidentTurn {
   return turn;
 }
 export const chattyAgents: ScriptedAgents = { ...studyAgents, resident: chattyResident };
+
+/**
+ * Profile v15 views (the settlement block): what a household that speaks for itself gives to joint work, as a model that
+ * reads its own stocks might: a few of a building stock it holds plenty of, and a hand when it has hands to spare.
+ */
+function pledgeFor(view: View, salt: string): Pledge | null {
+  if (!('settlement' in view) || !view.household.youSpeakForIt) return null;
+  const spare = Object.entries(view.household.stocks).filter(([id, amount]) => id !== 'food' && (amount ?? 0) > 4).map(([id]) => id).sort();
+  if (!spare.length) return null;
+  const adults = view.household.members.filter(member => member.age >= 16).length;
+  return { stocks: [{ stock: spare[hash(salt) % spare.length], amount: 2 + hash(salt + 'n') % 3 }], hands: adults > 1 && hash(salt + 'h') % 2 === 0 ? 1 : 0 };
+}
+/** The chatty resident on v15 views: accepts of joint work carry a pledge, and a shortfall several households share draws a proposal for all of them. */
+export function jointResident(view: View): ResidentTurn {
+  const turn = chattyResident(view);
+  if (!('settlement' in view)) return turn;
+  const me = view.you;
+  const salt = me.id + ':' + view.when.year + ':' + view.when.season;
+  const settlement = (view as unknown as { settlement: { sharedShortfalls: { short: string; households: string[] }[]; offices: { id: string; yours: boolean }[]; sharedPlaces: unknown[] } }).settlement;
+  for (const reply of turn.replies) {
+    const thread = view.threads.find(item => item.id === reply.thread);
+    if (['accept', 'counter'].includes(reply.kind) && thread?.current.terms && ['build', 'repair', 'repurpose'].includes(thread.current.terms.verb)) reply.pledge = pledgeFor(view, salt + reply.thread);
+  }
+  if (turn.initiative && ['build', 'repair'].includes(turn.initiative.verb) && turn.initiative.people.length > 1) turn.pledge = pledgeFor(view, salt + 'own');
+  const office = settlement.offices.find(item => item.yours);
+  const zone = view.zones.filter(item => item.freeSlots > 0).sort((a, b) => a.id.localeCompare(b.id))[0];
+  if (me.mayInitiate && zone && settlement.sharedShortfalls.length && settlement.sharedPlaces.length < 3 && hash(salt + 'j') % 3 === 0) {
+    const short = settlement.sharedShortfalls[hash(salt) % settlement.sharedShortfalls.length].short;
+    const others = view.others.filter(item => item.household !== view.household.id);
+    turn.initiative = { ...terms({ verb: 'build', object: (short === 'food' ? 'a common granary' : short === 'shelter' ? 'a common hall' : 'a common store of ' + short) + ' for every household', people: [me.id, ...others.slice(0, 2).map(item => item.id)], zone: zone.id }),
+      ...(office ? { office: office.id } : {}) };
+    turn.pledge = pledgeFor(view, salt + 'own');
+    turn.why = whyFor(view, 'Several households are short of the same thing');
+  }
+  return turn;
+}
+export const jointAgents: ScriptedAgents = { ...studyAgents, resident: jointResident };
