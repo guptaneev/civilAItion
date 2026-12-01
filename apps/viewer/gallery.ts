@@ -18,11 +18,11 @@ export async function listRuns() {
 }
 
 /** Optional hand-written stories (`public/gallery.json`): `{ "stories": { "<run id or label>": "one line" }, "order": [ids] }`. */
-export type Curation = { stories: Record<string, string>; titles: Record<string, string>; order: string[] };
+export type Curation = { stories: Record<string, string>; titles: Record<string, string>; order: string[]; eras?: Record<string, Record<string, { title: string; summary: string }>> };
 let curation: Promise<Curation> | null = null;
 export function loadCuration(): Promise<Curation> {
   curation ??= fetch('/gallery.json').then(response => response.ok ? response.json() : {}).catch(() => ({}))
-    .then((value: Partial<Curation>) => ({ stories: value.stories ?? {}, titles: value.titles ?? {}, order: value.order ?? [] }));
+    .then((value: Partial<Curation>) => ({ stories: value.stories ?? {}, titles: value.titles ?? {}, order: value.order ?? [], eras: value.eras ?? {} }));
   return curation;
 }
 

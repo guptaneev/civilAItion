@@ -90,7 +90,13 @@ export function RunPage({ id }: { id: string }) {
 
   const milestones = useMemo(() => collectMilestones(index.value?.markers ?? [], beats.value?.beats ?? [], headPeople.value?.people ?? [], headYear),
     [index.value, beats.value, headPeople.value, headYear]);
-  const bands = useMemo(() => eraBands(eras.value?.eras ?? []), [eras.value]);
+  // Curated runs may carry hand-written era summaries (public/gallery.json `eras`), shown only where the run's narrator wrote nothing.
+  const curatedEras = useMemo(() => {
+    const written = curation?.eras?.[id];
+    if (!eras.value || !written) return eras.value;
+    return { ...eras.value, eras: eras.value.eras.map(era => era.narration || !written[String(era.era)] ? era : { ...era, narration: { ...written[String(era.era)], cites: [] } }) };
+  }, [eras.value, curation, id]);
+  const bands = useMemo(() => eraBands(curatedEras?.eras ?? []), [curatedEras]);
   const shown = places.value;
   const villagers = useMemo(() => people.value && shown ? villagerLayout(people.value.people, people.value.households, shown.places, {}) : [], [people.value, shown]);
   const households = useMemo(() => people.value && shown ? householdMarkers(people.value.households, villagers, shown.places) : [], [people.value, villagers, shown]);
@@ -284,7 +290,7 @@ export function RunPage({ id }: { id: string }) {
             <button type="button" role="tab" key={key} id={'tab-' + key} aria-selected={tab === key} aria-controls={'panel-' + key} onClick={() => setTab(key)}><Icon size={15}/> {text}</button>)}
         </div>
         <div className="pv-tab-panel" role="tabpanel" id={'panel-' + tab} aria-labelledby={'tab-' + tab}>
-          {tab === 'story' && <Story eras={eras.value} bands={bands} year={year} head={headYear} jump={jump}
+          {tab === 'story' && <Story eras={curatedEras ?? null} bands={bands} year={year} head={headYear} jump={jump}
             open={(record, inYear) => { if (record.startsWith('place:')) { setSelected(record); setTab('places'); return; } void playRecord(record, inYear); }}/>}
           {tab === 'people' && (people.value ? <div className="pv-legacy"><PeopleView data={people.value} openRecord={record => void playRecord(record, null)}/></div> : <Loading what="people"/>)}
           {tab === 'places' && (selected ? <PlaceCard save={id} place={selected} at={shown?.revision} view={shown?.places.find(place => place.id === selected) ?? null}

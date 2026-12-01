@@ -1,6 +1,10 @@
 {
-  "about": "Titles and one-line stories for the public gallery, keyed by run id (curated recordings import as starter-<name>). Runs listed in order come first; any other run gets a title from its label and a story assembled from its records.",
-  "order": ["starter-river-bend", "starter-terraced-bank", "starter-divided-founders"],
+  "about": "Titles and one-line stories for the public gallery, keyed by run id (curated recordings import as starter-<name>). Runs listed in order come first; any other run gets a title from its label and a story assembled from its records. `eras` holds hand-written era summaries for curated runs, keyed by run id then era number; they are shown only where the run's own narrator wrote nothing for that era.",
+  "order": [
+    "starter-river-bend",
+    "starter-terraced-bank",
+    "starter-divided-founders"
+  ],
   "titles": {
     "starter-river-bend": "The River Bend",
     "starter-terraced-bank": "The Terraced Bank",
@@ -10,5 +14,21 @@
     "starter-river-bend": "Four founders grow into a village of 53 across seven generations. They quarrel over the grove edge and the clearing, agree that anyone may use the camp by plain asking, and end the century trading with passing reed traders, with two households holding most of the village.",
     "starter-terraced-bank": "Four craftspeople on a steep bank lose a founder in the second year and abandon their first drainage works, then spend decades agreeing how to keep stone shelters repaired. They invent terrace, stone and quarry shelters, and by year 100 Tobin's household is 25 of the 37 people.",
     "starter-divided-founders": "Two founders want the land held in common and two want it divided. They argue over the clearing in every era, open their drying rack only to households that help keep it up, and end the century at 16 people after a peak of 24."
+  },
+  "eras": {
+    "starter-terraced-bank": {
+      "1": {
+        "title": "The quarry and the words for shelter",
+        "summary": "The founders' children come of age into a settlement that has learned to argue about shelter. Again and again the households agree on how shelter work should be named and shared, and Kalin, of the second generation, amends a rule he inherited from the founders. In year 28 the world records its first new kind of place: a quarry workshop that turns building stone into cut stone, and from it the households raise new terrace shelters through the 30s and 40s. Fifteen children are born and eight people die, and many of the youths mark their coming of age with customs of their own."
+      },
+      "2": {
+        "title": "Building below the terraces",
+        "summary": "A third generation pushes downhill. In year 53 Kaver and Kalin both claim the same ground; the same year Kalin, Osjo, Tafenn and Ralin build the first lower-terrace shelter together, and a second follows. Seat-2 passes from Kaver to Verfen, and seat-4 to Calzo. Kacal builds a small shelter for his own household, the world names a new plain stone shelter, and in year 72 the households set down that repair is repair and upkeep is upkeep: no one may use keeping Tobin's household's shelter as leverage or a new claim. Twenty-one children are born."
+      },
+      "3": {
+        "title": "Tobin's household and the quarry shelter",
+        "summary": "The last era is kinder: drifts of fish and river food gather at the ford, and a river surge in year 80 leaves the terraces untouched. In year 90 a quarry shelter is built against the stone face, the settlement's fifth kind of place. Seats now pass more often by the old rule of the oldest adult than by naming an heir, and by year 100 Tobin's household holds 25 of the 37 people while Ivo's household holds two of the four seats."
+      }
+    }
   }
 }
