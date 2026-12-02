@@ -1,0 +1,48 @@
+import { test, expect } from '@playwright/test';
+// README screenshots from the live site (run with readme.config.ts).
+const out = '/Users/neevgupta/Projects/civilizAItion/docs/images/';
+const settle = (ms: number) => new Promise(r => setTimeout(r, ms));
+test.setTimeout(300_000);
+test('readme shots', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.pv-run-card .pv-cover img').first()).toBeVisible({ timeout: 60_000 });
+  await settle(2500);
+  await page.screenshot({ path: out + 'gallery.png' });
+  await page.goto('/#/run/starter-river-bend?year=60');
+  await expect(page.locator('.pv-hero-year')).toContainText('Year 60', { timeout: 60_000 });
+  await settle(8000);
+  await page.screenshot({ path: out + 'settlement.png' });
+  await page.goto('/#/run/starter-terraced-bank?year=100&season=2');
+  await expect(page.locator('.pv-hero-year')).toContainText('Year 100', { timeout: 60_000 });
+  await settle(8000);
+  await page.screenshot({ path: out + 'settlement-autumn.png' });
+  await page.goto('/#/run/starter-river-bend?year=40');
+  await expect(page.locator('.pv-hero-year')).toBeVisible({ timeout: 60_000 });
+  await settle(4000);
+  const hl = page.locator('.pv-highlight-strip .hl-item').nth(2);
+  await hl.click();
+  await settle(4500);
+  await page.screenshot({ path: out + 'highlight.png' });
+  await page.keyboard.press('Escape');
+  await page.goto('/#/run/starter-terraced-bank?year=60');
+  await expect(page.locator('.pv-hero-year')).toBeVisible({ timeout: 60_000 });
+  await settle(3000);
+  const people = page.locator('#section-people h2 button');
+  if (await people.getAttribute('aria-expanded') !== 'true') await people.click();
+  await page.getByRole('group', { name: 'Show the family as' }).getByRole('button', { name: 'Tree' }).click();
+  await expect(page.locator('.ft [data-person]').first()).toBeAttached({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Enlarge the tree' }).click();
+  await settle(800);
+  await page.getByRole('button', { name: 'Show the whole tree' }).click();
+  await settle(1500);
+  await page.screenshot({ path: out + 'family-tree.png', clip: { x: 0, y: 0, width: 1440, height: 330 } });
+  await page.keyboard.press('Escape');
+  await settle(500);
+  const places = page.locator('#section-places h2 button');
+  if (await places.getAttribute('aria-expanded') !== 'true') await places.click();
+  await page.locator('.pv-place-grid button[data-place]').first().click();
+  await expect(page.locator('.pv-place-card .pv-history')).toBeVisible({ timeout: 20_000 });
+  const decision = page.locator('.pv-place-card button[data-decision]');
+  if (await decision.count()) { await decision.first().click(); await settle(3000); }
+  await page.locator('.pv-place-card').screenshot({ path: out + 'place-history.png' });
+});

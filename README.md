@@ -4,11 +4,23 @@
 
 Watch a century unfold on a low-poly 3D map, jump to any year, click any building to see the conversations that explain it, follow the family tree across generations, and replay the big moments. Or start your own settlement with your own OpenAI key.
 
-![The gallery of recorded settlements](docs/images/gallery.png)
+**Live gallery: [civilaition.vercel.app](https://civilaition.vercel.app)**
 
-| A highlight playing on the map | The family tree after a century |
+![The gallery: three recorded centuries](docs/images/gallery.png)
+
+A settlement at year 60: every building, path and field was decided by its residents, and the world agent wrote what each kind of building is.
+
+![The River Bend at year 60, in winter](docs/images/settlement.png)
+
+| A highlight: the first founder dies | The Terraced Bank in autumn, year 100 |
 |---|---|
-| ![A highlight](docs/images/highlight.png) | ![Family tree](docs/images/family-tree.png) |
+| ![A highlight playing on the map](docs/images/highlight.png) | ![The Terraced Bank at year 100](docs/images/settlement-autumn.png) |
+
+Click any building to go back to the conversation that decided it, and follow every family across the century.
+
+| The decision behind a building | The family tree |
+|---|---|
+| ![A place's history and the decision behind it](docs/images/place-history.png) | ![The family tree](docs/images/family-tree.png) |
 
 ## Watch the curated runs
 
