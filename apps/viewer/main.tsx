@@ -21,7 +21,8 @@ import { RunPage } from './RunPage.tsx';
 import { developerFlag, navigate, useRoute } from './router.ts';
 import { CreatePage } from './CreatePage.tsx';
 import { ensureSession } from './gallery.ts';
-import { isPublic } from './api.ts';
+import { isPublic, staticSite } from './api.ts';
+import { StaticOnlyPage } from './StaticNotice.tsx';
 
 const MapView = lazy(() => import('./Map.tsx'));
 type Dialog = 'new' | 'variant' | 'provider' | 'fork' | 'event' | null;
@@ -369,8 +370,15 @@ function StudioGate({ children }: { children: React.ReactNode }) {
   return allowed ? <>{children}</> : null;
 }
 
+/** The static gallery (VITE_STATIC=1): the gallery and run pages; "Start your own" and the studio explain how to run the full app. */
+function StaticRoot() {
+  const route = useRoute();
+  if (route.page === 'run') return <RunPage key={route.id} id={route.id}/>;
+  if (route.page === 'create' || route.page === 'studio') return <StaticOnlyPage/>;
+  return <Gallery/>;
+}
 /** Routes: the gallery (`#/`), a public run page (`#/run/<id>`), "Start your own" (`#/create`), and the studio (`#/studio[/<id>]`). */
-function Root() {
+function FullRoot() {
   const route = useRoute();
   if (route.page === 'run') return <RunPage key={route.id} id={route.id}/>;
   if (route.page === 'create') return <CreatePage/>;
@@ -382,4 +390,6 @@ function Root() {
   return <Gallery/>;
 }
 applyTheme(storedTheme());
+// A static build never references the studio, the create page or their key forms, so they are left out of its bundle.
+const Root = staticSite ? StaticRoot : FullRoot;
 createRoot(document.getElementById('root')!).render(<Root/>);

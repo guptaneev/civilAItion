@@ -589,3 +589,9 @@
   .pv-create-intro, .pv-create-card, .pv-arrivals li, .pv-modal, .pv-modal-backdrop { animation: none; }
   .pv-live[data-state="playing"] .pv-live-dot { animation: none; }
 }
+
+/* ---------------------------------------------------------------- static gallery (VITE_STATIC=1): "needs the full app" */
+.pv-full-app { display: grid; gap: var(--s2); }
+.pv-full-app p { margin: 0; }
+.pv-full-app svg, .pv-empty .pv-button svg { vertical-align: -2px; }
+.pv-full-app-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }

@@ -431,7 +431,7 @@ export type LawsResponse = { rows: LawRow[]; counts: Record<string, number> };
 export type SettlementOptions = { defaultTerrain: string; terrains: { id: string; name: string; description: string; resources: string[] }[]; profiles: { id: string; version: string; description: string }[] };
 
 /** Adds what a journal moment does not carry: the place's render family, its codex kind and the event's kind. */
-function describeMoment(world: World, moment: Moment): MomentView {
+export function describeMoment(world: World, moment: Moment): MomentView {
   const place = moment.places[0] ? world.places?.[moment.places[0].id] as (NonNullable<World['places']>[string] & { kind?: string | null }) | undefined : undefined;
   const project = place?.project ? world.settlementProjects?.[place.project] as { kind?: string | null } | undefined : undefined;
   const codexKind = place?.kind ?? project?.kind ?? null;

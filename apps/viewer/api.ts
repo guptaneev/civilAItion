@@ -1,9 +1,18 @@
 import type { ChronicleSetup, Mode, Run, Usage, Variant, WorldPolicy } from '../../packages/contracts/index.ts';
 import { settlementEngine } from '../../packages/contracts/settlement.ts';
 import { setPublicKeyMode } from './ownKey.ts';
+import { needsFullApp, staticRead } from './static-data.ts';
 import type { ErasResponse, ForkChange, ForkOptions, FoundersResponse, MomentIndexResponse, MomentsResponse, PeopleResponse, PlaceDetail, PlacesResponse, ScenariosResponse, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
 
 const base = '/api/v1';
+/**
+ * The static gallery (a build with VITE_STATIC=1, e.g. on Vercel): reads come from precomputed files under /data/
+ * (static-data.ts) and nothing calls a server; generating, forking, keys and the studio need the full app.
+ */
+// `import.meta.env` exists only under Vite; plain Node (the unit tests) imports this file too.
+export const staticSite = import.meta.env?.VITE_STATIC === '1';
+/** Where the full app's instructions live, for the static gallery's "run it locally" panels. */
+export const fullAppLink = 'https://github.com/guptaneev/civilAItion#run-it-locally-or-in-public';
 let token: string | undefined;
 /** Public (hosted) mode: visitors bring their own key, held by the server in memory for this tab's session only. */
 let publicMode = false;
@@ -13,12 +22,14 @@ const sessionSlot = 'civil:visitor-session';
 function tabStorage(): Storage | null { try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; } }
 const sessionHeader = (): Record<string, string> => token ? { 'X-Civil-Session': token } : {};
 export async function read<T>(path: string): Promise<T> {
+  if (staticSite) return staticRead<T>(path);
   const response = await fetch(base + path, { headers: sessionHeader() });
   return result<T>(response);
 }
 export type Session = { token: string; demo: string | null; fixtures: boolean; public?: boolean; societyVersion?: ChronicleSetup['society'];
   spend?: { spent: number; spendCap: number; maxSpendCap: number } };
 export async function initialize() {
+  if (staticSite) { publicMode = true; setPublicKeyMode(true); return read<Session>('/session'); }
   if (!token) { try { token = tabStorage()?.getItem(sessionSlot) ?? undefined; } catch { /* No stored session. */ } }
   const session = await read<Session>('/session');
   token = session.token;
@@ -41,13 +52,17 @@ async function result<T>(response: Response): Promise<T> {
   return json as T;
 }
 export async function send<T>(path: string, body: object = {}, keepalive = false) {
+  if (staticSite) throw new Error(needsFullApp);
   const response = await fetch(base + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...sessionHeader() }, keepalive,
     body: JSON.stringify({ commandId: crypto.randomUUID(), ...body }),
   });
   return (await result<{ result: T }>(response)).result;
 }
-export function stream(path: string) { return new EventSource(base + path); }
+export function stream(path: string) {
+  if (staticSite) throw new Error(needsFullApp);
+  return new EventSource(base + path);
+}
 
 // ---------------------------------------------------------------- settlement-v1 (docs/settlement-v1-api.md)
 

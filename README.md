@@ -68,6 +68,24 @@ env -u OPENAI_API_KEY CIVIL_PUBLIC_ORIGIN=https://civil.example.com CIVIL_TRUST_
 
 [docs/deploy.md](docs/deploy.md) covers the proxy, the limits and every setting.
 
+### Deploy the gallery to Vercel
+
+The curated runs can be published as a static site with no server: `npm run build:static` builds the viewer with `VITE_STATIC=1`, then starts the server in-process (public mode, no key, a throwaway database), imports the three recordings and writes every read the gallery and run pages make as JSON under `apps/viewer/dist/data/`. The viewer reads those files instead of `/api`. The build takes about 4 minutes (most of it replays and checks every recorded scene) and writes about 60 MB of JSON (about 5 MB gzipped). It fails if any key-shaped string ends up in the output.
+
+1. In Vercel, choose **Add New → Project** and import the GitHub repository.
+2. **Framework Preset:** Other. The repository's `vercel.json` sets the rest: install `npm ci`, build command `npm run build:static`, output directory `apps/viewer/dist`, cache headers for `/data` and `/assets`, and a strict Content-Security-Policy. Routing uses the URL hash, so no rewrites are needed.
+3. **Node.js version:** 24.x (Settings → Build and Deployment). The build needs Node 24 for `node:sqlite` and TypeScript stripping; `engines` in `package.json` already resolves to 24.x.
+4. Add no environment variables. The static site never needs an OpenAI key, and the build removes any `OPENAI_*` variable before it starts.
+
+| | Static gallery (Vercel) | Full app (local or public server) |
+|---|---|---|
+| Gallery, run pages, timeline, year jumps, seasons, highlights, moments | Yes | Yes |
+| People and family tree, places and their history, decisions and transcripts, the era-by-era story, "How it works" | Yes | Yes |
+| Start your own, fork a run ("What if one founder were different?"), live runs | No: a panel explains how to run the full app with your own key | Yes |
+| Developer studio | No | Yes |
+
+To check a static build locally: `npm run build:static && npm run test:static`. This serves `apps/viewer/dist` from a plain file server with no API and runs Playwright over the three runs. The test also fails if the page requests `/api`.
+
 ### The key rule
 
 **The owner's OpenAI key must never be usable by anyone else.**

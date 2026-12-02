@@ -13,6 +13,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env apps/server/dev.ts",
     "build": "npm run typecheck && vite build --config apps/viewer/vite.config.ts",
+    "build:static": "VITE_STATIC=1 vite build --config apps/viewer/vite.config.ts && node apps/server/static-site.ts apps/viewer/dist",
     "start": "node --env-file-if-exists=.env apps/server/index.ts",
     "start:public": "CIVIL_PUBLIC=1 node apps/server/index.ts",
     "typecheck": "tsc --noEmit",
@@ -21,6 +22,7 @@
     "test:settlement:fast": "node --test --test-skip-pattern=\"100-year\" tests/settlement*.test.ts tests/legacy-saves.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:v4": "playwright test -c tests/e2e/v4/playwright.config.ts",
+    "test:static": "playwright test -c tests/e2e/static/playwright.config.ts",
     "eval:replay": "node tests/evals/run.ts replay",
     "smoke:openai": "node --env-file-if-exists=.env tests/evals/run.ts smoke",
     "eval:live": "node --env-file-if-exists=.env tests/evals/run.ts live",

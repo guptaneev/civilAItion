@@ -2,6 +2,8 @@ import { ArrowLeft, BookOpen, Bug, ChevronDown, Clapperboard, Gavel, GitFork, Ho
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Run } from '../../packages/contracts/index.ts';
 import type { ErasResponse, PeopleResponse, PlaceDetail, ThreadDetail } from '../../packages/contracts/settlement.ts';
+import { staticSite } from './api.ts';
+import { FullAppNotice } from './StaticNotice.tsx';
 import { settlementBeats, settlementCodex, settlementEras, settlementLaws, settlementMomentIndex, settlementMoments, settlementPeople, settlementPlace, settlementPlaceViews, settlementThread } from './api.ts';
 import type { MomentView, PlacesView, PlaceView } from './api.ts';
 import { historyText, label, prose, roleLabel, statusLabel, threadTitle } from './display.ts';
@@ -329,7 +331,7 @@ export function RunPage({ id }: { id: string }) {
         change={scrub} open={milestone => { setHistory(false); setTour(null); void openMilestone(milestone); }} play={togglePlay}/>
       <HighlightsStrip highlights={highlights} active={featured?.id ?? null} touring={tour !== null} play={() => startTour(0)} stop={closeMoment}
         open={item => { setTour(null); playHighlight(item); }}/>
-      {run?.mode === 'live' && <LivePanel key={run.id} run={run} headYear={headYear} horizon={run.settlement?.years ?? headYear} autoplay={initial.play}
+      {!staticSite && run?.mode === 'live' && <LivePanel key={run.id} run={run} headYear={headYear} horizon={run.settlement?.years ?? headYear} autoplay={initial.play}
         follow={next => setLiveHead(previous => previous === null || next > previous ? next : previous)} open={(record, inYear) => void playRecord(record, inYear)}/>}
     </div>
     <main className="pv-content">
@@ -359,12 +361,12 @@ export function RunPage({ id }: { id: string }) {
         {run?.mode === 'recorded' && <section className="pv-card pv-what-if" aria-label="Fork this run">
           <h2>What if one founder were different?</h2>
           <p className="pv-muted">Change a founder and let the residents write a new history, on your own OpenAI key.</p>
-          <button type="button" className="pv-button" onClick={() => setForking(true)}><GitFork size={15}/> Change a founder</button>
+          {staticSite ? <FullAppNotice compact/> : <button type="button" className="pv-button" onClick={() => setForking(true)}><GitFork size={15}/> Change a founder</button>}
         </section>}
         {debug && <DebugPanel run={run} view={shown} head={head.value} milestones={milestones.length} markers={index.value?.markers.length ?? 0} laws={laws}/>}
       </aside>
     </main>
-    {forking && run && <ForkFounder run={run} title={title} year={year} scene={shown && shown.year === year ? shown.revision : null} horizon={run.settlement?.years ?? headYear} close={() => setForking(false)}/>}
+    {!staticSite && forking && run && <ForkFounder run={run} title={title} year={year} scene={shown && shown.year === year ? shown.revision : null} horizon={run.settlement?.years ?? headYear} close={() => setForking(false)}/>}
   </div>;
 }
 // Kept outside the component: `history` is a state name there.
@@ -507,7 +509,7 @@ function DebugPanel({ run, view, head, milestones, markers, laws }: { run: Run |
       <dt>Milestones</dt><dd>{milestones} of {markers} recorded moments</dd>
       {Object.entries(stats).filter(([key]) => !['moment', 'momentCaption'].includes(key)).flatMap(([key, value]) => [<dt key={key + 'k'}>{key}</dt>, <dd key={key + 'v'}><code>{value || '–'}</code></dd>])}
     </dl>
-    <p><a className="pv-link" href={'#/studio/' + (run?.id ?? '')} onClick={() => navigate('#/studio/' + (run?.id ?? ''))}>Open in the studio</a></p>
+    {!staticSite && <p><a className="pv-link" href={'#/studio/' + (run?.id ?? '')} onClick={() => navigate('#/studio/' + (run?.id ?? ''))}>Open in the studio</a></p>}
     <details><summary>Still hardcoded</summary><div className="pv-legacy"><LawsPanel laws={laws.value} error={laws.error}/></div></details>
   </section>;
 }

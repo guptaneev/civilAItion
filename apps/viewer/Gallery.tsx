@@ -1,7 +1,7 @@
 import { ArrowRight, Boxes, Clock3, Home, Landmark, LoaderCircle, Monitor, Moon, Sparkles, Sun, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Run } from '../../packages/contracts/index.ts';
-import { isPublic } from './api.ts';
+import { isPublic, staticSite } from './api.ts';
 import { developerFlag } from './router.ts';
 import { galleryOrder, galleryStats, listRuns, loadCuration, runSummary } from './gallery.ts';
 import type { RunSummary } from './gallery.ts';
@@ -30,7 +30,7 @@ export function ThemeToggle() {
 
 /** The developer studio link: always on a local server; on a public server only with `?dev=1`. */
 export function DeveloperLink() {
-  if (isPublic() && !developerFlag()) return null;
+  if (staticSite || (isPublic() && !developerFlag())) return null;
   return <a className="pv-dev-link" href="#/studio" title="The developer studio">Developer</a>;
 }
 
@@ -96,6 +96,6 @@ export function Gallery() {
       {runs && !runs.length && <div className="pv-empty"><h2>No settlements yet</h2><p>Start one of your own, and it appears here for you.</p><a className="pv-button" href="#/create">Start your own</a></div>}
       {runs && runs.length > 0 && <ul className="pv-run-grid">{runs.map((run, index) => <Card key={run.id} run={run} index={index}/>)}</ul>}
     </main>
-    <footer className="pv-footer"><span>civilAItion · every scene is a recorded state; replays use no model calls.</span><span className="pv-footer-links"><a href="#/create">Start your own with your OpenAI key</a><DeveloperLink/></span></footer>
+    <footer className="pv-footer"><span>civilAItion · every scene is a recorded state; replays use no model calls.</span><span className="pv-footer-links"><a href="#/create">{staticSite ? 'Start your own (runs locally with your OpenAI key)' : 'Start your own with your OpenAI key'}</a><DeveloperLink/></span></footer>
   </div>;
 }
