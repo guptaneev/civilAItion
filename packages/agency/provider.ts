@@ -140,6 +140,7 @@ export function settlementReserve(bodyBytes: number, max: number, rate = rates) 
  * its residents get, so the charge is flat: priced by tokens or list price, a wordier or dearer model would be handed
  * fewer turns than another.
  */
+// PLUMBING B1: the run-budget charge of a plan call, per purpose.
 const planPaces: Partial<Record<Purpose, number>> = { resident: 9_420, world: 4_570, narrator: 1_630 };
 export const planPace = (purpose: Purpose) => planPaces[purpose] ?? 0;
 const responseShape = z.object({
