@@ -5,7 +5,7 @@ import { narratorSchema, residentTurnSchema, ruleCompileSchema, worldRulingProvi
 import { Store, StoreError } from '../store/index.ts';
 import type { Purpose } from '../store/index.ts';
 import { ClaudePlan, planModel } from './claude-plan.ts';
-import type { PlanOptions, PlanUsage } from './claude-plan.ts';
+import type { PlanOptions } from './claude-plan.ts';
 
 const endpoint = 'https://api.openai.com/v1';
 /** Microdollars per token, by pinned model snapshot. A model without a rate cannot be reserved for. */
@@ -135,12 +135,13 @@ export function settlementReserve(bodyBytes: number, max: number, rate = rates) 
   return Math.ceil((bodyBytes / 3.5 + 256) * rate.input + max * rate.output);
 }
 /**
- * What a plan call counts for in a run's own budget (its era envelopes, pacing and dollar cap): its tokens at the default
- * model's rates. A run's budget decides how many decisions its residents get, so pricing every Claude model alike gives
- * them the same opportunity to act; list prices would hand a dearer model a shorter history.
+ * What a plan call counts for in a run's own budget (its era envelopes, pacing and dollar cap), in microdollars: the mean
+ * cost of a gpt-5.4-mini call of that purpose over the five curated centuries. A run's budget decides how many decisions
+ * its residents get, so the charge is flat: priced by tokens or list price, a wordier or dearer model would be handed
+ * fewer turns than another.
  */
-export const planPace = (usage: Pick<PlanUsage, 'input' | 'cached' | 'output'>) =>
-  Math.ceil((usage.input - usage.cached) * rates.input + usage.cached * rates.cached + usage.output * rates.output);
+const planPaces: Partial<Record<Purpose, number>> = { resident: 9_420, world: 4_570, narrator: 1_630 };
+export const planPace = (purpose: Purpose) => planPaces[purpose] ?? 0;
 const responseShape = z.object({
   status: z.string().optional(), usage: z.unknown().optional(), error: z.object({ code: z.string().optional(), type: z.string().optional() }).nullable().optional(),
   output: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional() })).optional(),
@@ -327,7 +328,7 @@ export class Provider {
         // Refused before any output: nothing was decided, so nothing is recorded against the resident's turn.
         if (!usage?.output && unanswered.includes(code)) this.store.cancelUnsent(id);
         else attempts.push(id);
-        if (attempts.includes(id)) this.store.settle(id, { status: code, cost: 0, elapsed: Date.now() - started, ...(usage ? { input: usage.input, cached: usage.cached, output: usage.output, reasoning: usage.reasoning, notional: usage.notional, pace: planPace(usage) } : {}),
+        if (attempts.includes(id)) this.store.settle(id, { status: code, cost: 0, elapsed: Date.now() - started, ...(usage ? { input: usage.input, cached: usage.cached, output: usage.output, reasoning: usage.reasoning, notional: usage.notional } : {}), pace: planPace(purpose),
           result: code === 'accepted' ? checked!.data : { error: messages[code] ?? 'The request could not be completed.' } });
         if (code === 'accepted') return { ok: true, value: checked!.data, attempts };
       } finally { plan.release(); }

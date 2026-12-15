@@ -37,9 +37,8 @@ the extra turn structured output may take, cache hits, and how much of the weekl
 ## How the backend counts
 
 - `cost` is real money: 0 for a plan call. `notional` is the SDK's list-price estimate. `billing` is `plan`.
-- `pace` is what a run's own budget counts: the call's tokens at gpt-5.4-mini rates, for every Claude model. The budget
-  decides how many turns residents get, so list prices would give a dearer model a shorter history. A wordier model still
-  gets somewhat fewer turns.
+- `pace` is what a run's own budget counts: a flat charge per call (the gpt-5.4-mini mean for that purpose), so every
+  model has the same budget of turns however long its answers are or however dear it is.
 - Turns the engine sends without reasoning go out at low effort on Claude, because Sonnet 5.5, Opus 5.5 and Fable 5.2
   refuse a request with thinking turned off. gpt-5.4-mini still runs those turns with none.
 - A spent plan limit, a missing login or lasting throttling pauses the run. It does not cost a resident a turn.

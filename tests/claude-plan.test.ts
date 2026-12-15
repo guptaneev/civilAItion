@@ -50,7 +50,7 @@ test('a plan call sends only our prompt and schema, and records zero real cost w
   const db = (store as unknown as { db: { prepare(sql: string): { get(): Record<string, unknown> } } }).db;
   const row = db.prepare('SELECT * FROM attempts').get();
   assert.deepEqual([row.status, row.billing, row.cost, row.notional, row.input, row.cached, row.output, row.reasoning, row.model], ['accepted', 'plan', 0, 12300, 1200, 900, 50, 10, haiku]);
-  assert.equal(row.pace, planPace({ input: 1200, cached: 900, output: 50 }));
+  assert.equal(row.pace, planPace('world'));
   assert.deepEqual([store.usage(null).confirmed, store.usage(null).reserved], [0, 0]);
 });
 
