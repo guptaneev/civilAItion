@@ -5,6 +5,7 @@ import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlem
 import type { RuleCompile } from '../../packages/contracts/settlement.ts';
 import type { ProfileRef, ResidentEffort, TerrainSpec } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
+import { planModel } from '../../packages/agency/claude-plan.ts';
 import { effortMax, maxParallel, providerSchema, rateTable, settlementReserve } from '../../packages/agency/provider.ts';
 import type { Effort, Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
@@ -42,7 +43,7 @@ export const settlementProtocol = digest({
 });
 /** Provider concurrency for settlement-v1 rounds (the legacy default stays 2): the provider's `maxParallel` (wave 3: 16; wave 2: 8). */
 export const settlementConcurrency = maxParallel;
-const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'visitor_spend_budget', 'visitor_rate', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
+const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'visitor_spend_budget', 'visitor_rate', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage', 'plan_limit', 'plan_login', 'provider_unavailable'];
 const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
 
@@ -114,7 +115,7 @@ export class SettlementRunner {
     const steady = Number(profileRef.version) >= wave13ProfileVersion;
     for (let attempt = 0; attempt <= foundingSurvival.retries; attempt++) {
       const binding = 'founding:' + digest(attempt ? { preset: preset.id, profile: profileRef, attempt } : { preset: preset.id, profile: profileRef }).slice(0, 16);
-      const result = await provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true);
+      const result = await provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true, { model: setup.models?.world });
       if (!result.ok) return { setup, problems: [...refused, 'The world could not found the run: ' + result.detail] };
       const { spec, problems } = foundingFromWorld(preset, result.value, setup.founders, steady);
       if (spec) return { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems: [] };
@@ -138,7 +139,7 @@ export class SettlementRunner {
     }
     const models = { ...defaultModels, ...setup.models };
     // Wave 10: a reply model is only worth naming when its spend can be reserved (a pinned rate); else every reply would be refused.
-    if (models.reply && !rateTable[models.reply]) throw new StoreError('invalid_setup', 'No rate is pinned for the reply model ' + models.reply + '; pin its rate in the provider first.');
+    if (models.reply && !rateTable[models.reply] && !planModel(models.reply)) throw new StoreError('invalid_setup', 'No rate is pinned for the reply model ' + models.reply + '; pin its rate in the provider first.');
     // Wave 11: new live runs record hybrid resident reasoning unless the setup names a setting (scripted runs never call).
     const recorded = input.mode === 'live' ? { ...setup, reasoning: defaultReasoning(setup) } : setup;
     return this.store.create({ ...input, engine: 'settlement-v1', settlement: recorded, protocol: settlementProtocol, models, ...(spendCap === undefined ? {} : { spendCap }) },

@@ -16,8 +16,11 @@ import { liveLikeUsage, settlementTransport } from '../fixtures/settlement.ts';
 import { chattyAgents, jointAgents, studyAgents } from '../fixtures/settlement-study-agents.ts';
 import { duplicateAgreements, failedGates, fallbackShares, populationOf, readablePopulation, societyGates, softFailures } from './settlement-gates.ts';
 import { readableWallClock, speedProjections, targetResidentCalls, tokenColumns, tokenUse, wallClock } from './settlement-latency.ts';
-import { settlementConcurrency } from '../../apps/server/settlement.ts';
+import { defaultModels, settlementConcurrency } from '../../apps/server/settlement.ts';
 import type { GateRun } from './settlement-gates.ts';
+import { onlyPlan, parseModels, planFromEnvironment, usesPlan } from './plan-models.ts';
+import type { PlanOptions } from '../../packages/agency/claude-plan.ts';
+import type { SettlementModels } from '../../packages/contracts/settlement.ts';
 
 // The settlement-v1 study runner: N seeds for Y years (plus repeats and change-one-founder variants), under an
 // explicit total dollar cap it refuses to exceed. Offline by default with a fake transport; it makes live calls
@@ -40,6 +43,9 @@ export type StudyOptions = {
   reasoning?: SettlementSetup['reasoning'];
   /** Wave 10: a model for turns that only reply to routine threads (needs a pinned rate in the provider). */
   replyModel?: string;
+  /** Per-purpose models; a Claude model runs on this machine's Claude plan (claude-plan.ts). */
+  models?: Partial<SettlementModels>;
+  plan?: PlanOptions;
   /** Wave 13: the behavior profile version every run records (absent: the current default). */
   profile?: string;
   /** Wave 13: offline runs are founded by the (fake) world as live runs are (absent: offline runs use the preset's numbers). */
@@ -68,7 +74,8 @@ export function planRuns(options: StudyOptions) {
   const base = scenarioById(options.scenario);
   if (!base) throw new Error('Unknown scenario ' + options.scenario + '.');
   const setup: SettlementSetup = { ...base.setup, years: options.years, ...(options.hazard ? { hazard: options.hazard } : {}), ...(options.narrator ? { narrator: true } : {}),
-    ...(options.reasoning && Object.keys(options.reasoning).length ? { reasoning: options.reasoning } : {}), ...(options.replyModel ? { models: { ...base.setup.models, reply: options.replyModel } } : {}),
+    ...(options.reasoning && Object.keys(options.reasoning).length ? { reasoning: options.reasoning } : {}), ...(options.replyModel || options.models && Object.keys(options.models).length
+      ? { models: { ...defaultModels, ...base.setup.models, ...options.models, ...(options.replyModel ? { reply: options.replyModel } : {}) } } : {}),
     ...(options.profile ? { profile: { id: 'default', version: options.profile } } : {}) };
   const runs: { label: string; seed: string; arm: 'baseline' | 'variant'; repeat: number; setup: SettlementSetup }[] = [];
   for (const seed of options.seeds) for (let repeat = 1; repeat <= options.repeats; repeat++) {
@@ -83,7 +90,7 @@ export function checkCap(options: StudyOptions, runs: number) {
   if (options.maxDollars > $(requestLimits.maxSpend)) throw new Error('The cap exceeds the installation maximum of $' + $(requestLimits.maxSpend) + '.');
   const perRun = Math.floor(options.maxDollars * 1_000_000 / runs);
   if (perRun < 50_000) throw new Error('A $' + options.maxDollars + ' cap leaves under $0.05 per run for ' + runs + ' runs.');
-  if (options.live && !options.key) throw new Error('Live runs need OPENAI_API_KEY in the environment.');
+  if (options.live && !options.key && !onlyPlan(options.models ?? {})) throw new Error('Live runs need OPENAI_API_KEY in the environment.');
   return perRun;
 }
 
@@ -123,7 +130,7 @@ async function studyRun(built: ReturnType<typeof buildServer>, plan: ReturnType<
   const head = store.scene(run.id, store.run(run.id)!.head)!;
   const bindings = store.attemptsForRun(run.id).map(row => String(row.binding));
   const duplicateBindings = bindings.length - new Set(bindings).size;
-  const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), bucket: String(row.bucket ?? ''), status: String(row.status),
+  const attempts = store.attemptsForRun(run.id).map(row => ({ purpose: String(row.purpose), cost: Number(row.cost ?? row.reserve), pace: Number(row.pace ?? row.cost ?? row.reserve), notional: Number(row.notional ?? 0), bucket: String(row.bucket ?? ''), status: String(row.status),
     binding: String(row.binding), elapsed: row.elapsed === null || row.elapsed === undefined ? null : Number(row.elapsed), ...tokenColumns(row) }));
   const scenes = gateHistory(store, run.id, head.number);
   return { plan, run: store.run(run.id)!, world: head.state, scenes, elapsed, verified, verifyMs, paused, pauseCode, resumed, attempts, duplicateBindings };
@@ -169,7 +176,7 @@ export const distance = (a: World, b: World) => { const x = signature(a), y = si
 function envelopes(result: RunResult) {
   const config = budgetConfig(result.run.settlement!.years, result.run.spendCap);
   const spend: Spend = {};
-  for (const item of result.attempts) spend[item.bucket] = { spend: (spend[item.bucket]?.spend ?? 0) + item.cost, calls: (spend[item.bucket]?.calls ?? 0) + 1 };
+  for (const item of result.attempts) spend[item.bucket] = { spend: (spend[item.bucket]?.spend ?? 0) + item.pace, calls: (spend[item.bucket]?.calls ?? 0) + 1 };
   return Array.from({ length: config.eras }, (_, era) => {
     const status = eraStatus(config, spend, era);
     return { era, available: round($(status.available)), spent: round($(status.spent)), borrowable: round($(status.borrowable)), within: status.spent <= status.available + status.borrowable };
@@ -208,7 +215,7 @@ export function report(results: RunResult[], options: StudyOptions, perRunCap: n
       calls: calls.length, residentCalls, eraSpend, pools, envelopes: envelopes(result), callsPerYear: round(calls.length / years, 2), residentCallsPerYear: round(residentCalls / years, 2),
       projectedCenturyAtLiveRate: round(calls.length / years * 100 * projectAt, 2), projectedAt: projectAt,
       governor: g ? { seasons: g.seasons, meanAllowance: g.seasons ? round(g.allowanceTotal / g.seasons, 2) : 0, minAllowance: g.allowanceMin, maxAllowance: g.allowanceMax, deferrals: g.deferrals,
-        thriftSeasons: g.thriftSeasons, rationedSeasons: g.rationedSeasons, exhaustedSeasons: g.exhaustedSeasons, reviewsSkipped: g.reviewsSkipped } : null, spend: round($(spend)), capDollars: $(perRunCap), blendedPerCall: calls.length ? round($(spend) / calls.length, 5) : 0,
+        thriftSeasons: g.thriftSeasons, rationedSeasons: g.rationedSeasons, exhaustedSeasons: g.exhaustedSeasons, reviewsSkipped: g.reviewsSkipped } : null, spend: round($(spend)), notional: round($(result.attempts.reduce((sum, item) => sum + item.notional, 0))), models: result.run.models, capDollars: $(perRunCap), blendedPerCall: calls.length ? round($(spend) / calls.length, 5) : 0,
       projectedCentury: round($(spend) * 100 / years, 2), wallClockMinutes: round(result.elapsed / 60_000, 2), projectedCenturyMinutes: round(result.elapsed / 60_000 * 100 / years, 1),
       conversationShare: spend ? round(resident / spend, 3) : 0, shortageShare: round((s.counters.shortYears ?? 0) / years, 3),
       firstDecade: firstDecade(result.world), triggers: s.triggers ?? {},
@@ -284,11 +291,11 @@ export async function runSettlementStudy(options: StudyOptions) {
   // Live transport is the real fetch; offline it is the fake, which never leaves the process.
   let built: ReturnType<typeof buildServer>;
   try {
-    built = buildServer({ database: options.database ?? ':memory:', transport: options.live ? fetch : options.transport, envKey: options.live ? options.key : 'sk-study-offline-0000000000', fixtures: true, clock: options.clock });
+    built = buildServer({ database: options.database ?? ':memory:', transport: options.live ? fetch : options.transport, ...(options.live && usesPlan(options.models ?? {}) ? { plan: options.plan ?? planFromEnvironment(options.database) } : {}), envKey: options.live ? options.key : 'sk-study-offline-0000000000', fixtures: true, clock: options.clock });
   } catch (error) { throw lockedError(error, options.database); }
   try {
     await built.provider.connect(null, false, randomUUID());
-    if ((await built.provider.test(randomUUID())).state !== 'ready') throw new Error('The provider is not ready.');
+    if ((await built.provider.test(randomUUID())).state !== 'ready') throw new Error('The provider is not ready: ' + built.provider.status().detail);
     const usage = built.store.usage(null);
     built.store.nextBudget(Math.max(usage.limit, requestLimits.maxInstallation), Math.min(requestLimits.maxSpend, Math.max(usage.spendLimit, Math.ceil(options.maxDollars * 1_000_000))));
     options.log?.('Study: ' + plans.length + ' runs × ' + options.years + ' years, $' + options.maxDollars + ' total cap ($' + round($(perRun), 2) + ' per run), ' + (options.live ? 'LIVE' : 'offline fake transport'));
@@ -324,7 +331,7 @@ export function readable(result: Awaited<ReturnType<typeof runSettlementStudy>>)
   for (const run of result.runs) lines.push(run.label + ' · ' + readablePopulation(run.population, run.shortageShare).join('\n  '));
   lines.push('');
   for (const run of result.runs) {
-    lines.push(run.label + ': year ' + run.years + (run.paused ? ' (stopped: ' + run.paused + ')' : '') + ', ' + run.calls + ' calls (' + run.callsPerYear + '/year, ' + run.residentCallsPerYear + ' resident/year), $' + run.spend + ', $' + run.blendedPerCall + '/call, century ≈ $' + run.projectedCentury +
+    lines.push(run.label + ': year ' + run.years + (run.paused ? ' (stopped: ' + run.paused + ')' : '') + ', ' + run.calls + ' calls' + (run.notional ? ' (plan; list price ≈ $' + run.notional + ')' : '') + ' (' + run.callsPerYear + '/year, ' + run.residentCallsPerYear + ' resident/year), $' + run.spend + ', $' + run.blendedPerCall + '/call, century ≈ $' + run.projectedCentury +
       ' (≈ $' + run.projectedCenturyAtLiveRate + ' at $' + run.projectedAt + '/call), ' + run.projectedCenturyMinutes + ' min/century, talk ' + Math.round(run.conversationShare * 100) + '%, short ' + Math.round(run.shortageShare * 100) + '% of years, traced ' + Math.round(run.trace.share * 100) + '%, verify ' + run.verifySeconds + ' s');
     if (run.governor) lines.push('  governor: allowance ' + run.governor.meanAllowance + ' calls/season (min ' + run.governor.minAllowance + ', max ' + run.governor.maxAllowance + ') over ' + run.governor.seasons + ' paced seasons, ' +
       run.governor.deferrals + ' deferrals, ' + run.governor.thriftSeasons + ' thrift seasons, ' + run.governor.rationedSeasons + ' rationed seasons, ' + run.governor.exhaustedSeasons + ' very thrifty seasons, ' + run.governor.reviewsSkipped + ' reviews moved to the 4-year cadence');
@@ -350,7 +357,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     seeds: { type: 'string', default: '3' }, 'seed-list': { type: 'string' }, years: { type: 'string', default: '25' }, 'max-dollars': { type: 'string' },
     repeats: { type: 'string', default: '1' }, 'variant-seat': { type: 'string' }, scenario: { type: 'string', default: 'riverbank' }, hazard: { type: 'string' },
     live: { type: 'boolean', default: false }, database: { type: 'string' }, parallel: { type: 'boolean' }, sequential: { type: 'boolean', default: false }, narrator: { type: 'boolean', default: false },
-    reasoning: { type: 'string' }, 'reply-model': { type: 'string' },
+    reasoning: { type: 'string' }, 'reply-model': { type: 'string' }, models: { type: 'string' },
     chatty: { type: 'boolean', default: false }, joint: { type: 'boolean', default: false }, 'project-at': { type: 'string' }, profile: { type: 'string' }, found: { type: 'boolean', default: false },
     output: { type: 'string' }, json: { type: 'boolean', default: false },
   } });
@@ -362,7 +369,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (values.hazard && !['calm', 'normal', 'harsh'].includes(values.hazard)) throw new Error('Hazard is calm, normal or harsh.');
   if (values['max-dollars'] === undefined) throw new Error('Pass --max-dollars: the study refuses to run without an explicit total cap.');
   const options: StudyOptions = { seeds, years, repeats, maxDollars: Number(values['max-dollars']), variantSeat: values['variant-seat'] === undefined ? null : Number(values['variant-seat']),
-    scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, key: process.env.OPENAI_API_KEY, database: values.database ?? studyDatabase(),
+    scenario: values.scenario!, hazard: values.hazard as SettlementSetup['hazard'] | undefined, live: values.live!, models: parseModels(values.models), key: onlyPlan(parseModels(values.models)) ? undefined : process.env.OPENAI_API_KEY, database: values.database ?? studyDatabase(),
     // Wave 10: every run of a study plays at the same time (a two-seed century takes one century's wall clock), unless --sequential.
     parallel: values.parallel ?? !values.sequential, narrator: values.narrator!, reasoning: parseReasoning(values.reasoning), replyModel: values['reply-model'], log: line => console.error(line), agents: values.joint ? 'joint' : values.chatty ? 'chatty' : 'study', ...(values.profile ? { profile: values.profile } : {}), ...(values.found ? { found: true } : {}),
     ...(values['project-at'] ? { projectAt: Number(values['project-at']) } : {}) };

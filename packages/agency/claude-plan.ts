@@ -1,0 +1,131 @@
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+// The Claude plan backend: single structured calls through the Claude Agent SDK, paid by the Claude subscription this
+// machine is signed in to (`claude auth login`), never by an API key. Local studies only: the public server refuses it.
+
+const aliases: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };
+/** The full model id for a Claude model or alias, or null for any other model (those go to OpenAI). */
+export const planModel = (name: string): string | null => Object.hasOwn(aliases, name) ? aliases[name] : /^claude-[a-z0-9-]+$/.test(name) ? name : null;
+
+/**
+ * There is no `none`: Sonnet 5.5, Opus 5.5 and Fable 5.2 refuse a request with thinking turned off, so a turn the engine
+ * would send without reasoning goes out at low effort on every Claude model, Haiku included, to keep them comparable.
+ */
+export type PlanEffort = 'low' | 'medium' | 'high';
+/** The parts of the SDK's messages this backend reads. */
+export type PlanMessage = { type: string; [key: string]: unknown };
+export type PlanQuery = (request: { prompt: string; options: Record<string, unknown> }) => AsyncIterable<PlanMessage>;
+export type PlanOptions = {
+  query?: PlanQuery;
+  /** Calls in flight at once, shared by every run on the provider (default 4). Each call is one SDK process. */
+  parallel?: number;
+  timeout?: number;
+  /** JSON lines: one per call, and every rate-limit event the SDK reports. Holds no prompts and no answers. */
+  log?: string;
+  /** The model the connection test uses when no OpenAI key is attached. */
+  probeModel?: string;
+  /** Waits before each retry of a throttled or overloaded call (tests shorten them). */
+  backoff?: number[];
+};
+export type PlanUsage = { input: number; cached: number; written: number; output: number; reasoning?: number; notional: number };
+export type PlanFailure = 'plan_limit' | 'plan_login' | 'rate_limit' | 'provider_unavailable' | 'model_unavailable' | 'bad_request' | 'incomplete' | 'refused' | 'invalid_response' | 'timeout' | 'network';
+export type PlanOutcome = ({ ok: true; value: unknown } | { ok: false; code: PlanFailure; resetsAt?: number }) & { usage?: PlanUsage };
+export type PlanRequest = { model: string; instructions: string; input: string; schema: unknown; effort: PlanEffort };
+
+const passed = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS'];
+/**
+ * The SDK process's whole environment, as an allow list. An ANTHROPIC_API_KEY would silently bill the API instead of the
+ * plan, the project's OPENAI_API_KEY is none of its business, and a Claude Code session's own variables would leak in.
+ */
+export function planEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return { ...Object.fromEntries(passed.filter(name => env[name]).map(name => [name, env[name]!])),
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000' };
+}
+
+const sdkQuery: PlanQuery = async function* (request) {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk');
+  yield* query(request as Parameters<typeof query>[0]) as AsyncIterable<PlanMessage>;
+};
+let workspace: string | undefined;
+/** An empty directory, so no project file, git status or CLAUDE.md can reach a resident's prompt. */
+const emptyDirectory = () => workspace ??= mkdtempSync(join(tmpdir(), 'civil-plan-'));
+const baseOptions = () => ({ tools: [], settingSources: [], persistSession: false, cwd: emptyDirectory(), env: planEnvironment() });
+
+const errorCodes: Record<string, PlanFailure> = { authentication_failed: 'plan_login', oauth_org_not_allowed: 'plan_login', account_on_hold: 'plan_login', verification_required: 'plan_login',
+  billing_error: 'plan_limit', rate_limit: 'rate_limit', overloaded: 'provider_unavailable', server_error: 'provider_unavailable', invalid_request: 'bad_request', model_not_found: 'model_unavailable', max_output_tokens: 'incomplete' };
+const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+/** Every token the call used, over all models (the SDK's `modelUsage`); input includes cache reads and writes. */
+function usageOf(message: PlanMessage): PlanUsage | undefined {
+  const rows = Object.values((message.modelUsage ?? {}) as Record<string, Record<string, unknown>>);
+  if (!rows.length) return undefined;
+  const sum = (key: string) => rows.reduce((total, row) => total + count(row[key]), 0);
+  const cached = sum('cacheReadInputTokens'), written = sum('cacheCreationInputTokens');
+  return { input: sum('inputTokens') + cached + written, cached, written, output: sum('outputTokens'), reasoning: sum('thinkingTokens'), notional: Math.round(count(message.total_cost_usd) * 1_000_000) };
+}
+
+export class ClaudePlan {
+  readonly parallel: number;
+  readonly probeModel: string;
+  readonly backoff: number[];
+  private options: PlanOptions;
+  private active = 0;
+  private waiting: (() => void)[] = [];
+  constructor(options: PlanOptions = {}) {
+    this.options = options;
+    this.parallel = Number.isInteger(options.parallel) ? Math.min(16, Math.max(1, options.parallel!)) : 4;
+    this.probeModel = options.probeModel ?? 'claude-haiku-5-5';
+    this.backoff = options.backoff ?? [5_000, 20_000, 60_000];
+    if (options.log) mkdirSync(dirname(options.log), { recursive: true });
+  }
+  async slot() { if (this.active < this.parallel) this.active++; else await new Promise<void>(resolve => this.waiting.push(resolve)); }
+  release() { const next = this.waiting.shift(); if (next) next(); else this.active--; }
+  log(entry: Record<string, unknown>) {
+    if (this.options.log) appendFileSync(this.options.log, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+  }
+  async call(request: PlanRequest, label: Record<string, unknown> = {}): Promise<PlanOutcome> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.options.timeout ?? 180_000);
+    const started = Date.now();
+    let outcome: PlanOutcome | undefined, usage: PlanUsage | undefined, reported: PlanFailure | undefined, resetsAt: number | undefined, turns: unknown, models: unknown;
+    try {
+      const messages = (this.options.query ?? sdkQuery)({ prompt: request.input, options: { ...baseOptions(), systemPrompt: request.instructions, model: request.model,
+        // Structured output is a tool call the SDK checks against the schema; the extra turns let it correct a bad one.
+        maxTurns: 3, outputFormat: { type: 'json_schema', schema: request.schema },
+        thinking: { type: 'adaptive' }, effort: request.effort, abortController: controller } });
+      for await (const message of messages) {
+        if (message.type === 'rate_limit_event') {
+          const info = (message.rate_limit_info ?? {}) as { status?: string; resetsAt?: number };
+          this.log({ event: 'rate_limit', info });
+          if (info.status === 'rejected') { reported = 'plan_limit'; resetsAt = info.resetsAt; }
+        } else if (message.type === 'assistant' && typeof message.error === 'string') reported ??= errorCodes[message.error];
+        else if (message.type === 'result') {
+          usage = usageOf(message); turns = message.num_turns; models = Object.keys((message.modelUsage ?? {}) as object);
+          if (message.subtype === 'success' && !message.is_error && message.structured_output !== undefined) outcome = { ok: true, value: message.structured_output };
+          else outcome = { ok: false, code: reported ?? (message.stop_reason === 'refusal' ? 'refused' : message.stop_reason === 'max_tokens' ? 'incomplete' : 'invalid_response'), resetsAt };
+        }
+      }
+      outcome ??= { ok: false, code: reported ?? 'network', resetsAt };
+    } catch {
+      // The SDK throws after an error result it has already delivered; that result says more than the exception.
+      outcome ??= { ok: false, code: controller.signal.aborted ? 'timeout' : reported ?? 'network', resetsAt };
+    } finally { clearTimeout(timer); }
+    this.log({ event: 'call', ...label, model: request.model, effort: request.effort, status: outcome.ok ? 'ok' : outcome.code, ms: Date.now() - started, turns, models, ...usage });
+    return { ...outcome, usage };
+  }
+  /** The plan's own utilization windows (what `/usage` shows), without a model call. Experimental in the SDK, so failures read as null. */
+  async utilization(): Promise<unknown> {
+    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+    let finish = () => {};
+    const open = new Promise<void>(resolve => { finish = resolve; });
+    const session = query({ prompt: (async function* () { await open; })(), options: baseOptions() as Parameters<typeof query>[0]['options'] });
+    const timer = setTimeout(() => session.close(), 30_000);
+    try {
+      const read = await session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
+      const value = { plan: read.subscription_type, available: read.rate_limits_available, limits: read.rate_limits };
+      this.log({ event: 'utilization', ...value });
+      return value;
+    } catch { return null; } finally { clearTimeout(timer); finish(); session.close(); }
+  }
+}

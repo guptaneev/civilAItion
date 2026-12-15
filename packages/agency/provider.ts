@@ -4,6 +4,8 @@ import type { Connector } from '../contracts/index.ts';
 import { narratorSchema, residentTurnSchema, ruleCompileSchema, worldRulingProviderSchema, worldTerrainSchema, worldTurnProviderSchema } from '../contracts/settlement.ts';
 import { Store, StoreError } from '../store/index.ts';
 import type { Purpose } from '../store/index.ts';
+import { ClaudePlan, planModel } from './claude-plan.ts';
+import type { PlanOptions, PlanUsage } from './claude-plan.ts';
 
 const endpoint = 'https://api.openai.com/v1';
 /** Microdollars per token, by pinned model snapshot. A model without a rate cannot be reserved for. */
@@ -105,7 +107,12 @@ const messages: Record<string, string> = {
   revoked: 'Playback authorization expired or was revoked.',
   unknown_attempt: 'A previous provider attempt has an uncertain outcome. It was not resent.',
   storage: 'The request journal is unavailable.',
+  plan_limit: 'The Claude plan has reached its usage limit. Resume the run after the limit resets.',
+  plan_login: 'Claude is not signed in on this machine. Run `claude auth login`, then resume.',
 };
+const unanswered = ['plan_limit', 'plan_login', 'rate_limit', 'provider_unavailable'];
+const planMessages: Record<string, string> = { rate_limit: 'Claude is throttling the plan. The run can be resumed.', provider_unavailable: 'Claude is temporarily overloaded. The run can be resumed.', model_unavailable: 'This Claude plan cannot use the selected model.',
+  bad_request: 'Claude did not accept the request or its schema.', timeout: 'The Claude call timed out.', incomplete: 'Claude returned an incomplete structured response.' };
 const error = (code: string, attempts: number[] = [], requestId?: string, retryMs?: number, detail?: string): Result<never> =>
   ({ ok: false, code, detail: detail ?? messages[code] ?? 'The request could not be completed.', attempts, requestId, retryMs });
 
@@ -127,6 +134,13 @@ function parseUsage(data: unknown, rate = rates): UsageRow {
 export function settlementReserve(bodyBytes: number, max: number, rate = rates) {
   return Math.ceil((bodyBytes / 3.5 + 256) * rate.input + max * rate.output);
 }
+/**
+ * What a plan call counts for in a run's own budget (its era envelopes, pacing and dollar cap): its tokens at the default
+ * model's rates. A run's budget decides how many decisions its residents get, so pricing every Claude model alike gives
+ * them the same opportunity to act; list prices would hand a dearer model a shorter history.
+ */
+export const planPace = (usage: Pick<PlanUsage, 'input' | 'cached' | 'output'>) =>
+  Math.ceil((usage.input - usage.cached) * rates.input + usage.cached * rates.cached + usage.output * rates.output);
 const responseShape = z.object({
   status: z.string().optional(), usage: z.unknown().optional(), error: z.object({ code: z.string().optional(), type: z.string().optional() }).nullable().optional(),
   output: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional() })).optional(),
@@ -174,13 +188,17 @@ export class Provider {
   private concurrency: number;
   private allowance: () => boolean;
   private owner?: ProviderOwner;
+  /** The Claude subscription backend (claude-plan.ts), for Claude models. Absent unless a local caller asks for it. */
+  readonly plan?: ClaudePlan;
 
   /**
    * `owner` (public mode): the visitor session this provider belongs to. Its attempts are charged to that visitor's own
    * spend cap and pass its rate gate; `parallelCap` bounds how many of its calls are in flight at once. A visitor's
    * provider is built with no `envKey`, so it can only ever hold the key that visitor connected.
    */
-  constructor(store: Store, options: { transport?: typeof fetch; envKey?: string; timeout?: number; allowance?: () => boolean; concurrency?: number; owner?: ProviderOwner } = {}) {
+  constructor(store: Store, options: { transport?: typeof fetch; envKey?: string; timeout?: number; allowance?: () => boolean; concurrency?: number; owner?: ProviderOwner; plan?: PlanOptions } = {}) {
+    if (options.owner && options.plan) throw new Error('A visitor never uses this machine\'s Claude plan.');
+    this.plan = options.plan ? new ClaudePlan(options.plan) : undefined;
     this.store = store;
     this.transport = options.transport ?? fetch;
     this.timeout = options.timeout ?? 25_000;
@@ -194,7 +212,7 @@ export class Provider {
   status() { return { ...this.connector }; }
   sessionPermit() {
     const generation = this.generation;
-    return () => this.key !== null && this.generation === generation;
+    return () => (this.key !== null || !!this.plan) && this.generation === generation;
   }
   disconnect() {
     this.key = null;
@@ -204,6 +222,11 @@ export class Provider {
   }
   async connect(secret: string | null, verify: boolean, binding: string) {
     this.key = secret?.trim() || this.environmentKey;
+    if (!this.key && this.plan) {
+      this.generation++;
+      this.connector = { state: 'connected', model: this.plan.probeModel, detail: 'Claude plan selected. Inference verification is pending.' };
+      return this.status();
+    }
     if (!this.key) return this.disconnect();
     const generation = ++this.generation;
     this.connector = { state: 'connected', model, detail: 'Credential loaded. Inference verification is pending.' };
@@ -219,11 +242,11 @@ export class Provider {
     return { state, model, detail: result.detail, code: result.code, requestId: result.requestId, cooldownUntil: result.retryMs ? Date.now() + result.retryMs : undefined };
   }
   async test(binding: string, run: string | null = null, permit = this.sessionPermit()) {
-    if (!this.key) return this.status();
-    const generation = this.generation;
-    const result = await this.infer('probe', run, binding, 'Return the structured health check with ok set to true.', 'Connection health check.', permit, false);
+    if (!this.key && !this.plan) return this.status();
+    const generation = this.generation, probe = this.key ? model : this.plan!.probeModel;
+    const result = await this.infer('probe', run, binding, 'Return the structured health check with ok set to true.', 'Connection health check.', permit, false, { model: probe });
     if (this.generation === generation) this.connector = result.ok
-      ? { state: 'ready', model, detail: 'Ready for live decisions.', requestId: result.requestId }
+      ? { state: 'ready', model: probe, detail: 'Ready for live decisions.', requestId: result.requestId }
       : this.failureStatus(result);
     return this.status();
   }
@@ -236,10 +259,12 @@ export class Provider {
     const generation = this.generation;
     const shape = { ...shapeInfo(kind), max: effortMax(kind, options.effort) };
     const chosen = options.model ?? model;
-    const rate = rateTable[chosen];
+    const claude = planModel(chosen);
+    const rate = claude ? rates : rateTable[chosen];
     if (!rate) return error('bad_request', [], undefined, undefined, 'No rate is pinned for the selected model, so its spend cannot be reserved.');
     const input = JSON.stringify(view);
     if (Buffer.byteLength(input) > (shape.input ?? legacyInputCap)) return error('bad_request', [], undefined, undefined, 'The bounded provider input is too large.');
+    if (claude) return this.inferPlan(kind, run, binding, claude, instructions, input, permit, options, retry) as Promise<Result<Shape<T>>>;
     // Prompt caching (wave 10): OpenAI caches an identical prompt prefix of 1024 tokens or more. The static part comes first
     // and byte-stable (the instructions, then the shape's schema), the per-call view last (`input`). `prompt_cache_key`
     // routes calls that share a prefix to the same cache; the server keys resident calls by person, so a person's calls
@@ -267,6 +292,49 @@ export class Provider {
     }
     if (!result.ok) return result;
     return { ...result, value: result.value as Shape<T> };
+  }
+
+  /**
+   * One call on the Claude plan. Its real cost is zero; the SDK's list-price estimate is recorded as `notional`, and
+   * `pace` is what the run's budget counts (`planPace`). A throttled or overloaded call waits and is sent again. A spent
+   * plan or a missing login is not a resident's silence: it leaves no attempt, so the run pauses and can be resumed.
+   */
+  private async inferPlan(kind: Inference, run: string | null, binding: string, chosen: string, instructions: string, input: string, permit: () => boolean,
+    options: { bucket?: string; effort?: Effort }, retry: boolean): Promise<Result<unknown>> {
+    const plan = this.plan;
+    if (!plan) return error('disconnected', [], undefined, undefined, 'The Claude plan backend is not enabled for this provider.');
+    const generation = this.generation, authorized = () => generation === this.generation && permit();
+    const effort = !options.effort || options.effort === 'none' ? 'low' : options.effort;
+    const schema = providerSchema(kind);
+    const reserve = settlementReserve(Buffer.byteLength(instructions) + Buffer.byteLength(input) + Buffer.byteLength(JSON.stringify(schema)), effortMax(kind, options.effort));
+    const purpose: Purpose = shapeInfo(kind).purpose ?? (kind === 'probe' ? 'probe' : 'resident');
+    const attempts: number[] = [];
+    for (let round = 0; ; round++) {
+      let code: string, resetsAt: number | undefined;
+      await plan.slot();
+      try {
+        if (!authorized()) return error('revoked', attempts);
+        if (!this.allowance()) return error('request_budget', attempts);
+        let id: number;
+        try { id = this.store.reserve(run, purpose, binding, reserve, { model: chosen, bucket: options.bucket, effort, plan: true }); }
+        catch (failure) { return failure instanceof StoreError ? error(failure.code, attempts, undefined, undefined, failure.message) : error('storage', attempts); }
+        const started = Date.now();
+        const outcome = await plan.call({ model: chosen, instructions, input, schema, effort }, { run, purpose, shape: kind, binding });
+        const checked = outcome.ok ? shapes[kind].schema.safeParse(outcome.value) : null;
+        code = !outcome.ok ? outcome.code : checked!.success ? 'accepted' : 'invalid_response';
+        resetsAt = outcome.ok ? undefined : outcome.resetsAt;
+        const { usage } = outcome;
+        // Refused before any output: nothing was decided, so nothing is recorded against the resident's turn.
+        if (!usage?.output && unanswered.includes(code)) this.store.cancelUnsent(id);
+        else attempts.push(id);
+        if (attempts.includes(id)) this.store.settle(id, { status: code, cost: 0, elapsed: Date.now() - started, ...(usage ? { input: usage.input, cached: usage.cached, output: usage.output, reasoning: usage.reasoning, notional: usage.notional, pace: planPace(usage) } : {}),
+          result: code === 'accepted' ? checked!.data : { error: messages[code] ?? 'The request could not be completed.' } });
+        if (code === 'accepted') return { ok: true, value: checked!.data, attempts };
+      } finally { plan.release(); }
+      if (!retry || !['rate_limit', 'provider_unavailable'].includes(code) || round >= plan.backoff.length || !authorized())
+        return error(code, attempts, undefined, resetsAt ? Math.max(0, resetsAt * 1000 - Date.now()) : undefined, planMessages[code]);
+      await new Promise(resolve => setTimeout(resolve, plan.backoff[round] * (1 + Math.random() / 4)));
+    }
   }
 
   private async slot(limit = this.concurrency) {
