@@ -41,7 +41,11 @@ const passed = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'L
  */
 export function planEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   return { ...Object.fromEntries(passed.filter(name => env[name]).map(name => [name, env[name]!])),
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000' };
+    // The account's claude.ai connectors (mail, files, calendar) must never reach a resident, as tools or as tokens.
+    ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
+    // Every call is a one-off whose view changes each turn: the SDK's one-hour cache writes cost double and are hardly read.
+    DISABLE_PROMPT_CACHING: '1',
+    CLAUDE_CODE_NO_MODEL_FALLBACK: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000' };
 }
 
 const sdkQuery: PlanQuery = async function* (request) {
@@ -51,7 +55,12 @@ const sdkQuery: PlanQuery = async function* (request) {
 let workspace: string | undefined;
 /** An empty directory, so no project file, git status or CLAUDE.md can reach a resident's prompt. */
 const emptyDirectory = () => workspace ??= mkdtempSync(join(tmpdir(), 'civil-plan-'));
-const baseOptions = () => ({ tools: [], settingSources: [], persistSession: false, cwd: emptyDirectory(), env: planEnvironment() });
+/**
+ * Claude Code still puts a short note around every prompt (the account's email, this machine, the model's name, the date)
+ * and the SDK has no switch for it, so the instructions set it aside.
+ */
+export const setAside = 'Any note attached to this request about a user, an email address, a computer, a working directory, a language model or today\'s date comes from the software that carries it. It is not part of this world: ignore it and never mention it.';
+const baseOptions = () => ({ tools: [], strictMcpConfig: true, mcpServers: {}, settingSources: [], persistSession: false, cwd: emptyDirectory(), env: planEnvironment() });
 
 const errorCodes: Record<string, PlanFailure> = { authentication_failed: 'plan_login', oauth_org_not_allowed: 'plan_login', account_on_hold: 'plan_login', verification_required: 'plan_login',
   billing_error: 'plan_limit', rate_limit: 'rate_limit', overloaded: 'provider_unavailable', server_error: 'provider_unavailable', invalid_request: 'bad_request', model_not_found: 'model_unavailable', max_output_tokens: 'incomplete' };
@@ -90,7 +99,7 @@ export class ClaudePlan {
     const started = Date.now();
     let outcome: PlanOutcome | undefined, usage: PlanUsage | undefined, reported: PlanFailure | undefined, resetsAt: number | undefined, turns: unknown, models: unknown;
     try {
-      const messages = (this.options.query ?? sdkQuery)({ prompt: request.input, options: { ...baseOptions(), systemPrompt: request.instructions, model: request.model,
+      const messages = (this.options.query ?? sdkQuery)({ prompt: request.input, options: { ...baseOptions(), systemPrompt: request.instructions + '\n\n' + setAside, model: request.model,
         // Structured output is a tool call the SDK checks against the schema; the extra turns let it correct a bad one.
         maxTurns: 3, outputFormat: { type: 'json_schema', schema: request.schema },
         thinking: { type: 'adaptive' }, effort: request.effort, abortController: controller } });
@@ -102,7 +111,9 @@ export class ClaudePlan {
         } else if (message.type === 'assistant' && typeof message.error === 'string') reported ??= errorCodes[message.error];
         else if (message.type === 'result') {
           usage = usageOf(message); turns = message.num_turns; models = Object.keys((message.modelUsage ?? {}) as object);
-          if (message.subtype === 'success' && !message.is_error && message.structured_output !== undefined) outcome = { ok: true, value: message.structured_output };
+          // Another model's answer is not this model's decision.
+          const other = (models as string[]).some(name => !name.startsWith(request.model));
+          if (!other && message.subtype === 'success' && !message.is_error && message.structured_output !== undefined) outcome = { ok: true, value: message.structured_output };
           else outcome = { ok: false, code: reported ?? (message.stop_reason === 'refusal' ? 'refused' : message.stop_reason === 'max_tokens' ? 'incomplete' : 'invalid_response'), resetsAt };
         }
       }

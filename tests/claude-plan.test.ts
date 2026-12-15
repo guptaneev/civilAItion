@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { planEnvironment, planModel } from '../packages/agency/claude-plan.ts';
+import { planEnvironment, planModel, setAside } from '../packages/agency/claude-plan.ts';
 import type { PlanMessage, PlanQuery } from '../packages/agency/claude-plan.ts';
 import { planPace, Provider, providerSchema, settlementShapes, shapeName } from '../packages/agency/provider.ts';
 import type { Inference } from '../packages/agency/provider.ts';
@@ -42,7 +42,9 @@ test('a plan call sends only our prompt and schema, and records zero real cost w
   assert.equal((await ask(provider)).ok, true);
   const options = sent[0].options;
   assert.equal(sent[0].prompt, '{"year":1}');
-  assert.equal(options.systemPrompt, 'Be the world.');
+  assert.equal(options.systemPrompt, 'Be the world.\n\n' + setAside);
+  // No connector of the account's (mail, files) can be offered to a resident.
+  assert.deepEqual([options.strictMcpConfig, options.mcpServers, (options.env as Record<string, string>).ENABLE_CLAUDEAI_MCP_SERVERS], [true, {}, 'false']);
   assert.deepEqual([options.tools, options.settingSources, options.persistSession, options.model, options.effort], [[], [], false, haiku, 'low']);
   assert.deepEqual(options.outputFormat, { type: 'json_schema', schema: providerSchema('world_turn') });
   const db = (store as unknown as { db: { prepare(sql: string): { get(): Record<string, unknown> } } }).db;
@@ -63,6 +65,12 @@ test('an answer outside the contract is refused and recorded', async () => {
   const result = await ask(provider);
   assert.equal(!result.ok && result.code, 'invalid_response');
   assert.equal(result.attempts.length, 1);
+});
+
+test('an answer another model gave is refused', async () => {
+  const provider = new Provider(new Store(':memory:'), { plan: { query: fake(() => [answer(sonnet, world)]).query } });
+  const result = await ask(provider);
+  assert.equal(!result.ok && result.code, 'invalid_response');
 });
 
 test('throttling waits and retries; a spent plan or missing login leaves no attempt, so the run can resume', async () => {
