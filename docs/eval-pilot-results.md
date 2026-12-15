@@ -1,7 +1,7 @@
 # Eval pilot: Claude plan backend and costs
 
-Status, 2026-12-15: the backend is built and tested offline. **No live Claude call has succeeded yet**: the saved Claude
-login on the machine had expired. Claude costs below are projections, not measurements.
+Status, 2026-12-15: the backend works on the Claude plan. One 5-year and one 50-year run finished; the 50-year Haiku and
+Opus runs were stopped early to report sooner.
 
 ## Measured: gpt-5.4-mini, 100 years (real OpenAI dollars)
 
@@ -19,20 +19,30 @@ Read from the attempts ledgers of the five completed curated centuries in `.data
 Each run also made 4 narrator calls. Two calls (one each in riverbank and terraced-bank) have no confirmed charge and are
 left out; their reservations total $0.05. These runs are from December 1, on the behavior profiles current then.
 
-## Projected: Claude residents, Haiku 5.5 referee, 100 years (list price)
+## Measured: Claude plan (notional list price; the plan pays)
 
-The mean token use above at list prices (per million tokens in / out: Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10,
-Opus 5.5 $4 / $20, Fable 5.2 $8 / $40), with no prompt caching.
+World and narrator calls are on Haiku 5.5. River Bend, seed `pilot-1`, hybrid reasoning (sent as low effort), no caching.
 
-| Residents | List price per century |
-|---|---|
-| Haiku 5.5 | $2.10 |
-| Sonnet 5.5 | $39.70 |
-| Opus 5.5 | $79.27 |
-| Fable 5.2 | $158.42 |
+| Run | Resident calls (in / out) | World calls (in / out) | Narrator calls | Failed | Notional | Time |
+|---|---|---|---|---|---|---|
+| Haiku 5.5, 5 years | 58 (20,459 / 1,420) | 22 (14,857 / 2,005) | 1 | 1 | $0.21 | about 5 min |
+| Sonnet 5.5, 50 years | 943 (18,194 / 322) | 39 (13,340 / 1,365) | 2 | 0 | $37.43 | about 15 min |
+| Haiku 5.5, stopped at year 16.5 | 239 (21,957 / 1,533) | 53 (12,195 / 1,406) | 0 | 1 | $0.81 | about 15 min |
 
-On the plan these are notional. Unknown until a live run: Claude's token counts for the same prompts, thinking tokens,
-the extra turn structured output may take, cache hits, and how much of the weekly limit a century uses.
+World figures include the founding call. The 5-year run predates the flat pacing charge. Weekly limit: 1% before and after the
+5-year run; 1% to 4% across the Sonnet run, with the Haiku run and an interactive session on the same plan at the time.
+The meter reads whole percents, so about $12.70 of list price per 1% is good to a third either way.
+
+## Projected: one 100-year run
+
+| Residents | List price | Weekly limit | Basis |
+|---|---|---|---|
+| Haiku 5.5 | $5 | under 1% | the two Haiku runs, by year |
+| Sonnet 5.5 | $75 | 6% | the 50-year run, doubled |
+| Opus 5.5 | $150-175 | 12-14% | Sonnet's calls and input; output between Sonnet's mean and one Opus smoke call |
+| Fable 5.2 | $300-350 | 25% | as Opus, at Fable's prices |
+
+Opus and Fable shares assume the limit is drawn in proportion to list price. Fable also has its own weekly window.
 
 ## How the backend counts
 
@@ -46,6 +56,10 @@ the extra turn structured output may take, cache hits, and how much of the weekl
 
 The world model writes the founding conditions, so the same seed does not give the same starting land. A model comparison
 should fix one recorded founding for every arm.
+
+Claude Code attaches a note to every prompt (account email, machine, model name, date) and the SDK has no switch for it. The
+instructions tell the model to ignore it, and no stored pilot answer mentions it, but a model is still told its own name.
+The account's claude.ai connectors are switched off; before that, some smoke calls were offered them as tools.
 
 ## Running it
 
