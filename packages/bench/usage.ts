@@ -91,6 +91,8 @@ export class Usage {
     if (!previous) { item.high = reading.utilization; item.open.clear(); return; }
     // A later reset is a new week, which starts from nothing. (A jitter of seconds in the reset time is the same week.)
     if (reading.resetsAt > previous.resetsAt + 3_600_000) item.high = 0;
+    // A large fall inside the same week is a reset the account's owner used: the meter counts on from where it landed.
+    else if (reading.utilization < item.high - .05) item.high = reading.utilization;
     const step = reading.utilization - item.high;
     if (step <= 0) return;
     item.high = reading.utilization;

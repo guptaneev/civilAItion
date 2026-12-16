@@ -480,6 +480,16 @@ test('a step of the weekly meter is divided among overlapping runs by list price
   assert.deepEqual([usage.reading('shared', reset)!.utilization, usage.reading('shared', reset + week + 1)!.utilization], [.02, 0]);
 });
 
+test('a reset used in the middle of a week does not hide what runs take after it', () => {
+  const usage = new Usage(), window = (utilization: number) => ({ at: '', event: 'rate_limit', info: { status: 'allowed', unifiedWindows: { seven_day: { utilization, resetsAt: reset / 1000 } } } });
+  const call = (notional: number) => ({ at: '', event: 'call', model: models.opus, notional });
+  usage.take('a', 1, window(.80)); usage.take('a', 2, call(70)); usage.take('a', 3, window(.87));
+  usage.take('a', 4, window(.45));
+  assert.equal(usage.reading('shared', 5)!.utilization, .45);
+  usage.take('b', 5, call(30)); usage.take('b', 6, window(.48));
+  assert.deepEqual(['a', 'b'].map(cell => Math.round(usage.share('shared', cell) * 100)), [7, 3]);
+});
+
 test('the sweep’s capacity is the rest of this week and the two full weeks after it', () => {
   const at = (utilization: number, now = begin) => Math.round(capacity({ utilization, resetsAt: reset, at: now }, now, limits.end, .95) * 100);
   assert.deepEqual([at(.05), at(.95), at(.5, reset + 1)], [280, 190, 190]);
