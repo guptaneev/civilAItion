@@ -14,7 +14,8 @@ import {
   trustLimit, trustStep, wave3ProfileVersion, yearlyReview, yearlyReviewSeason, peopleLine,
 } from './settlement-laws.ts';
 import { prepareSettlement } from './settlement.ts';
-import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12, wave13, wave14, wave16 } from './settlement-world.ts';
+import { effectAmount, repairProblem, skillOf, wave5Consistency, wave7, wave9, wave10, wave12, wave13, wave14, wave16, wave17 } from './settlement-world.ts';
+import { openMatters } from './settlement-matters.ts';
 import { actingOffice, cleanPledge, describePledge, pledgeProblem, pledgesSomething } from './settlement-society-view.ts';
 
 // Stream B (agency): turns, replies, threads and their rounds, conflicts, and the pacing glue that decides who is
@@ -143,7 +144,10 @@ export function governBusiness(world: World) {
         kept = kept.filter(item => !(item.cls === 'consequential' && overflow.has(item.thread!)));
       }
       // Standalone yearly reviews wait for a later season of the year (they stay owed until the person is called).
-      if (over() && st(world).clock.season < seasonsPerYear - 1) {
+      // PLUMBING G12 (wave 17, profile v19): the year's last season keeps to its allowance too. Before, every review still
+      // owed ran there whatever it cost: the 50-year Sonnet pilot made 30 to 42 calls a year from year 27, spent its last
+      // envelope in year 41, and nobody was called in the eight years left.
+      if (over() && (wave17(world) || st(world).clock.season < seasonsPerYear - 1)) {
         const alone = new Set(kept.filter(item => item.cls === 'people' && kept.every(other => other.person !== item.person || other.cls === 'people')).map(item => item.person));
         for (const person of shedOrder(world, alone)) { if (!over()) break; kept = kept.filter(item => item.person !== person); }
       }
@@ -169,6 +173,8 @@ export function governBusiness(world: World) {
     if (thread.status !== 'open' || hasTerms(thread) || !threadDue(world, thread)) continue;
     for (const person of thread.awaiting) if (called.has(person)) add(person, 'Reply in thread ' + thread.id + ': ' + thread.topic);
   }
+  // PLUMBING G13 (wave 17, profile v19): facts that ride with a call already being made; they call nobody.
+  if (wave17(world)) for (const person of called) for (const fact of openMatters(world, person, raw.some(item => item.person === person && (item.cls === 'people' || item.cls === 'review')))) add(person, fact);
   const keptSet = new Set(kept);
   const dropped = raw.filter(item => !keptSet.has(item));
   const consequential = [...new Set(raw.filter(item => item.cls === 'consequential' && called.has(item.person)).map(item => item.thread!))];
@@ -365,6 +371,9 @@ export function jointParties(world: World, person: string, terms: ActionTerms): 
     // LAW J5: the households an access rule in force names are touched by what happens to its place.
     if (rule?.terms && rule.end === null && rule.terms.who === 'named') for (const house of rule.terms.households) houses.add(house);
   }
+  // LAW J5 (wave 17, profile v19): amending or ending a rule named by its id touches the households it was made between, its makers living or not.
+  const named = namedRule(world, terms);
+  if (named) for (const house of [...named.parties.map(id => world.people?.[id]?.household), ...(named.terms?.households ?? [])]) if (house) houses.add(house);
   const office = actingOffice(world, person, terms.office);
   if (office) for (const house of Object.keys(world.households ?? {})) houses.add(house);
   const voices = [...houses].filter(house => house !== home && world.households?.[house]).map(house => core.householdVoice(world, house)).filter((id): id is string => !!id && id !== person);
@@ -807,11 +816,31 @@ function reaffirm(ctx: Ctx, person: string, terms: ActionTerms, rule: NonNullabl
     : 'Your proposal restates the agreement already in force between the same households, ' + named + '. It was recorded as reaffirming that agreement, not as a new one.', [rule.id]);
 }
 /**
+ * A21 (Plumbing, wave 17, profile v19): the rule in force an `amend_agreement` or `end_agreement` names by its id in its
+ * object. Views name every rule by id, but only its exact wording was matched, so ending one by id recorded a new, ended
+ * rule and left the old one in force. Access rules are changed at their place (change_rule), as before.
+ */
+export function namedRule(world: World, terms: ActionTerms | null) {
+  if (!wave17(world) || !terms) return null;
+  // PLUMBING A21: the two verbs that concern an existing agreement.
+  if (!['amend_agreement', 'end_agreement'].includes(terms.verb)) return null;
+  // PLUMBING A21: an id may be followed by more of its own characters in another id, so whole words are compared, less quotes and stops around them.
+  const said = terms.object.split(' ').map(word => word.replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, ''));
+  // PLUMBING A21: a resident-made rule in force, other than an access rule.
+  return Object.values(world.settlementRules ?? {}).find(rule => rule.end === null && !rule.engineDefault && rule.kind !== 'access' && said.includes(rule.id)) ?? null;
+}
+/**
  * A16 (Plumbing, profile v9): the agreement or custom in force an `amend_agreement` amends, with the share of content
  * words its wording has in common with it (Jaccard): the closest one on the place the terms name, else the closest
  * anywhere with at least `amendMatch` in common. Null for other verbs, when none matches, or before v9.
  */
 export function amendTarget(world: World, terms: ActionTerms) {
+  const named = namedRule(world, terms);
+  // PLUMBING A21: an amendment naming its rule by id amends that rule; one that gives no new wording restates it (all its words in common).
+  if (named && terms.verb === 'amend_agreement') {
+    const words = contentWords(terms.wording ?? ''), theirs = contentWords(named.text);
+    return { rule: named, similarity: words.size ? [...words].filter(word => theirs.has(word)).length / new Set([...words, ...theirs]).size : 1 };
+  }
   // PLUMBING A16: only amendments, and only from profile v9.
   if (!wave7(world) || terms.verb !== 'amend_agreement') return null;
   const words = contentWords(terms.wording ?? terms.object);
@@ -902,7 +931,7 @@ function applyInitiative(ctx: Ctx, person: string, raw: ActionTerms, whyIn: Resi
     execute(ctx, person, terms, null);
     return;
   }
-  const opened = openThread(ctx, person, terms, parties, 'action', terms.verb.replaceAll('_', ' ') + ' ' + terms.object, describeTerms(w(ctx), terms), undefined, why, joint);
+  const opened = openThread(ctx, person, terms, parties, 'action', terms.verb.replaceAll('_', ' ') + ' ' + (namedRule(w(ctx), terms)?.text ?? terms.object), describeTerms(w(ctx), terms), undefined, why, joint);
   if (pledge) recordPledge(ctx, person, opened, pledge);
 }
 /**

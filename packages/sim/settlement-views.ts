@@ -9,9 +9,9 @@ import { codexDigest, codexForWorld, foodBalance, gatherYield, householdShortfal
 import { namedTechniques, techniqueFacts } from './settlement-techniques.ts';
 import { settlementView } from './settlement-society-view.ts';
 import { describeCompiled, enforcedForm, procedureView } from './settlement-compiler.ts';
-import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13, wave14 } from './settlement-world.ts';
+import { baselineYield, exposureClass, techTier, wave4Rulings, wave5Consistency, wave6Facts, wave7, wave8, wave9, wave10, wave11, wave12, wave13, wave14, wave17 } from './settlement-world.ts';
 import { allocateLabour, breachWay, correctionResources, economyTotals, hungerFacts, eventCeiling, placeLifeView, fortuneCeiling, gatherRate, handsOf, householdUpkeep, isStanding, leanCarry, placeLife, regrown, repairTreadmill, shelterCapacity, wildBySeason } from './settlement-economy.ts';
-import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps, correctionStep, departure, techniqueBounds } from './settlement-laws.ts';
+import { adultAge, eventBudget, foodPerPerson, foodResource, labourDefault, eventsPerTurn, kindBounds, relevanceWeights, seasonsPerYear, autoCouple, causeAges, severityCaps, stallFacts, treadmillBounds, viewCaps, viewFit, correctionStep, departure, techniqueBounds } from './settlement-laws.ts';
 import { defaultProfileRef, loadProfile, profileOf, verbOrder } from './settlement-profiles.ts';
 import { eraHighlights } from './settlement-read.ts';
 import type { LabourOption } from '../contracts/settlement.ts';
@@ -29,8 +29,10 @@ export const worldRulingInstructions = instructions.worldRulingInstructions;
 export const worldTurnInstructions = instructions.worldTurnInstructions;
 export const narratorInstructions = instructions.narratorInstructions;
 
+type ViewCaps = typeof viewCaps;
 // PLUMBING V1: lists that are not ranked keep their most recent items.
-const cap = <T>(items: T[], size: number) => items.slice(-size);
+const newest = <T>(items: T[], size: number) => items.slice(-size);
+const cap = newest;
 /** V1 (Plumbing): keep the most relevant items (by score, ties oldest first) so founder-era places stay in an heir's view. */
 const ranked = <T>(items: T[], score: (item: T) => number, size: number) =>
   items.map((item, index) => ({ item, index, score: score(item) })).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, size).sort((a, b) => a.index - b.index).map(entry => entry.item);
@@ -46,12 +48,34 @@ const ranked = <T>(items: T[], score: (item: T) => number, size: number) =>
  * verbs come in a per-call seeded order (`verbOrder`).
  */
 export function residentView(world: World, request: TurnRequest) {
+  const full = residentViewWith(world, request, viewCaps, 1);
+  // PLUMBING V8 (wave 17, profile v19): a view the provider would refuse is shown with shorter lists instead of losing the turn.
+  if (!wave17(world) || fits(full)) return full;
+  let view = full;
+  // PLUMBING V8: the first scale that fits.
+  for (const scale of viewFit.scales) {
+    const caps = Object.fromEntries(Object.entries(viewCaps).map(([list, size]) => [list, shorter(size, scale)])) as typeof viewCaps;
+    view = residentViewWith(world, request, { ...caps, threads: Math.max(viewFit.threads, caps.threads) }, scale);
+    if (fits(view)) break;
+  }
+  return view;
+}
+// PLUMBING V8: the size the provider measures (UTF-8 bytes of the JSON), and a list cap scaled but never below the least.
+const fits = (view: unknown) => new TextEncoder().encode(JSON.stringify(view)).length <= viewFit.bytes;
+const shorter = (size: number, scale: number) => scale < 1 ? Math.min(size, Math.max(viewFit.least, Math.round(size * scale))) : size;
+/** The resident view with the given list caps; `scale` shortens the memory and message lists that have no named cap (V8). */
+function residentViewWith(world: World, request: TurnRequest, viewCaps: ViewCaps, scale: number) {
+  // PLUMBING V8: the memory and message lists below have no named cap, so their sizes are scaled here.
+  const cap = <T>(items: T[], size: number) => newest(items, shorter(size, scale));
   const s = world.settlement!;
   const me = world.people![request.person];
   const house = world.households![me.household];
   const people = world.people!;
   const profile = profileOf(world);
-  const threads = Object.values(world.threads ?? {}).filter(thread => thread.parties.includes(me.id) && thread.status === 'open');
+  const involved = Object.values(world.threads ?? {}).filter(thread => thread.parties.includes(me.id) && thread.status === 'open');
+  // PLUMBING V8 (wave 17, profile v19): threads awaiting this person come first, so the cap never hides a question put to them.
+  const asks = (thread: typeof involved[number]) => thread.awaiting.includes(me.id) && threadDue(world, thread);
+  const threads = wave17(world) ? [...involved.filter(asks), ...involved.filter(thread => !asks(thread))] : involved;
   const matters = me.memory.openMatters.map(id => world.threads?.[id]).filter(thread => thread && thread.status === 'parked');
   const name = (id: string | null) => id ? people[id]?.name ?? id : null;
   const relationships = Object.entries(me.memory.relationships).filter(([id]) => people[id]?.alive).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0].localeCompare(b[0])).slice(0, viewCaps.relationships);
@@ -90,7 +114,7 @@ export function residentView(world: World, request: TurnRequest) {
       // Who you are, first.
       values: me.values, temperament: me.temperament,
       traits: Object.entries(me.traits ?? {}).map(([trait, text]) => ({ trait, about: profile.traitDescriptions[trait] ?? null, you: text })),
-      shapedBy: cap(me.influences ?? [], viewCaps.influences).map(item => ({ from: item.from === me.id ? 'yourself' : name(item.from), id: item.from, what: item.what, year: item.year })),
+      shapedBy: newest(me.influences ?? [], viewCaps.influences).map(item => ({ from: item.from === me.id ? 'yourself' : name(item.from), id: item.from, what: item.what, year: item.year })),
       memory: cap(me.memory.events, 10), notes: cap(me.memory.notes, 8),
       grudges: me.memory.notes.filter(note => note.kind === 'grudge').slice(-4).map(note => ({ text: note.text, about: name(note.about), year: note.year })),
       promises: cap(me.memory.promises ?? [], 6).map(item => ({ text: item.text, to: item.to.map(name), thread: item.thread, year: item.year, kept: item.kept })),
@@ -204,12 +228,12 @@ export function residentView(world: World, request: TurnRequest) {
       responses: thread.responses, recent: cap(thread.recent, 6).map(message => ({ from: message.from, kind: message.kind, text: message.text })) })),
     openMatters: matters.slice(0, viewCaps.openMatters).map(thread => ({ id: thread!.id, topic: thread!.topic, lastTerms: describeTerms(world, thread!.revisions.at(-1)!.terms),
       reopensOn: thread!.reopen.map(item => item.kind) })),
-    projects: cap(Object.values(world.settlementProjects ?? {}).filter(project => project.people.includes(me.id)), viewCaps.projects).map(project => ({ id: project.id, object: project.object, status: project.status,
+    projects: newest(Object.values(world.settlementProjects ?? {}).filter(project => project.people.includes(me.id)), viewCaps.projects).map(project => ({ id: project.id, object: project.object, status: project.status,
       seasonsLeft: project.remaining, outcome: project.outcome })),
     /** V3 (wave 10, profile v12): what is yours to inherit, carry or start, as facts (no advice). */
     ...(wave10(world) ? { stakes: stakesOf(world, me.id) } : {}),
     // PLUMBING J6 (wave 13, profile v15): the settlement as a whole, as neutral data (population, households, shared places, open settlement-wide matters, builds, shared shortfalls).
-    ...(wave13(world) ? { settlement: settlementView(world, me.id) } : {}),
+    ...(wave13(world) ? { settlement: settlementView(world, me.id, viewCaps.places) } : {}),
     thrift: s.thrift,
   };
 }

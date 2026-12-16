@@ -200,7 +200,7 @@ export function pledgingHouses(world: World, pledges: Record<string, PledgeRecor
  * (people, shelter, food), shared places and who keeps them, open threads that span households, what each household has
  * under way, and shortfalls several households have at once. Neutral data: no advice, no examples.
  */
-export function settlementView(world: World, person: string) {
+export function settlementView(world: World, person: string, cap = viewCaps.places) {
   const s = st(world);
   const year = s.clock.year, since = year - populationTrendYears;
   const people = Object.values(world.people ?? {});
@@ -211,10 +211,10 @@ export function settlementView(world: World, person: string) {
   const keeperOf = (placeId: string) => world.places![placeId].maintainers.filter(item => item.to === null).map(item => item.person ? nameOf(world, item.person) : householdName(world, item.by.id));
   const shared = Object.values(world.places ?? {}).filter(place => isStanding(place) && (ownerHouses(place.owners).length > 1 || Object.keys(place.contributions ?? {}).length > 1
     || (() => { const rule = place.access ? world.settlementRules?.[place.access] : undefined; return !!rule?.terms && rule.end === null && (rule.terms.who === 'everyone' || rule.terms.households.length > 1); })()))
-    .sort((a, b) => a.id.localeCompare(b.id)).slice(0, viewCaps.places);
+    .sort((a, b) => a.id.localeCompare(b.id)).slice(0, cap);
   // PLUMBING J6: open threads with terms whose parties span households.
   const openThreads = Object.values(world.threads ?? {}).filter(thread => thread.status === 'open' && thread.revisions.at(-1)?.terms && peopleHouses(world, thread.parties).length > 1)
-    .sort((a, b) => a.id.localeCompare(b.id)).slice(-viewCaps.places);
+    .sort((a, b) => a.id.localeCompare(b.id)).slice(-cap);
   // PLUMBING J6: work counts as under way from its agreement until it finishes (awaiting a ruling, building or stalled).
   const underWay = Object.values(world.settlementProjects ?? {}).filter(project => ['awaiting_ruling', 'building', 'stalled'].includes(project.status)).sort((a, b) => a.id.localeCompare(b.id));
   const foodShort = households.filter(house => house.unmet > 0 || (house.shortSeasons ?? 0) > 0).map(house => house.id);
@@ -250,7 +250,7 @@ export function settlementView(world: World, person: string) {
       households: peopleHouses(world, thread.parties).map(id => householdName(world, id)), awaiting: thread.awaiting.map(id => nameOf(world, id)),
       pledged: Object.entries(thread.pledges ?? {}).sort((a, b) => a[0].localeCompare(b[0])).map(([house, pledge]) => ({ household: householdName(world, house), stocks: pledge.stocks, hands: pledge.hands })) })),
     // PLUMBING J6: seasons left only for work being built.
-    underWay: underWay.slice(-viewCaps.places).map(project => ({ id: project.id, object: project.object, verb: project.verb, status: project.status, household: householdName(world, houseOf(world, project.sponsor) ?? ''),
+    underWay: underWay.slice(-cap).map(project => ({ id: project.id, object: project.object, verb: project.verb, status: project.status, household: householdName(world, houseOf(world, project.sponsor) ?? ''),
       seasonsLeft: project.status === 'building' ? project.remaining : null, waitingOn: project.stall?.waitingOn ?? [],
       households: [...new Set([...peopleHouses(world, project.people), ...Object.keys(project.pledges ?? {})])].sort().map(id => householdName(world, id)) })),
     sharedShortfalls,

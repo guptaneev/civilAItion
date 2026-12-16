@@ -27,8 +27,8 @@ import { feedbackLines, fuzzRun, unresolved } from './fixtures/settlement-fuzz-a
 
 const root = new URL('../', import.meta.url);
 
-test('profile v18 is current; v17 is archived verbatim; v18 changes only the description', () => {
-  assert.equal(defaultProfileRef.version, String(wave16ProfileVersion));
+test('v17 is archived verbatim; v18 changes only the description', () => {
+  assert.ok(Number(defaultProfileRef.version) >= wave16ProfileVersion, 'v18 or later is current (v19 from wave 17)');
   const head = execFileSync('git', ['show', '93cda2e:packages/scenarios/profiles/default.json'], { cwd: root, encoding: 'utf8' });
   assert.equal(JSON.parse(head).version, '17');
   assert.equal(readFileSync(new URL('packages/scenarios/profiles/default@17.json', root), 'utf8'), head);
@@ -62,7 +62,7 @@ test('A19: ids that do not resolve are left out of terms with a fact; ids that r
 });
 
 test('fuzz (v18, 60 years): careless ids in every field never stop a run, are cleaned at the source, and replay exactly', () => {
-  const scenes = fuzzRun('w16-fuzz-v18', 'divided-founders', 60, undefined, 3);
+  const scenes = fuzzRun('w16-fuzz-v18', 'divided-founders', 60, { id: 'default', version: '18' }, 3);
   const world = scenes.at(-1)!.state;
   assert.equal(world.settlement!.profile!.version, '18');
   assert.equal(world.settlement!.clock.year, 60, 'the run reached its horizon');

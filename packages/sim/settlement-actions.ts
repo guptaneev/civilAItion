@@ -8,7 +8,7 @@ import {
 import type { Ctx } from './settlement-core.ts';
 import { handoverPromiseCap, legacyRoleWords, reaffirmSimilarity, moveFallbackResources, placeLayout, plannedRenderFamily, seasonsPerYear, seatCap, shareFraction } from './settlement-laws.ts';
 import { confirmCompiled, nextSeatId, requestCompile } from './settlement-compiler.ts';
-import { amendTarget, dropUnresolved, threadMessage } from './settlement-threads.ts';
+import { amendTarget, namedRule, dropUnresolved, threadMessage } from './settlement-threads.ts';
 import { guessArchetype, repairProblem, rulingKey, skillOf, wave7, wave9, wave13, wave14, wave16 } from './settlement-world.ts';
 import { actingOffice, jointVerbs, pledgingHouses } from './settlement-society-view.ts';
 
@@ -180,12 +180,14 @@ export function execute(ctx: Ctx, sponsor: string, agreed: ActionTerms, thread: 
     case 'form_agreement': case 'amend_agreement': case 'end_agreement': case 'found_custom': {
       // PLUMBING A13: customs and agreements are deduplicated by exact text.
       const wording = wordingOf(terms);
-      const text = wording ?? terms.object;
+      // PLUMBING A21 (wave 17, profile v19): a rule named by its id is that rule; without new wording its words stand.
+      const named = namedRule(world, terms);
+      const text = wording ?? named?.text ?? terms.object;
       // PLUMBING A16 (profile v9): an amendment amends the agreement it concerns (amendTarget), not a new rule.
       const target = amendTarget(world, terms);
       // PLUMBING A18 (profile v11): wordings are compared normalized (case, quotes, punctuation and articles do not make a new rule).
       const same = (a: string, b: string) => wave9(world) ? sameWording(a, b) : a === b;
-      const existing = target?.rule ?? Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (same(rule.text, terms.object) || same(rule.text, text)));
+      const existing = named ?? target?.rule ?? Object.values(world.settlementRules ?? {}).find(rule => rule.kind !== 'access' && rule.end === null && (same(rule.text, terms.object) || same(rule.text, text)));
       const id = existing?.id ?? 'rule:' + ctx.number + ':' + (Object.keys(world.settlementRules ?? {}).length + 1);
       const ending = terms.verb === 'end_agreement';
       // Item 5: the same text again is a reaffirmation, never a change. A16 (v9): so is an amendment whose words mostly match it.

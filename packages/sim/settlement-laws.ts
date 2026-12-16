@@ -328,6 +328,23 @@ export const wave15ProfileVersion = 17;
  */
 export const wave16ProfileVersion = 18;
 /**
+ * Wave 17 (Plumbing, version switch): runs recorded from this behavior-profile version on give residents more to act on
+ * without more calls: G13 (a review states what is open in the recorded state; an heir, a new holder or a youth gets the
+ * rules nobody living made), A21 (a rule may be named by its id), G12 (reviews stay inside the pacing allowance, so the
+ * last years keep their calls), V8 (a view that would be refused as too large is shown with shorter lists). Older saves
+ * replay unchanged. Gate any behaviour change of wave 17 on `wave17(world)` in `settlement-world.ts`.
+ */
+export const wave17ProfileVersion = 19;
+/** G13 (Plumbing, wave 17; profile v19 on): how many rules, owed duties and names the facts riding with a call list, and how many characters of a wording they quote. */
+export const matterCaps = { rules: 4, owed: 4, names: 4, text: 160 };
+/**
+ * V8 (Plumbing, wave 17; profile v19 on): a resident view longer than `bytes` is built again with every list cap scaled by
+ * the next of `scales`, until it fits. The provider refuses an input over 40,000 bytes and the resident's turn is lost:
+ * 1,768 of 8,664 resident turns of the five curated centuries were (none of the quiet Sonnet pilot's: what residents said
+ * and agreed is what fills a view, so the loss fell on the residents who act most). No list is cut below `least` items, nor the open threads below `threads`.
+ */
+export const viewFit = { bytes: 38_000, scales: [.75, .5, .35, .25, .1], least: 2, threads: 4 };
+/**
  * E43 (Law, wave 14; profile v16 on): routine keeping is execution of the decision of who keeps a place, not a decision.
  * Each season, after subsistence (E31) and agreed work (E37), a household that owes upkeep (E7, O9: the places it keeps and
  * its agreed shares of others') and holds less of an upkeep material than it owes for the year (beyond what it holds
