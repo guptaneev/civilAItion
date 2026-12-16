@@ -1,4 +1,4 @@
-// One real engine prompt of each settlement shape through the Claude API route, printing status, tokens, dollars and ms only.
+// One real engine prompt of each settlement shape through the Claude API route, printing status, tries, tokens, dollars and ms only.
 // It spends real money (under a cent on Haiku). `--dry` gathers the prompts and prints their sizes without calling anything.
 //   node --env-file=.env packages/agency/smoke-api.ts [--model haiku] [--dry]
 import { parseArgs } from 'node:util';
@@ -33,9 +33,9 @@ for (const shape of shapes) {
   if (!request) { console.log(shape + ': the offline run never asked for this shape'); process.exitCode = 1; continue; }
   if (!provider) { console.log(shape + ': ' + request.instructions.length + ' characters of instructions, ' + request.input.length + ' of view'); continue; }
   const result = await provider.infer(shape, null, 'smoke:' + shape, request.instructions, JSON.parse(request.input), () => true, true, { model, route: 'api' });
-  const row = store.db.prepare('SELECT input,cached,output,reasoning,cost,elapsed FROM attempts WHERE id=?').get(result.attempts.at(-1) ?? -1);
+  const row = store.db.prepare('SELECT input,cached,output,reasoning,cost,elapsed,turns FROM attempts WHERE id=?').get(result.attempts.at(-1) ?? -1);
   dollars += Number(row?.cost ?? 0) / 1e6;
-  console.log(shape + ': ' + (result.ok ? 'ok' : result.code + ' (' + result.detail + ')') + (row ? ' · in ' + row.input + ' (cached ' + row.cached + ') out ' + row.output + ' (thinking ' + row.reasoning + ') · $' + (Number(row.cost ?? 0) / 1e6).toFixed(6) + ' · ' + row.elapsed + ' ms' : ''));
+  console.log(shape + ': ' + (result.ok ? 'ok' : result.code + ' (' + result.detail + ')') + (row ? ' · answers ' + row.turns + ' · in ' + row.input + ' (cached ' + row.cached + ') out ' + row.output + ' (thinking ' + row.reasoning + ') · $' + (Number(row.cost ?? 0) / 1e6).toFixed(6) + ' · ' + row.elapsed + ' ms' : ''));
   if (!result.ok) process.exitCode = 1;
 }
 if (provider) console.log('total $' + dollars.toFixed(6));

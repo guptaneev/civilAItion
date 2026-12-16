@@ -356,7 +356,7 @@ export class Provider {
         // Refused before any output: nothing was decided, so nothing is recorded against the resident's turn.
         if (!usage?.output && backend.unanswered.includes(code)) this.store.cancelUnsent(id);
         else attempts.push(id);
-        if (attempts.includes(id)) this.store.settle(id, { status: code, requestId: outcome.requestId, cost: route === 'plan' ? 0 : usage?.notional, elapsed: Date.now() - started, ...(usage ? { input: usage.input, cached: usage.cached, output: usage.output, reasoning: usage.reasoning, notional: usage.notional } : {}), pace: planPace(purpose),
+        if (attempts.includes(id)) this.store.settle(id, { status: code, requestId: outcome.requestId, turns: outcome.answers, cost: route === 'plan' ? 0 : usage?.notional, elapsed: Date.now() - started, ...(usage ? { input: usage.input, cached: usage.cached, output: usage.output, reasoning: usage.reasoning, notional: usage.notional } : {}), pace: planPace(purpose),
           result: code === 'accepted' ? checked!.data : { error: explain[code] ?? messages[code] ?? 'The request could not be completed.' } });
         if (code === 'accepted') return { ok: true, value: checked!.data, attempts, ...(outcome.requestId ? { requestId: outcome.requestId } : {}) };
       } finally { backend.release(); }

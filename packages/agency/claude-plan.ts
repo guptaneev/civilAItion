@@ -31,7 +31,9 @@ export type PlanOptions = {
 };
 export type PlanUsage = { input: number; cached: number; written: number; output: number; reasoning?: number; notional: number };
 export type PlanFailure = 'plan_limit' | 'plan_login' | 'unauthorized' | 'denied' | 'quota' | 'rate_limit' | 'provider_unavailable' | 'model_unavailable' | 'bad_request' | 'incomplete' | 'refused' | 'invalid_response' | 'timeout' | 'network';
-export type PlanOutcome = ({ ok: true; value: unknown } | { ok: false; code: PlanFailure; resetsAt?: number; retryMs?: number; detail?: string }) & { usage?: PlanUsage; requestId?: string };
+export type PlanOutcome = ({ ok: true; value: unknown } | { ok: false; code: PlanFailure; resetsAt?: number; retryMs?: number; detail?: string }) & { usage?: PlanUsage; requestId?: string;
+  /** Answers the model gave before this outcome: 1 is right first time, each one more a correction. */
+  answers?: number };
 /** `cache` (API only): the instructions repeat often enough to be worth a cache write. */
 export type PlanRequest = { model: string; instructions: string; input: string; schema: unknown; effort: PlanEffort; cache?: boolean };
 
@@ -139,8 +141,10 @@ export class ClaudePlan extends ClaudeCalls {
       // The SDK throws after an error result it has already delivered; that result says more than the exception.
       outcome ??= { ok: false, code: controller.signal.aborted ? 'timeout' : reported ?? 'network', resetsAt };
     } finally { clearTimeout(timer); }
-    this.log({ event: 'call', ...label, model: request.model, effort: request.effort, status: outcome.ok ? 'ok' : outcome.code, ms: Date.now() - started, turns, models, ...usage });
-    return { ...outcome, usage };
+    // The SDK counts its own closing turn as well, so its 2 is a first answer.
+    const answers = typeof turns === 'number' && turns > 1 ? turns - 1 : undefined;
+    this.log({ event: 'call', ...label, model: request.model, effort: request.effort, status: outcome.ok ? 'ok' : outcome.code, ms: Date.now() - started, turns, answers, models, ...usage });
+    return { ...outcome, usage, answers };
   }
   /** The plan's own utilization windows (what `/usage` shows), without a model call. Experimental in the SDK, so failures read as null. */
   async utilization(): Promise<unknown> {

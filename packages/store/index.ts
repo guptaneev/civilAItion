@@ -15,7 +15,9 @@ type Row = Record<string, Sql>;
 export type Purpose = 'metadata' | 'probe' | 'resident' | 'referee' | 'event' | 'rule' | 'audit' | 'world' | 'narrator';
 export type AttemptResult = { status: string; requestId?: string; input?: number; cached?: number; output?: number; reasoning?: number; cost?: number; elapsed?: number; result?: unknown;
   /** Claude calls: the list-price figure (microdollars; on the plan `cost` is 0, on the API it is the cost) and what the run's own budget counts. */
-  notional?: number; pace?: number };
+  notional?: number; pace?: number;
+  /** Claude calls: the answers the model gave before this result (1: well-formed at the first try; at most 3). */
+  turns?: number };
 export type StoredAttempt = { id: number; status: string; result: unknown };
 type CommandReceipt = { value: unknown; binding: string };
 
@@ -85,7 +87,7 @@ export class Store {
   private efforts = true;
   /** SQL prefix: a Claude plan call counts its pacing charge, not its zero cost, in a run's own budget. Empty when the columns are missing. */
   private paced = 'pace, ';
-  /** Whether the attempts ledger has the bench's route, strategy and line columns (older read-only databases may not). */
+  /** Whether the attempts ledger has the bench's route, strategy, line and turns columns (older read-only databases may not). */
   private routed = true;
   readonly readOnly: boolean;
 
@@ -100,7 +102,7 @@ export class Store {
       this.keyframes = this.all('PRAGMA table_info(scenes)').some(row => row.name === 'keyframe');
       this.efforts = this.all('PRAGMA table_info(attempts)').some(row => row.name === 'effort');
       if (!this.all('PRAGMA table_info(attempts)').some(row => row.name === 'pace')) this.paced = '';
-      this.routed = this.all('PRAGMA table_info(attempts)').some(row => row.name === 'line');
+      this.routed = this.all('PRAGMA table_info(attempts)').some(row => row.name === 'turns');
       return;
     }
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -149,8 +151,8 @@ export class Store {
     // Claude plan calls: `billing` is 'plan', `cost` is 0, `notional` is the list-price estimate, `pace` the run-budget charge.
     for (const [name, type] of [['billing', 'TEXT'], ['notional', 'INTEGER'], ['pace', 'INTEGER']]) if (!columns.has(name)) this.db.exec('ALTER TABLE attempts ADD COLUMN ' + name + ' ' + type);
     // Bench: how a call was paid for ('plan', 'api' or 'openai'), the prompt strategy it was sent with, and the founding line
-    // (0..3) of the person it was made for. Null on older rows and wherever the caller does not say.
-    for (const [name, type] of [['route', 'TEXT'], ['strategy', 'TEXT'], ['line', 'INTEGER']]) if (!columns.has(name)) this.db.exec('ALTER TABLE attempts ADD COLUMN ' + name + ' ' + type);
+    // (0..3) of the person it was made for; and how many answers a Claude model needed to give a well-formed one. Null on older rows and wherever the caller does not say.
+    for (const [name, type] of [['route', 'TEXT'], ['strategy', 'TEXT'], ['line', 'INTEGER'], ['turns', 'INTEGER']]) if (!columns.has(name)) this.db.exec('ALTER TABLE attempts ADD COLUMN ' + name + ' ' + type);
     this.db.exec('CREATE INDEX IF NOT EXISTS attempts_owner ON attempts(owner)');
     this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
       requestLimits.installation, requestLimits.spend);
@@ -408,9 +410,9 @@ export class Store {
   }
   cancelUnsent(id: number) { this.write("DELETE FROM attempts WHERE id=? AND status='started'", id); }
   settle(id: number, result: AttemptResult) {
-    this.write("UPDATE attempts SET status=?,request_id=?,input=?,cached=?,output=?,reasoning=?,cost=?,elapsed=?,result=?,notional=?,pace=COALESCE(?,pace) WHERE id=? AND status='started'",
+    this.write("UPDATE attempts SET status=?,request_id=?,input=?,cached=?,output=?,reasoning=?,cost=?,elapsed=?,result=?,notional=?,pace=COALESCE(?,pace),turns=? WHERE id=? AND status='started'",
       result.status, result.requestId ?? null, result.input ?? null, result.cached ?? null, result.output ?? null, result.reasoning ?? null, result.cost ?? null,
-      result.elapsed ?? null, result.result === undefined ? null : JSON.stringify(result.result), result.notional ?? null, result.pace ?? null, id);
+      result.elapsed ?? null, result.result === undefined ? null : JSON.stringify(result.result), result.notional ?? null, result.pace ?? null, result.turns ?? null, id);
   }
   priorAttempts(run: string, binding: string): StoredAttempt[] {
     return this.all('SELECT id,status,result FROM attempts WHERE run=? AND binding=? ORDER BY id', run, binding)
@@ -435,7 +437,7 @@ export class Store {
       metadata: purposes.metadata ?? 0, confirmed, reserved, spendLimit, tokens, purposes, run: runUsage };
   }
   attemptsForRun(run: string) {
-    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket' + (this.efforts ? ',effort' : '') + (this.paced ? ',billing,notional,pace' : '') + (this.routed ? ',route,strategy,line' : '') + ' FROM attempts WHERE run=? ORDER BY id', run);
+    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket' + (this.efforts ? ',effort' : '') + (this.paced ? ',billing,notional,pace' : '') + (this.routed ? ',route,strategy,line,turns' : '') + ' FROM attempts WHERE run=? ORDER BY id', run);
   }
   attempts(through = Number(this.budget().id)) {
     return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,cost,elapsed FROM attempts WHERE period=? ORDER BY id', through);
