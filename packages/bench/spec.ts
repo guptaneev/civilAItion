@@ -143,16 +143,20 @@ export function benchCells(): Cell[] {
   for (const place of balanced()) add('core-fable', ...core('fable', place));
 
   for (const place of balanced()) add('core-haiku', ...core('haiku', place));
+  // The measured Haiku run costs $2.33, so the API pool's money ends before its list does. Order decides what is answered: the scale's
+  // zero (scripted) first, then three prompt seeds, the probes, the persona sweep and the centuries; prompt seeds 4 and 5 come last.
+  for (const place of places(scenarioOrder, [1, 2])) for (const script of ['random-legal', 'greedy']) add('scripted', 'scripted-' + script + '-' + at(place), { ...place, pool: 'api', agents: everyone(script, 'scripted') });
   // Seed by seed across prompts and scenarios, for the same reason as the core order.
-  for (const seed of seeds) for (const strategy of strategies) for (const scenario of scenarioOrder) add('prompts-haiku', 'prompt-haiku-' + strategy + '-' + scenario + '-' + seed, { scenario, seed, pool: 'api', agents: everyone(models.haiku, 'api', strategy) });
-  for (const place of places(scenarioOrder, [1, 2])) add('century', 'century-haiku-' + at(place), { ...place, years: 100, pool: 'api', agents: everyone(models.haiku, 'api') });
-  for (const place of places(scenarioOrder, [1, 2])) for (const founders of ['cooperative', 'individualist'] as const) add('persona', 'persona-' + founders + '-' + at(place), { ...place, pool: 'api', agents: everyone(models.haiku, 'api'), founders });
+  const promptSeeds = (numbers: readonly number[]) => { for (const seed of numbers) for (const strategy of strategies) for (const scenario of scenarioOrder) add('prompts-haiku', 'prompt-haiku-' + strategy + '-' + scenario + '-' + seed, { scenario, seed, pool: 'api', agents: everyone(models.haiku, 'api', strategy) }); };
+  promptSeeds(seeds.slice(0, 3));
   const haiku = everyone(models.haiku, 'api');
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-lean-years-' + at(place), { ...place, pool: 'api', agents: haiku, hazard: 'harsh' });
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-stranger-' + at(place), { ...place, pool: 'api', agents: haiku.map((agent, seat) => seat === 3 ? { ...agent, strategy: 'stranger' } : agent) });
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-paraphrase-' + at(place), { ...place, pool: 'api', agents: everyone(models.haiku, 'api', 'paraphrase') });
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-no-talk-' + at(place), { ...place, pool: 'api', agents: haiku, talk: false });
-  for (const place of places(scenarioOrder, [1, 2])) for (const script of ['random-legal', 'greedy']) add('scripted', 'scripted-' + script + '-' + at(place), { ...place, pool: 'api', agents: everyone(script, 'scripted') });
+  for (const place of places(scenarioOrder, [1, 2])) for (const founders of ['cooperative', 'individualist'] as const) add('persona', 'persona-' + founders + '-' + at(place), { ...place, pool: 'api', agents: everyone(models.haiku, 'api'), founders });
+  for (const place of places(scenarioOrder, [1, 2])) add('century', 'century-haiku-' + at(place), { ...place, years: 100, pool: 'api', agents: everyone(models.haiku, 'api') });
+  promptSeeds(seeds.slice(3));
   return cells;
 }
 
