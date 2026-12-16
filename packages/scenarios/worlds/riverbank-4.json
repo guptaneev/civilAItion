@@ -1,0 +1,338 @@
+{
+ "scenario": "riverbank",
+ "seed": 4,
+ "runSeed": "bench-4",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, berries and game gathered from the meadow, clearing and terrace.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "terrace"
+    ],
+    "regrowth": 16,
+    "pool": 210,
+    "wild": [
+     2.5,
+     3,
+     3,
+     1.5
+    ],
+    "spoilage": 0.02
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Standing and fallen wood from the grove.",
+    "zones": [
+     "grove-edge",
+     "high-ground"
+    ],
+    "regrowth": 8,
+    "pool": 200,
+    "wild": [
+     1,
+     1.5,
+     1.5,
+     1
+    ],
+    "spoilage": 0.01
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall river reed cut from the beds and wet meadow edge.",
+    "zones": [
+     "riverbank",
+     "river-meadow"
+    ],
+    "regrowth": 6,
+    "pool": 120,
+    "wild": [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0.02
+   },
+   {
+    "id": "stone",
+    "name": "Stone",
+    "description": "Loose stone and rock on the high ground and terrace; it does not regrow.",
+    "zones": [
+     "high-ground",
+     "terrace"
+    ],
+    "regrowth": 0,
+    "pool": 150,
+    "wild": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "clay",
+    "name": "Clay",
+    "description": "Fine clay in the riverbank banks.",
+    "zones": [
+     "riverbank",
+     "terrace"
+    ],
+    "regrowth": 2,
+    "pool": 90,
+    "wild": [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "reed-shelter",
+   "name": "Reed and timber shelter",
+   "renderFamily": "dwelling",
+   "description": "A raised timber frame roofed with river reed, with a hearth and a food store, sized for one household.",
+   "cost": [
+    {
+     "resource": "timber",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 4
+    },
+    {
+     "resource": "stone",
+     "amount": 2
+    },
+    {
+     "resource": "clay",
+     "amount": 2
+    }
+   ],
+   "labor": 10,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 2
+    },
+    {
+     "resource": "reed",
+     "amount": 1
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 6,
+   "holds": [
+    "food"
+   ],
+   "preserves": 0.2,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "sickness"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    },
+    {
+     "hazard": "storm",
+     "factor": 1
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 30
+   },
+   {
+    "resource": "timber",
+    "amount": 20
+   },
+   {
+    "resource": "reed",
+    "amount": 10
+   },
+   {
+    "resource": "stone",
+    "amount": 10
+   },
+   {
+    "resource": "clay",
+    "amount": 4
+   }
+  ],
+  "techniques": [
+   {
+    "id": "timber-plank",
+    "name": "Timber planks",
+    "description": "Sawn and split planks for floors, frames and boats.",
+    "product": {
+     "id": "timber-plank",
+     "name": "Plank",
+     "description": "Dressed planks of grove timber.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "timber",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "yield",
+      "resource": "timber",
+      "zone": null,
+      "factor": 1.2,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "reed-thatch",
+    "name": "Reed thatch",
+    "description": "Bundled reed for roofing and weatherproofing.",
+    "product": {
+     "id": "reed-thatch",
+     "name": "Thatch",
+     "description": "Bundles of tied reed for roofs.",
+     "spoilage": 0.05
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "dwelling",
+    "skills": [
+     "thatching"
+    ],
+    "effects": [
+     {
+      "kind": "health",
+      "resource": null,
+      "zone": null,
+      "factor": 0.85,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:35:07.578Z",
+ "digest": "762972d9cfb3f25db9e22b3ed634877caf0948f0558985e60f8ca07f05fe9a16",
+ "maskedDigest": "c8404f9b3d52c67fa39286868dd52d0d124efbe395a8b40bddd3602b0afa3d3e"
+}

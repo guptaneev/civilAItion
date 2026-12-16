@@ -1,0 +1,375 @@
+{
+ "scenario": "riverbank",
+ "seed": 3,
+ "runSeed": "bench-3",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, berries and game in the clearing, meadow, terrace, grove edge and reed beds.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "grove-edge",
+     "terrace",
+     "riverbank"
+    ],
+    "regrowth": 40,
+    "pool": 300,
+    "wild": [
+     2.5,
+     2.5,
+     3,
+     2.5
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Standing and fallen wood in the grove.",
+    "zones": [
+     "grove-edge"
+    ],
+    "regrowth": 30,
+    "pool": 150,
+    "wild": [
+     1,
+     1,
+     1.5,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Reed beds along the riverbank.",
+    "zones": [
+     "riverbank"
+    ],
+    "regrowth": 20,
+    "pool": 80,
+    "wild": [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "stone",
+    "name": "Stone",
+    "description": "Loose stone on the high ground; it does not regrow.",
+    "zones": [
+     "high-ground"
+    ],
+    "regrowth": 0,
+    "pool": 120,
+    "wild": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "clay",
+    "name": "Clay",
+    "description": "Firm clay on the terrace.",
+    "zones": [
+     "terrace"
+    ],
+    "regrowth": 4,
+    "pool": 60,
+    "wild": [
+     0.5,
+     1,
+     0.5,
+     0
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "lodge",
+   "name": "Reed lodge",
+   "renderFamily": "dwelling",
+   "description": "A raised timber frame roofed with reed and footed in stone, shelter for one household.",
+   "cost": [
+    {
+     "resource": "stone",
+     "amount": 4
+    },
+    {
+     "resource": "timber",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 3
+    },
+    {
+     "resource": "clay",
+     "amount": 1
+    }
+   ],
+   "labor": 10,
+   "seasons": 4,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 1.5
+    },
+    {
+     "resource": "reed",
+     "amount": 0.5
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 6,
+   "holds": [
+    "food"
+   ],
+   "preserves": 0.3,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "wear"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    },
+    {
+     "hazard": "cold",
+     "factor": 1
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 12
+   },
+   {
+    "resource": "timber",
+    "amount": 6
+   },
+   {
+    "resource": "reed",
+    "amount": 3
+   },
+   {
+    "resource": "stone",
+    "amount": 4
+   },
+   {
+    "resource": "clay",
+    "amount": 2
+   }
+  ],
+  "techniques": [
+   {
+    "id": "thatch",
+    "name": "Reed thatching",
+    "description": "Bundled reed cut and tied into roofing thatch.",
+    "product": {
+     "id": "thatch",
+     "name": "Thatch",
+     "description": "Bundles of tied reed for roofs.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 2,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "thatching"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.2
+     }
+    ]
+   },
+   {
+    "id": "planks",
+    "name": "Sawn planks",
+    "description": "Grove timber split and squared into planks.",
+    "product": {
+     "id": "planks",
+     "name": "Planks",
+     "description": "Squared timber for frames and floors.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "timber",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.85,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "dried-food",
+    "name": "Dried food",
+    "description": "Wild food dried on racks in the store to keep through the cold.",
+    "product": {
+     "id": "dried-food",
+     "name": "Dried food",
+     "description": "Dried greens and meat that keep for long.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "food",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 2,
+    "madeAt": "store",
+    "skills": [
+     "drying"
+    ],
+    "effects": [
+     {
+      "kind": "spoilage",
+      "resource": "dried-food",
+      "zone": null,
+      "factor": 0.4,
+      "use": 0.1
+     },
+     {
+      "kind": "feeds",
+      "resource": "dried-food",
+      "zone": null,
+      "factor": 1,
+      "use": 0
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:33:04.309Z",
+ "digest": "be7e0ba0e10ea8f3bfa68d3b9d31e710838a55a22aac356d0d29722a580d593b",
+ "maskedDigest": "f3c10f5883098e55009a18d54d0b51e078da5ef5158d1808bb0a04f8bd168c96"
+}

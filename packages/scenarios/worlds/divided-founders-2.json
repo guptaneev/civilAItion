@@ -1,0 +1,303 @@
+{
+ "scenario": "divided-founders",
+ "seed": 2,
+ "runSeed": "bench-2",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, berries, fish and game gathered from the bend and meadow.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "grove-edge"
+    ],
+    "regrowth": 25,
+    "pool": 240,
+    "wild": [
+     2.5,
+     3,
+     2.5,
+     1.5
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Fallen and standing wood from the grove and high ground.",
+    "zones": [
+     "grove-edge",
+     "high-ground"
+    ],
+    "regrowth": 10,
+    "pool": 120,
+    "wild": [
+     0.5,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall reed beds along the riverbank, cut for thatch and mats.",
+    "zones": [
+     "riverbank"
+    ],
+    "regrowth": 8,
+    "pool": 60,
+    "wild": [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0.01
+   },
+   {
+    "id": "clay",
+    "name": "Clay",
+    "description": "Fine river clay from the meadow and terrace banks.",
+    "zones": [
+     "river-meadow",
+     "terrace"
+    ],
+    "regrowth": 3,
+    "pool": 40,
+    "wild": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "reed-hut",
+   "name": "Reed hut",
+   "renderFamily": "dwelling",
+   "description": "A timber-framed hut thatched with reed, raised on the ground of its zone. Shelters one household from rain and cold.",
+   "cost": [
+    {
+     "resource": "timber",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 4
+    }
+   ],
+   "labor": 6,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 3
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 4,
+   "holds": [
+    "food"
+   ],
+   "preserves": 0.2,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "sickness"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 2
+    },
+    {
+     "hazard": "cold",
+     "factor": 1
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 12
+   },
+   {
+    "resource": "timber",
+    "amount": 20
+   },
+   {
+    "resource": "reed",
+    "amount": 10
+   },
+   {
+    "resource": "clay",
+    "amount": 4
+   }
+  ],
+  "techniques": [
+   {
+    "id": "plank",
+    "name": "Sawn planks",
+    "description": "Timber split and squared into planks for floors and walls.",
+    "product": {
+     "id": "plank",
+     "name": "Plank",
+     "description": "Squared timber planks.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "timber",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "clay-pot",
+    "name": "Fired clay pots",
+    "description": "Clay shaped and fired into pots that keep stored food from spoiling.",
+    "product": {
+     "id": "pot",
+     "name": "Clay pot",
+     "description": "A fired pot with a lid, for storing grain and roots.",
+     "spoilage": 0.05
+    },
+    "inputs": [
+     {
+      "resource": "clay",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "potting"
+    ],
+    "effects": [
+     {
+      "kind": "spoilage",
+      "resource": "food",
+      "zone": null,
+      "factor": 0.5,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:30:15.831Z",
+ "digest": "e95f37f4b22f225e7982755f6a17ebf47eb140f038de2de3a1181a24492d3f02",
+ "maskedDigest": "699a1bfe048fe12e944af869df73cc9bd87a51a4b586abf37368d30289045f3d"
+}

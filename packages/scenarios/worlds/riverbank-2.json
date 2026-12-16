@@ -1,0 +1,349 @@
+{
+ "scenario": "riverbank",
+ "seed": 2,
+ "runSeed": "bench-2",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Greens and roots",
+    "description": "Wild greens, roots and berries gathered across the bend, regrowing in each zone that holds them.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "terrace",
+     "grove-edge"
+    ],
+    "regrowth": 25,
+    "pool": 300,
+    "wild": [
+     2.5,
+     3.5,
+     3,
+     2
+    ],
+    "spoilage": 0.02
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Standing and fallen wood from the grove.",
+    "zones": [
+     "grove-edge"
+    ],
+    "regrowth": 30,
+    "pool": 200,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Reed beds along the riverbank, cut for thatch and binding.",
+    "zones": [
+     "riverbank"
+    ],
+    "regrowth": 20,
+    "pool": 80,
+    "wild": [
+     1,
+     1,
+     0.5,
+     0.5
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "stone",
+    "name": "Stone",
+    "description": "Loose stone on the high ground, used for hearths and footings.",
+    "zones": [
+     "high-ground"
+    ],
+    "regrowth": 0,
+    "pool": 150,
+    "wild": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "shelter-hut",
+   "name": "Reed-and-timber hut",
+   "renderFamily": "dwelling",
+   "description": "A raised timber frame roofed with reed, with a stone hearth, sheltering one household.",
+   "cost": [
+    {
+     "resource": "timber",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 4
+    },
+    {
+     "resource": "stone",
+     "amount": 2
+    }
+   ],
+   "labor": 10,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 1.5
+    },
+    {
+     "resource": "reed",
+     "amount": 1
+    }
+   ],
+   "wear": 0.02,
+   "capacity": 6,
+   "holds": [
+    "stone"
+   ],
+   "preserves": 0.2,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "sickness"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 2
+    },
+    {
+     "hazard": "cold",
+     "factor": 1
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 12
+   },
+   {
+    "resource": "timber",
+    "amount": 20
+   },
+   {
+    "resource": "reed",
+    "amount": 10
+   },
+   {
+    "resource": "stone",
+    "amount": 10
+   }
+  ],
+  "techniques": [
+   {
+    "id": "planks",
+    "name": "Timber planks",
+    "description": "Split and squared timber for frames and floors.",
+    "product": {
+     "id": "planks",
+     "name": "Planks",
+     "description": "Squared boards for building and flooring.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "timber",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "thatch",
+    "name": "Reed thatch",
+    "description": "Bundled reed laid as roof thatch.",
+    "product": {
+     "id": "thatch",
+     "name": "Thatch",
+     "description": "Bundled reed ready for roofs.",
+     "spoilage": 0.05
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 2,
+    "madeAt": "dwelling",
+    "skills": [
+     "thatching"
+    ],
+    "effects": [
+     {
+      "kind": "health",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "smoked-food",
+    "name": "Smoked greens",
+    "description": "Greens and roots dried over a smoky fire to keep through the lean season.",
+    "product": {
+     "id": "smoked-food",
+     "name": "Smoked food",
+     "description": "Dried, smoked greens that keep well.",
+     "spoilage": 0.1
+    },
+    "inputs": [
+     {
+      "resource": "food",
+      "amount": 3
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1.5,
+    "madeAt": "store",
+    "skills": [
+     "smoking"
+    ],
+    "effects": [
+     {
+      "kind": "spoilage",
+      "resource": "smoked-food",
+      "zone": null,
+      "factor": 0.4,
+      "use": 0.1
+     },
+     {
+      "kind": "feeds",
+      "resource": "smoked-food",
+      "zone": null,
+      "factor": 1,
+      "use": 0
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:31:24.542Z",
+ "digest": "d053604c6ddc5e672b38744aafbfb0e5ee151678f1616863770006f072257815",
+ "maskedDigest": "f638015b96ddafabafaa665fd6d717491ea0e551509bbca12a413bf7dfc07822"
+}

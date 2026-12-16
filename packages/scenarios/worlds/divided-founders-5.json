@@ -1,0 +1,332 @@
+{
+ "scenario": "divided-founders",
+ "seed": 5,
+ "runSeed": "bench-5",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Berries, roots, fish and greens gathered across the bend.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "grove-edge"
+    ],
+    "regrowth": 20,
+    "pool": 240,
+    "wild": [
+     3,
+     3,
+     3,
+     2
+    ],
+    "spoilage": 0.03
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Standing and fallen wood from the grove.",
+    "zones": [
+     "grove-edge"
+    ],
+    "regrowth": 20,
+    "pool": 150,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall reed from the riverbank beds.",
+    "zones": [
+     "riverbank"
+    ],
+    "regrowth": 20,
+    "pool": 80,
+    "wild": [
+     1,
+     2,
+     2,
+     1
+    ],
+    "spoilage": 0.01
+   },
+   {
+    "id": "stone",
+    "name": "Stone",
+    "description": "Loose stone on the high ground.",
+    "zones": [
+     "high-ground"
+    ],
+    "regrowth": 0,
+    "pool": 80,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "clay",
+    "name": "Clay",
+    "description": "Firm grey clay on the terrace.",
+    "zones": [
+     "terrace"
+    ],
+    "regrowth": 0,
+    "pool": 60,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "shelter",
+   "name": "Reed-and-timber shelter",
+   "renderFamily": "dwelling",
+   "description": "A raised timber frame thatched with reed, large enough for a founding household to sleep and store grain.",
+   "cost": [
+    {
+     "resource": "timber",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 4
+    },
+    {
+     "resource": "stone",
+     "amount": 3
+    },
+    {
+     "resource": "clay",
+     "amount": 2
+    }
+   ],
+   "labor": 10,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 2
+    },
+    {
+     "resource": "reed",
+     "amount": 1
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 4,
+   "holds": [],
+   "preserves": 0.2,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "sickness"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 20
+   },
+   {
+    "resource": "timber",
+    "amount": 12
+   },
+   {
+    "resource": "reed",
+    "amount": 8
+   },
+   {
+    "resource": "stone",
+    "amount": 6
+   },
+   {
+    "resource": "clay",
+    "amount": 4
+   }
+  ],
+  "techniques": [
+   {
+    "id": "reed-bundles",
+    "name": "Reed bundles",
+    "description": "Reed cut and tied into bundles for thatch and bedding.",
+    "product": {
+     "id": "reed-bundle",
+     "name": "Reed bundle",
+     "description": "A tied bundle of dried reed for thatch and bedding.",
+     "spoilage": 0.05
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 2,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "weaving"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "fired-pots",
+    "name": "Fired clay pots",
+    "description": "Clay shaped and fired into pots for storing grain dry.",
+    "product": {
+     "id": "clay-pot",
+     "name": "Clay pot",
+     "description": "A fired pot that keeps stored food from spoiling.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "clay",
+      "amount": 2
+     },
+     {
+      "resource": "timber",
+      "amount": 1
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "store",
+    "skills": [
+     "potting"
+    ],
+    "effects": [
+     {
+      "kind": "spoilage",
+      "resource": "food",
+      "zone": null,
+      "factor": 0.6,
+      "use": 0.2
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:36:04.507Z",
+ "digest": "f7f0e5d5a11b37b0992d960acd23143b083c2eade7f32c44e0dc70eb94a15351",
+ "maskedDigest": "59d335ceaff95d5f34d514b80077170aa3cecbf4f1d62af900b01ae10c18fa8a"
+}
