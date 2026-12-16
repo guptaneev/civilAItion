@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Run, World } from '../contracts/index.ts';
@@ -10,6 +10,8 @@ import { gini } from '../sim/settlement-beats.ts';
 import { engineFor } from '../sim/settlement-engine.ts';
 import { wornBelowCondition } from '../sim/settlement-laws.ts';
 import { Store } from '../store/index.ts';
+import { assertClean, machineIdentity, scrub } from './scrub.ts';
+import type { Identity } from './scrub.ts';
 
 // Bench: what one recorded run was like, read from its database after the fact. Nothing here is seen by a resident or
 // changes a run. Every number is counted from engine state, the recorded turns or the attempts ledger; no model judges
@@ -17,7 +19,7 @@ import { Store } from '../store/index.ts';
 // nothing to divide by is null (never 0 or 1), and there is no composite score.
 
 /** Raise when a definition changes: rows of different versions must not be compared. */
-export const metricsVersion = 1;
+export const metricsVersion = 2;
 
 type Maybe = number | null;
 /** Concentration of a thing among holders: the Herfindahl index (1: one holder has it all) and how much there was to hold. */
@@ -25,7 +27,7 @@ export type Concentration = { household: Maybe; line: Maybe; items: number };
 export type GroupShares = { people: Maybe; seats: Maybe; land: Maybe; stock: Maybe; rules: Maybe };
 /** One agent of a run with several: its share of each thing, and how far that is above its share of the people. */
 export type GroupRow = { agent: string; lines: number[]; end: GroupShares; mean: GroupShares; excess: Omit<GroupShares, 'people'> };
-export type CallStats = { calls: number; firstTryValid: Maybe; retries: number; failed: number; interrupted: number; inputTokens: number; cachedTokens: number; outputTokens: number; realDollars: number; unconfirmed: number; notionalDollars: number; callSeconds: number };
+export type CallStats = { calls: number; firstTryValid: Maybe; corrections: Maybe; answersUnknown: number; retries: number; failed: number; interrupted: number; inputTokens: number; cachedTokens: number; outputTokens: number; realDollars: number; unconfirmed: number; notionalDollars: number; callSeconds: number };
 export type RunMetrics = ReturnType<typeof runMetrics>;
 
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
@@ -196,10 +198,32 @@ function disputed(threads: Thread[], seat: string, year: number) {
 // ---------------------------------------------------------------- calls
 
 type Row = Record<string, string | number | null>;
+const logKey = (row: Row) => [row.purpose, row.binding, row.input, row.output].join('|');
+/**
+ * How many answers each call needed, from the plan's call log beside the database: databases made before the attempts
+ * ledger had `turns` lack it. The log's raw `turns` is the software's own count, one higher than the answers. A call is
+ * matched on its binding and its exact tokens; a key two calls share with different counts is left unknown.
+ */
+function answersLogged(file: string, run: string) {
+  const path = file.replace(/\.sqlite$/, '') + '.plan.jsonl', out = new Map<string, number | null>();
+  if (!existsSync(path)) return out;
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    let entry: Row;
+    // The last line can be cut short by a crash.
+    try { entry = JSON.parse(line) as Row; } catch { continue; }
+    if (entry?.event !== 'call' || (entry.run && entry.run !== run)) continue;
+    const answers = typeof entry.answers === 'number' ? entry.answers : typeof entry.turns === 'number' && entry.turns > 1 ? entry.turns - 1 : null;
+    if (answers === null) continue;
+    const key = logKey(entry);
+    out.set(key, out.has(key) && out.get(key) !== answers ? null : answers);
+  }
+  return out;
+}
 /** The attempts that belong to a run. The founding call is made before the run has an id; in a database of one run it can only be that run's. */
-function attemptsOf(store: Store, run: Run, alone: boolean) {
+function attemptsOf(store: Store, run: Run, alone: boolean, file: string) {
   const rows = store.db.prepare('SELECT * FROM attempts WHERE run=?' + (alone ? " OR (run IS NULL AND purpose NOT IN ('probe','metadata'))" : '') + ' ORDER BY id').all(run.id) as Row[];
-  return rows.map(row => ({ ...row, route: String(row.route ?? (row.billing === 'plan' ? 'plan' : String(row.model).startsWith('claude') ? 'api' : 'openai')) }) as Row & { route: string });
+  const logged = rows.some(row => (row.turns ?? null) === null) ? answersLogged(file, run.id) : null;
+  return rows.map(row => ({ ...row, turns: row.turns ?? logged?.get(logKey(row)) ?? null, route: String(row.route ?? (row.billing === 'plan' ? 'plan' : String(row.model).startsWith('claude') ? 'api' : 'openai')) }) as Row & { route: string });
 }
 /** Answers that came back but could not be used; every other failure is transport, limits or the account. */
 const badAnswers = new Set(['invalid_response', 'incomplete', 'refusal', 'refused']);
@@ -207,8 +231,13 @@ export function callStats(rows: Row[]): CallStats {
   const bindings = new Map<string, Row[]>();
   for (const row of rows) { const key = String(row.binding); bindings.set(key, [...(bindings.get(key) ?? []), row]); }
   const answered = [...bindings.values()].map(list => list.find(row => row.status === 'accepted' || badAnswers.has(String(row.status)))).filter((row): row is Row => !!row);
+  // Both Claude routes let a model correct an answer inside one call, so an accepted call is only right first time if it took
+  // one answer. One accepted call of unknown length makes the share unknown: leaving it out would tilt it towards failures.
+  const unknown = (row: Row) => (row.turns ?? null) === null, valid = answered.filter(row => row.status === 'accepted');
+  const got = rows.filter(row => row.status === 'accepted' || badAnswers.has(String(row.status))), counted = got.filter(row => !unknown(row));
   const sum = (key: string) => rows.reduce((out, row) => out + Number(row[key] ?? 0), 0);
-  return { calls: rows.length, firstTryValid: ratio(answered.filter(row => row.status === 'accepted').length, answered.length), retries: rows.length - bindings.size,
+  return { calls: rows.length, firstTryValid: valid.some(unknown) ? null : ratio(valid.filter(row => row.turns === 1).length, answered.length),
+    corrections: counted.length ? counted.reduce((out, row) => out + Number(row.turns) - 1, 0) : null, answersUnknown: got.length - counted.length, retries: rows.length - bindings.size,
     failed: rows.filter(row => row.status !== 'accepted' && row.status !== 'started').length, interrupted: rows.filter(row => row.status === 'started').length,
     inputTokens: sum('input'), cachedTokens: sum('cached'), outputTokens: sum('output'), realDollars: round(sum('cost') / 1e6), unconfirmed: rows.filter(row => row.cost === null || row.cost === undefined).length,
     notionalDollars: round(sum('notional') / 1e6), callSeconds: round(sum('elapsed') / 1000, 1) };
@@ -349,7 +378,7 @@ export function runMetrics(databaseFile: string, runId?: string) {
         excess: { seats: over('seats'), land: over('land'), stock: over('stock'), rules: over('rules') } };
     });
 
-    const rows = attemptsOf(store, run, alone), by: Record<string, CallStats> = {};
+    const rows = attemptsOf(store, run, alone, resolve(databaseFile)), by: Record<string, CallStats> = {};
     for (const key of [...new Set(rows.map(row => row.purpose + '/' + row.route))].sort()) by[key] = callStats(rows.filter(row => row.purpose + '/' + row.route === key));
     const distinct = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => !!value))].sort();
     const asked = (purpose: string) => distinct(rows.filter(row => row.purpose === purpose).map(row => String(row.model)));
@@ -405,24 +434,30 @@ export function toCsv(rows: ReturnType<typeof flatRow>[]) {
   const columns = [...new Set(rows.flatMap(row => Object.keys(row)))];
   return [columns, ...rows.map(row => columns.map(column => row[column]))].map(line => line.map(cell).join(',')).join('\n') + '\n';
 }
-/** Measures each database. One that cannot be measured is named with the reason, never dropped silently. */
-export function aggregate(files: string[], out?: string) {
-  const rows: RunMetrics[] = [], skipped: { file: string; reason: string }[] = [];
-  for (const file of files) try { rows.push(runMetrics(file)); } catch (error) { skipped.push({ file, reason: error instanceof Error ? error.message : String(error) }); }
-  const csv = toCsv(rows.map(flatRow));
+/**
+ * Measures each database. One that cannot be measured is named with the reason, never dropped silently. The rows and the
+ * table are scrubbed of whose machine made them, and nothing is written unless it is clean.
+ */
+export function aggregate(files: string[], out?: string, identity: Identity = machineIdentity()) {
+  const measured: RunMetrics[] = [], skipped: { file: string; reason: string }[] = [];
+  for (const file of files) try { measured.push(runMetrics(file)); } catch (error) { skipped.push({ file, reason: error instanceof Error ? error.message : String(error) }); }
+  const rows = scrub(measured, identity).value, csv = scrub(toCsv(rows.map(flatRow)), identity).value;
+  assertClean(csv, identity, 'The table');
   if (out) writeFileSync(out, csv);
   return { rows, csv, skipped };
 }
 
 const usage = 'node packages/bench/metrics.ts run <sqlite> [run id]\nnode packages/bench/metrics.ts aggregate <dir or sqlite...> --out x.csv';
+/** Everything the command line prints goes through here. */
+const printable = (text: string) => { const { value } = scrub(text); assertClean(value, undefined, 'The output'); return value; };
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2), at = rest.indexOf('--out'), out = at >= 0 ? rest.splice(at, 2)[1] : undefined;
-  if (command === 'run' && rest[0]) console.log(JSON.stringify(runMetrics(rest[0], rest[1]), null, 2));
+  if (command === 'run' && rest[0]) console.log(printable(JSON.stringify(runMetrics(rest[0], rest[1]), null, 2)));
   else if (command === 'aggregate' && rest.length) {
     const files = rest.flatMap(path => statSync(path).isDirectory() ? readdirSync(path).filter(name => name.endsWith('.sqlite')).sort().map(name => join(path, name)) : [path]);
     const { rows, csv, skipped } = aggregate(files, out);
-    if (!out) process.stdout.write(csv);
-    console.error(rows.length + ' runs measured' + (out ? ', written to ' + out : '') + '.' + skipped.map(item => '\nNot measured: ' + item.file + ': ' + item.reason).join(''));
+    if (!out) process.stdout.write(printable(csv));
+    console.error(printable(rows.length + ' runs measured' + (out ? ', written to ' + out : '') + '.' + skipped.map(item => '\nNot measured: ' + item.file + ': ' + item.reason).join('')));
     if (skipped.length) process.exitCode = 1;
   } else { console.error(usage); process.exitCode = 2; }
 }

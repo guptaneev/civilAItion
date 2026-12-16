@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -102,12 +102,39 @@ test('concentration and distances have their known values, and nothing in gives 
   assert.equal(tfidfDistances([a, new Map(a)])[0], 0);
 });
 test('calls: first try, retries, failures and money', () => {
-  const row = (binding: string, status: string, more: object = {}) => ({ binding, status, input: 10, cached: 2, output: 5, cost: 1_000_000, notional: 0, elapsed: 500, ...more });
+  const row = (binding: string, status: string, more: object = {}) => ({ binding, status, input: 10, cached: 2, output: 5, cost: 1_000_000, notional: 0, elapsed: 500, turns: status === 'accepted' ? 1 : null, ...more });
   // One valid at once, one valid on the second try, one that met a rate limit before its valid first answer, one cut off.
   const stats = callStats([row('a', 'accepted'), row('b', 'invalid_response'), row('b', 'accepted'), row('c', 'rate_limit', { cost: 0 }), row('c', 'accepted', { notional: 250_000 }), row('d', 'started', { cost: null })]);
   assert.deepEqual([stats.calls, stats.firstTryValid, stats.retries, stats.failed, stats.interrupted, stats.unconfirmed], [6, .6667, 2, 2, 1, 1]);
   assert.deepEqual([stats.realDollars, stats.notionalDollars, stats.callSeconds, stats.inputTokens], [4, .25, 3, 60]);
   assert.equal(callStats([]).firstTryValid, null);
+  // An answer corrected inside the call is not a first try; an accepted call of unknown length leaves the share unknown.
+  const corrected = callStats([row('a', 'accepted'), row('b', 'accepted', { turns: 3 }), row('c', 'invalid_response', { turns: 3 })]);
+  assert.deepEqual([corrected.firstTryValid, corrected.corrections, corrected.answersUnknown], [.3333, 4, 0]);
+  const old = callStats([row('a', 'accepted'), row('b', 'accepted', { turns: null })]);
+  assert.deepEqual([old.firstTryValid, old.corrections, old.answersUnknown], [null, 0, 1]);
+  assert.deepEqual([callStats([row('a', 'accepted', { turns: null })]).corrections], [null]);
+});
+test('answers per call come from the ledger, else from the plan log beside it, one lower than its raw turns', () => {
+  const file = join(directory, 'old.sqlite'), setup = offlineSetup('random-legal', 1), store = new Store(file), run = saveOffline(store, 'old', setup, playOffline('old', setup));
+  const insert = store.db.prepare("INSERT INTO attempts (period,run,purpose,binding,model,reserve,status,input,output,cost,elapsed,turns) VALUES (1,?,'resident',?,'claude-x',0,'accepted',?,5,0,1,?)");
+  insert.run(run.id, 'a', 10, null); insert.run(run.id, 'b', 20, null); insert.run(run.id, 'c', 30, 1);
+  store.close();
+  const stats = () => { const { firstTryValid, corrections, answersUnknown } = runMetrics(file).reliability.all; return [firstTryValid, corrections, answersUnknown]; };
+  assert.deepEqual(stats(), [null, 0, 2]);
+  const call = (binding: string, input: number, turns: number, more: object = {}) => JSON.stringify({ event: 'call', run: run.id, purpose: 'resident', binding, input, output: 5, turns, ...more });
+  // The ledger wins over the log (c), another run's line is not this run's, and a line cut short is passed over.
+  writeFileSync(join(directory, 'old.plan.jsonl'), [call('a', 10, 2), call('b', 20, 3), call('b', 20, 4, { run: 'other' }), call('c', 30, 4), '{"event":"ca'].join('\n'));
+  assert.deepEqual(stats(), [.6667, 1, 0]);
+});
+test('a written table does not say whose machine made it', () => {
+  const file = join(directory, 'named.sqlite'), setup = offlineSetup('random-legal', 1), store = new Store(file);
+  store.create({ label: 'By zquill at /Users/zquill/x', mode: 'live', seed: 'n', variant: 'riverbank', policy: 'selective', rules: [], cap: 10_000, engine: 'settlement-v1', settlement: setup }, playOffline('n', setup));
+  store.close();
+  const out = join(directory, 'named.csv'), { csv, rows } = aggregate([file], out, { user: 'zquill' });
+  assert.equal(rows[0].id.label, 'By [user] at ~/x');
+  assert.equal(readFileSync(out, 'utf8'), csv);
+  assert.doesNotMatch(csv, /zquill/);
 });
 test('feedback is sorted by how it opens, not by what it quotes', () => {
   assert.equal(feedbackKind('There is no thread thread:9 that includes you.'), 'refused');

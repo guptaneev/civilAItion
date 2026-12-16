@@ -7,7 +7,7 @@ node packages/bench/metrics.ts run <sqlite> [run id]
 node packages/bench/metrics.ts aggregate <dir or sqlite...> --out runs.csv
 ```
 
-`run` prints JSON, including the per-year lists. `aggregate` writes one CSV row per run and names every file it could not measure, with the reason.
+`run` prints JSON, including the per-year lists. `aggregate` writes one CSV row per run and names every file it could not measure, with the reason. What either prints or writes is first scrubbed of this machine's user, host and home paths and of email addresses (`packages/bench/scrub.ts`), and refused if any is left.
 
 ## Rules for reading them
 
@@ -80,7 +80,8 @@ The `ByChance` columns are the same measure after dealing the turns to the lines
 
 | Measure | Definition | Weakness |
 | --- | --- | --- |
-| `firstTryValid` | Requests whose first answer fitted the schema, over requests that got any answer. Rate limits and outages are not answers | The plan's software corrects a bad answer inside one call, so a plan route looks better than the same model over the API |
+| `firstTryValid` | Requests answered validly with the very first answer, over requests that got any answer. A call that needed a correction inside it is not a first try, on the plan and the API alike. Rate limits and outages are not answers | Null when the number of answers is unknown for any accepted call. It is read from the ledger's `turns` column, else from the `<name>.plan.jsonl` log beside the database; runs older than both, the OpenAI ones included, are null |
+| `corrections`, `answersUnknown` | Answers beyond the first inside calls, where known (null if known for none); calls that got an answer but whose number of answers is unknown | With `answersUnknown` above 0, `corrections` is a lower bound |
 | `retries`, `failed`, `interrupted` | Attempts beyond the first per request; attempts that ended in any failure; attempts never closed | |
 | `realDollars`, `notionalDollars`, `unconfirmed` | Money charged; what plan calls would have cost; attempts whose charge is unknown (not included in the money) | Never add the two |
 | `callSeconds` | Sum of call durations | Calls run side by side: this is not the time the run took |
