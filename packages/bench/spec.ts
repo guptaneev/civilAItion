@@ -22,6 +22,8 @@ export type Cell = {
   referee: { model: string; route: Route };
   /** What differs from the core setup, if anything. */
   hazard?: SettlementSetup['hazard']; talk?: false; founders?: Patch;
+  /** Runs only on plan usage nothing else is waiting for, and nothing is trimmed to make room for it. */
+  spare?: true;
 };
 
 const id = (name: string) => planModel(name)!;
@@ -140,7 +142,8 @@ export function benchCells(): Cell[] {
   }
 
   for (const seed of [1, 2, 3]) add('core-fable', ...core('fable', { scenario: pilotScenario, seed }));
-  for (const place of balanced()) add('core-fable', ...core('fable', place));
+  // One Fable run was measured at 45% of Fable's own week and 19% of the shared one, more than two Opus runs: past the three promised, Fable is spare.
+  for (const place of balanced()) { const [name, draft] = core('fable', place); add('core-fable', name, { ...draft, spare: true }); }
 
   for (const place of balanced()) add('core-haiku', ...core('haiku', place));
   // The measured Haiku run costs $2.33, so the API pool's money ends before its list does. Order decides what is answered: the scale's

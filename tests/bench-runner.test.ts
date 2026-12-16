@@ -265,6 +265,36 @@ test('at 95% of the week nothing new starts on the plan, the API goes on, and th
   bench.daemon.close();
 });
 
+test('runs under way on the plan pause at 95% of the week, and resume after the reset', async () => {
+  const bench = new Bench({ only: 'core-opus,core-haiku' });
+  await bench.tick();
+  const opus = bench.pool('plan');
+  bench.week = .95; bench.reading(paths(bench.directory).run(opus[0]).plan);
+  await bench.tick(1000);
+  assert.ok(opus.every(id => bench.running.get(id)!.stopped));
+  assert.ok(bench.pool('api').every(id => !bench.running.get(id)!.stopped));
+  for (const id of opus) bench.end(id, { status: 'paused', code: 'stop' });
+  await bench.tick(1000);
+  assert.equal(bench.pool('plan').length, 0);
+  bench.now = reset + 1; bench.resetsAt = reset + week; bench.week = 0;
+  await bench.tick();
+  assert.deepEqual(bench.pool('plan').sort(), [...opus].sort());
+  assert.ok(bench.pool('plan').every(id => !bench.running.get(id)!.stopped));
+  bench.daemon.close();
+});
+
+test('Fable runs past the first three wait until no other plan run does', async () => {
+  const bench = new Bench({ only: 'core-fable,core-opus' });
+  await bench.tick();
+  const order: string[] = [];
+  for (let round = 0; round < 60 && bench.running.size; round++) { for (const id of [...bench.running.keys()]) { order.push(id); bench.end(id, { status: 'complete', year: 50 }); } await bench.tick(1000); }
+  const spare = order.findIndex(id => byId(id).spare), lastOpus = order.findLastIndex(id => id.startsWith('core-opus'));
+  assert.equal(order.filter(id => id.startsWith('core-fable') && !byId(id).spare).length, 3);
+  assert.ok(spare > 0 && order.slice(0, order.indexOf('core-opus-terraced-bank-5')).every(id => !byId(id).spare), 'a spare run started before the last Opus run');
+  assert.ok(lastOpus > 0);
+  bench.daemon.close();
+});
+
 test('a full Fable window stops only Fable', async () => {
   const bench = new Bench({ only: 'core-fable,core-opus' });
   bench.fable = .96;
