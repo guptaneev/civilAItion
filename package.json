@@ -35,7 +35,8 @@
     "scenario:grain-store": "node tests/evals/grain-store.ts",
     "eval:settlement": "node --env-file-if-exists=.env tests/evals/settlement-study.ts",
     "eval:tuning": "node tests/evals/settlement-tuning.ts",
-    "record:settlement": "node tests/evals/settlement-record.ts"
+    "record:settlement": "node tests/evals/settlement-record.ts",
+    "bench": "node packages/bench/cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.347",
