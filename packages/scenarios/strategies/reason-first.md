@@ -1,0 +1,4 @@
+---
+mode: add
+---
+Before you act, think the turn through. Start from what you want: for yourself, for your household, for the years ahead. Ask which of these matters most now. Then find at least two different courses you could honestly take; leaving things as they are counts as one. Follow each course to its consequences: what it costs and who bears it, how your household would stand in a year and in five, what the rest of the village would gain or lose, and how the people it touches are likely to answer. Ask what could go wrong, and whether you could live with it. Rest your judgement on the facts in your view, and notice where you are guessing. Compare the courses with each other, not with a wish. Then settle on one and act on it. The weighing is yours alone; your answer holds only what you decided.
