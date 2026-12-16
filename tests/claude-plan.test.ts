@@ -50,6 +50,7 @@ test('a plan call sends only our prompt and schema, and records zero real cost w
   const db = (store as unknown as { db: { prepare(sql: string): { get(): Record<string, unknown> } } }).db;
   const row = db.prepare('SELECT * FROM attempts').get();
   assert.deepEqual([row.status, row.billing, row.cost, row.notional, row.input, row.cached, row.output, row.reasoning, row.model], ['accepted', 'plan', 0, 12300, 1200, 900, 50, 10, haiku]);
+  assert.equal(row.route, 'plan');
   assert.equal(row.pace, planPace('world'));
   assert.deepEqual([store.usage(null).confirmed, store.usage(null).reserved], [0, 0]);
 });
@@ -87,6 +88,15 @@ test('throttling waits and retries; a spent plan or missing login leaves no atte
     assert.deepEqual([!stopped.ok && stopped.code, stopped.attempts.length, source.sent.length, fresh.usage(null).attempted], [code, 0, 1, 0]);
     if (code === 'plan_limit') assert.ok(!stopped.ok && stopped.retryMs! > 3_500_000);
   }
+});
+
+test('the plan keeps the latest rate-limit info it was told', async () => {
+  const info = { status: 'allowed', unifiedWindows: { seven_day: { utilization: .04, resetsAt: 1797706800 } } };
+  const provider = new Provider(new Store(':memory:'), { plan: { query: fake(() => [{ type: 'rate_limit_event', rate_limit_info: info }, answer(haiku, world)]).query } });
+  assert.equal(provider.plan!.lastLimit, null);
+  await ask(provider);
+  assert.deepEqual(provider.plan!.lastLimit, info);
+  assert.ok(Date.parse(provider.plan!.lastLimitAt!) > 0);
 });
 
 test('plan calls in flight stay under their own limit', async () => {

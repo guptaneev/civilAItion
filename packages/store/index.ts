@@ -14,7 +14,7 @@ type Sql = string | number | null | Uint8Array;
 type Row = Record<string, Sql>;
 export type Purpose = 'metadata' | 'probe' | 'resident' | 'referee' | 'event' | 'rule' | 'audit' | 'world' | 'narrator';
 export type AttemptResult = { status: string; requestId?: string; input?: number; cached?: number; output?: number; reasoning?: number; cost?: number; elapsed?: number; result?: unknown;
-  /** Claude plan calls: the list-price estimate (microdollars; the plan pays, so `cost` is 0) and what the run's own budget counts. */
+  /** Claude calls: the list-price figure (microdollars; on the plan `cost` is 0, on the API it is the cost) and what the run's own budget counts. */
   notional?: number; pace?: number };
 export type StoredAttempt = { id: number; status: string; result: unknown };
 type CommandReceipt = { value: unknown; binding: string };
@@ -85,6 +85,8 @@ export class Store {
   private efforts = true;
   /** SQL prefix: a Claude plan call counts its pacing charge, not its zero cost, in a run's own budget. Empty when the columns are missing. */
   private paced = 'pace, ';
+  /** Whether the attempts ledger has the bench's route, strategy and line columns (older read-only databases may not). */
+  private routed = true;
   readonly readOnly: boolean;
 
   /** `readOnly` opens an existing database without migrating or writing anything (for re-scoring saved studies). */
@@ -98,6 +100,7 @@ export class Store {
       this.keyframes = this.all('PRAGMA table_info(scenes)').some(row => row.name === 'keyframe');
       this.efforts = this.all('PRAGMA table_info(attempts)').some(row => row.name === 'effort');
       if (!this.all('PRAGMA table_info(attempts)').some(row => row.name === 'pace')) this.paced = '';
+      this.routed = this.all('PRAGMA table_info(attempts)').some(row => row.name === 'line');
       return;
     }
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -145,6 +148,9 @@ export class Store {
     if (!columns.has('owner')) this.db.exec('ALTER TABLE attempts ADD COLUMN owner TEXT');
     // Claude plan calls: `billing` is 'plan', `cost` is 0, `notional` is the list-price estimate, `pace` the run-budget charge.
     for (const [name, type] of [['billing', 'TEXT'], ['notional', 'INTEGER'], ['pace', 'INTEGER']]) if (!columns.has(name)) this.db.exec('ALTER TABLE attempts ADD COLUMN ' + name + ' ' + type);
+    // Bench: how a call was paid for ('plan', 'api' or 'openai'), the prompt strategy it was sent with, and the founding line
+    // (0..3) of the person it was made for. Null on older rows and wherever the caller does not say.
+    for (const [name, type] of [['route', 'TEXT'], ['strategy', 'TEXT'], ['line', 'INTEGER']]) if (!columns.has(name)) this.db.exec('ALTER TABLE attempts ADD COLUMN ' + name + ' ' + type);
     this.db.exec('CREATE INDEX IF NOT EXISTS attempts_owner ON attempts(owner)');
     this.write('UPDATE budgets SET request_limit=? WHERE id=1 AND request_limit=500 AND spend_limit=? AND NOT EXISTS (SELECT 1 FROM budgets WHERE id>1)',
       requestLimits.installation, requestLimits.spend);
@@ -366,8 +372,11 @@ export class Store {
   /**
    * `owner` (public mode) charges the attempt to a visitor session: their own dollar cap replaces the installation's
    * allowance (visitors pay with their own keys, so one visitor can never exhaust an allowance others share).
+   * `plan`: the subscription pays, so nothing is held against the installation's dollars. `pace`: what the call holds in the
+   * run's own budget when that is not its price (both Claude routes), while `reserve` still guards the real dollars.
    */
-  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string; effort?: string; owner?: { id: string; spendCap: number }; plan?: boolean } = {}) {
+  reserve(run: string | null, purpose: Purpose, binding: string, reserve: number, options: { model?: string; bucket?: string; effort?: string; owner?: { id: string; spendCap: number }; plan?: boolean; pace?: number; route?: string; strategy?: string; line?: number } = {}) {
+    const pace = options.pace ?? (options.plan ? reserve : null);
     return this.transaction(() => {
       const budget = this.usage(run);
       if (options.owner) {
@@ -379,7 +388,7 @@ export class Store {
       }
       if (run) {
         const saved = this.run(run)!;
-        if (saved.spendCap !== undefined && this.runSpend(saved.lineage) + reserve > saved.spendCap) {
+        if (saved.spendCap !== undefined && this.runSpend(saved.lineage) + (pace ?? reserve) > saved.spendCap) {
           throw new StoreError('run_spend_budget', 'This attempt would exceed the run’s dollar cap.');
         }
       }
@@ -392,9 +401,9 @@ export class Store {
           : (purpose === 'resident' ? Math.max(82, Math.ceil(saved.cap * .82)) : Math.max(10, Math.ceil(saved.cap / 10)));
         if (used >= limit) throw new StoreError('purpose_budget', 'The run’s allowance for this request purpose is exhausted.');
       }
-      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket,effort,owner,billing,cost,pace) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      return Number(this.write('INSERT INTO attempts(period,run,purpose,binding,model,reserve,status,bucket,effort,owner,billing,cost,pace,route,strategy,line) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         budget.period, run, purpose, binding, options.model ?? model, reserve, 'started', options.bucket ?? null, options.effort ?? null, options.owner?.id ?? null,
-        ...(options.plan ? ['plan', 0, reserve] : [null, null, null])).lastInsertRowid);
+        options.plan ? 'plan' : null, options.plan ? 0 : null, pace, options.route ?? null, options.strategy ?? null, options.line ?? null).lastInsertRowid);
     });
   }
   cancelUnsent(id: number) { this.write("DELETE FROM attempts WHERE id=? AND status='started'", id); }
@@ -426,7 +435,7 @@ export class Store {
       metadata: purposes.metadata ?? 0, confirmed, reserved, spendLimit, tokens, purposes, run: runUsage };
   }
   attemptsForRun(run: string) {
-    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket' + (this.efforts ? ',effort' : '') + (this.paced ? ',billing,notional,pace' : '') + ' FROM attempts WHERE run=? ORDER BY id', run);
+    return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,reasoning,cost,elapsed,bucket' + (this.efforts ? ',effort' : '') + (this.paced ? ',billing,notional,pace' : '') + (this.routed ? ',route,strategy,line' : '') + ' FROM attempts WHERE run=? ORDER BY id', run);
   }
   attempts(through = Number(this.budget().id)) {
     return this.all('SELECT id,period,run,purpose,binding,model,reserve,status,request_id,input,cached,output,cost,elapsed FROM attempts WHERE period=? ORDER BY id', through);

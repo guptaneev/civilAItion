@@ -30,9 +30,10 @@ export type PlanOptions = {
   backoff?: number[];
 };
 export type PlanUsage = { input: number; cached: number; written: number; output: number; reasoning?: number; notional: number };
-export type PlanFailure = 'plan_limit' | 'plan_login' | 'rate_limit' | 'provider_unavailable' | 'model_unavailable' | 'bad_request' | 'incomplete' | 'refused' | 'invalid_response' | 'timeout' | 'network';
-export type PlanOutcome = ({ ok: true; value: unknown } | { ok: false; code: PlanFailure; resetsAt?: number }) & { usage?: PlanUsage };
-export type PlanRequest = { model: string; instructions: string; input: string; schema: unknown; effort: PlanEffort };
+export type PlanFailure = 'plan_limit' | 'plan_login' | 'unauthorized' | 'denied' | 'quota' | 'rate_limit' | 'provider_unavailable' | 'model_unavailable' | 'bad_request' | 'incomplete' | 'refused' | 'invalid_response' | 'timeout' | 'network';
+export type PlanOutcome = ({ ok: true; value: unknown } | { ok: false; code: PlanFailure; resetsAt?: number; retryMs?: number; detail?: string }) & { usage?: PlanUsage; requestId?: string };
+/** `cache` (API only): the instructions repeat often enough to be worth a cache write. */
+export type PlanRequest = { model: string; instructions: string; input: string; schema: unknown; effort: PlanEffort; cache?: boolean };
 
 const passed = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS'];
 /**
@@ -74,24 +75,39 @@ function usageOf(message: PlanMessage): PlanUsage | undefined {
   return { input: sum('inputTokens') + cached + written, cached, written, output: sum('outputTokens'), reasoning: sum('thinkingTokens'), notional: Math.round(count(message.total_cost_usd) * 1_000_000) };
 }
 
-export class ClaudePlan {
+/** What both Claude backends share: a limit on the calls in flight, over every run on the provider, and the call log. */
+export class ClaudeCalls {
   readonly parallel: number;
-  readonly probeModel: string;
-  readonly backoff: number[];
-  private options: PlanOptions;
   private active = 0;
   private waiting: (() => void)[] = [];
-  constructor(options: PlanOptions = {}) {
-    this.options = options;
-    this.parallel = Number.isInteger(options.parallel) ? Math.min(16, Math.max(1, options.parallel!)) : 4;
-    this.probeModel = options.probeModel ?? 'claude-haiku-5-5';
-    this.backoff = options.backoff ?? [5_000, 20_000, 60_000];
-    if (options.log) mkdirSync(dirname(options.log), { recursive: true });
+  private file?: string;
+  constructor(parallel: number, file?: string) {
+    this.parallel = parallel;
+    this.file = file;
+    if (file) mkdirSync(dirname(file), { recursive: true });
   }
   async slot() { if (this.active < this.parallel) this.active++; else await new Promise<void>(resolve => this.waiting.push(resolve)); }
   release() { const next = this.waiting.shift(); if (next) next(); else this.active--; }
   log(entry: Record<string, unknown>) {
-    if (this.options.log) appendFileSync(this.options.log, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+    if (this.file) appendFileSync(this.file, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+  }
+}
+
+export class ClaudePlan extends ClaudeCalls {
+  readonly route = 'plan';
+  readonly probeModel: string;
+  readonly backoff: number[];
+  /** Failures that leave no attempt: nothing was decided, so the run pauses and can be resumed. */
+  readonly unanswered: readonly string[] = ['plan_limit', 'plan_login', 'rate_limit', 'provider_unavailable'];
+  /** The latest rate-limit info the SDK reported to this process, as it was reported, and when; null before the first call. */
+  lastLimit: Record<string, unknown> | null = null;
+  lastLimitAt: string | null = null;
+  private options: PlanOptions;
+  constructor(options: PlanOptions = {}) {
+    super(Number.isInteger(options.parallel) ? Math.min(16, Math.max(1, options.parallel!)) : 4, options.log);
+    this.options = options;
+    this.probeModel = options.probeModel ?? 'claude-haiku-5-5';
+    this.backoff = options.backoff ?? [5_000, 20_000, 60_000];
   }
   async call(request: PlanRequest, label: Record<string, unknown> = {}): Promise<PlanOutcome> {
     const controller = new AbortController();
@@ -106,6 +122,7 @@ export class ClaudePlan {
       for await (const message of messages) {
         if (message.type === 'rate_limit_event') {
           const info = (message.rate_limit_info ?? {}) as { status?: string; resetsAt?: number };
+          this.lastLimit = info; this.lastLimitAt = new Date().toISOString();
           this.log({ event: 'rate_limit', info });
           if (info.status === 'rejected') { reported = 'plan_limit'; resetsAt = info.resetsAt; }
         } else if (message.type === 'assistant' && typeof message.error === 'string') reported ??= errorCodes[message.error];
@@ -127,16 +144,17 @@ export class ClaudePlan {
   }
   /** The plan's own utilization windows (what `/usage` shows), without a model call. Experimental in the SDK, so failures read as null. */
   async utilization(): Promise<unknown> {
-    const { query } = await import('@anthropic-ai/claude-agent-sdk');
-    let finish = () => {};
+    let finish = () => {}, close = () => {};
     const open = new Promise<void>(resolve => { finish = resolve; });
-    const session = query({ prompt: (async function* () { await open; })(), options: baseOptions() as Parameters<typeof query>[0]['options'] });
-    const timer = setTimeout(() => session.close(), 30_000);
+    const timer = setTimeout(() => close(), 30_000);
     try {
+      const { query } = await import('@anthropic-ai/claude-agent-sdk');
+      const session = query({ prompt: (async function* () { await open; })(), options: baseOptions() as Parameters<typeof query>[0]['options'] });
+      close = () => session.close();
       const read = await session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
       const value = { plan: read.subscription_type, available: read.rate_limits_available, limits: read.rate_limits };
       this.log({ event: 'utilization', ...value });
       return value;
-    } catch { return null; } finally { clearTimeout(timer); finish(); session.close(); }
+    } catch { return null; } finally { clearTimeout(timer); finish(); try { close(); } catch { /* Already closed. */ } }
   }
 }

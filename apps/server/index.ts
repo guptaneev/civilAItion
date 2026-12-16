@@ -10,6 +10,7 @@ import { digest } from '../../packages/scenarios/index.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
 import { Provider } from '../../packages/agency/provider.ts';
 import type { PlanOptions } from '../../packages/agency/claude-plan.ts';
+import type { ApiOptions } from '../../packages/agency/claude-api.ts';
 import { runProviderSmoke } from './smoke.ts';
 import { emergentProtocol, recordingsDirectory, Simulation } from './simulation.ts';
 import { registerSettlementReads } from './settlement.ts';
@@ -48,11 +49,12 @@ const publicHeaders = (https: boolean) => ({
  */
 export type PublicOptions = { origin: string; limits?: Partial<PublicLimits>; trustProxy?: boolean; recordings?: string };
 
-export function buildServer(options: { database?: string; port?: number; uiPort?: number; transport?: typeof fetch; envKey?: string; clock?: () => number; fixtures?: boolean; public?: PublicOptions; recordings?: string; plan?: PlanOptions } = {}) {
+export function buildServer(options: { database?: string; port?: number; uiPort?: number; transport?: typeof fetch; envKey?: string; clock?: () => number; fixtures?: boolean; public?: PublicOptions; recordings?: string; plan?: PlanOptions; anthropic?: ApiOptions } = {}) {
   const port = options.port ?? Number(process.env.CIVIL_PORT ?? 4310), uiPort = options.uiPort;
   const open = options.public ?? null;
   if (open && options.envKey !== undefined) throw new Error('A public server never takes a server-side key.');
   if (open && options.plan) throw new Error('A public server never uses this machine\'s Claude plan.');
+  if (open && options.anthropic) throw new Error('A public server never takes a Claude API key.');
   if (open && options.fixtures) throw new Error('A public server never serves fixtures.');
   const publicOrigin = open ? new URL(open.origin).origin : null;
   const hosts = open ? new Set([new URL(open.origin).host])
@@ -62,7 +64,7 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
   const app = Fastify({ logger: false, bodyLimit: 20_000, trustProxy: open?.trustProxy ?? false });
   const store = new Store(options.database ?? process.env.CIVIL_DB ?? '.data/settlements.sqlite');
   // In public mode this provider holds no key and makes no call: every call goes through a visitor's own provider.
-  const provider = new Provider(store, { transport: options.transport, envKey: open ? undefined : options.envKey, concurrency: Number(process.env.CIVIL_PROVIDER_CONCURRENCY), plan: options.plan });
+  const provider = new Provider(store, { transport: options.transport, envKey: open ? undefined : options.envKey, concurrency: Number(process.env.CIVIL_PROVIDER_CONCURRENCY), plan: options.plan, anthropic: options.anthropic });
   const fixtures = open ? false : options.fixtures ?? Boolean(options.transport);
   const limits: PublicLimits = { ...defaultPublicLimits, ...open?.limits };
   let simulation: Simulation;
