@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import type { Cell } from './spec.ts';
-import { models, residents } from './spec.ts';
+import { models, played, residents } from './spec.ts';
 
 // What the Claude plan has left and what each run took of it, read from the rate-limit events the plan backend logs beside
 // every run (<cell>.plan.jsonl). Nothing here calls a model, and everything can be rebuilt from the logs after a crash.
@@ -123,7 +123,7 @@ export type Measured = Record<string, { runs: number; shared: number; fable: num
 /** Mean measured share of a finished, plain 50-year plan run by resident model (a mixed society is a label of its own). */
 export function measure(finished: Cell[], usage: Pick<Usage, 'share'>): Measured {
   const groups = new Map<string, Cell[]>();
-  for (const cell of finished) if (cell.pool !== 'api' && cell.years === 50) groups.set(residents(cell), [...groups.get(residents(cell)) ?? [], cell]);
+  for (const cell of finished) if (cell.pool !== 'api' && played(cell) === 50) groups.set(residents(cell), [...groups.get(residents(cell)) ?? [], cell]);
   return Object.fromEntries([...groups].map(([label, cells]) => [label, { runs: cells.length, shared: cells.reduce((sum, cell) => sum + usage.share('shared', cell.id), 0) / cells.length, fable: cells.reduce((sum, cell) => sum + usage.share('fable', cell.id), 0) / cells.length }]));
 }
 /** The runs a measured Opus number needs before it replaces the estimate and before anything may be trimmed. */
@@ -131,8 +131,8 @@ export const calibrationRuns = 4;
 /** What a whole run of this cell should take of the shared week. */
 export function expectedShare(cell: Cell, measured: Measured) {
   const own = measured[residents(cell)];
-  if (own && own.shared > 0 && own.runs >= (cell.agents[0].model === models.opus ? calibrationRuns : 1)) return own.shared * cell.years / 50;
-  return cell.agents.reduce((sum, agent) => { const known = measured[agent.model]; return sum + (agent.route !== 'plan' ? 0 : known && known.shared > 0 && known.runs >= (agent.model === models.opus ? calibrationRuns : 1) ? known.shared : estimates[agent.model] ?? .03) / 4; }, 0) * cell.years / 50;
+  if (own && own.shared > 0 && own.runs >= (cell.agents[0].model === models.opus ? calibrationRuns : 1)) return own.shared * played(cell) / 50;
+  return cell.agents.reduce((sum, agent) => { const known = measured[agent.model]; return sum + (agent.route !== 'plan' ? 0 : known && known.shared > 0 && known.runs >= (agent.model === models.opus ? calibrationRuns : 1) ? known.shared : estimates[agent.model] ?? .03) / 4; }, 0) * played(cell) / 50;
 }
 
 export const week = 7 * 86_400_000;

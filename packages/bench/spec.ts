@@ -22,8 +22,8 @@ export type Cell = {
   referee: { model: string; route: Route };
   /** What differs from the core setup, if anything. */
   hazard?: SettlementSetup['hazard']; talk?: false; founders?: Patch;
-  /** Runs only on plan usage nothing else is waiting for, and nothing is trimmed to make room for it. */
-  spare?: true;
+  /** The year play ends, when that is before the horizon `years` the run is set up and paced for. */
+  until?: number;
 };
 
 const id = (name: string) => planModel(name)!;
@@ -102,7 +102,9 @@ export const haikuReferee = { model: models.haiku, route: 'api' as Route };
 
 /** What makes two cells the same run: everything but their names, blocks, pool and priority. */
 export const configuration = (cell: Draft | Cell) => digest({ years: cell.years ?? coreYears, scenario: cell.scenario, seed: cell.seed, agents: cell.agents, referee: cell.referee ?? haikuReferee,
-  hazard: cell.hazard, talk: cell.talk, founders: cell.founders });
+  hazard: cell.hazard, talk: cell.talk, founders: cell.founders, until: cell.until });
+/** The years a cell plays. */
+export const played = (cell: Cell) => cell.until ?? cell.years;
 
 export function benchCells(): Cell[] {
   const cells: Cell[] = [], known = new Map<string, Cell>();
@@ -141,9 +143,10 @@ export function benchCells(): Cell[] {
     add('mixed', 'mixed-sonnet14-haiku23-' + scenario + '-1', { scenario, seed: 1, pool: 'plan', agents: mixed(models.sonnet, models.haiku) });
   }
 
-  for (const seed of [1, 2, 3]) add('core-fable', ...core('fable', { scenario: pilotScenario, seed }));
-  // One Fable run was measured at 45% of Fable's own week and 19% of the shared one, more than two Opus runs: past the three promised, Fable is spare.
-  for (const place of balanced()) { const [name, draft] = core('fable', place); add('core-fable', name, { ...draft, spare: true }); }
+  // Fable is a preview, outside the ranking: one full run was measured at 45% of Fable's own week and 19% of the shared one. The others
+  // are the first 20 years of the same 50-year run, so they compare with the first 20 years of any other model's.
+  add('preview-fable', ...core('fable', { scenario: pilotScenario, seed: 1 }));
+  for (const place of [{ scenario: pilotScenario, seed: 2 }, { scenario: 'riverbank', seed: 1 }, { scenario: 'terraced-bank', seed: 1 }]) { const [name, draft] = core('fable', place); add('preview-fable', name, { ...draft, until: 20 }); }
 
   for (const place of balanced()) add('core-haiku', ...core('haiku', place));
   // The measured Haiku run costs $2.33, so the API pool's money ends before its list does. Order decides what is answered: the scale's
@@ -166,7 +169,7 @@ export function benchCells(): Cell[] {
 /** Whether a cell makes any call on a route. */
 export const uses = (cell: Cell, route: Route) => cell.referee.route === route || cell.agents.some(agent => agent.route === route);
 /** Microdollars set aside for a cell before it starts. */
-export const apiReserveFor = (cell: Cell) => Math.round(1_000_000 * cell.years / 50 * Math.max(cell.agents.some(agent => agent.route === 'api') ? limits.residentReserve : 0, cell.referee.route === 'api' ? limits.refereeReserve[cell.referee.model] ?? limits.residentReserve : 0));
+export const apiReserveFor = (cell: Cell) => Math.round(1_000_000 * played(cell) / 50 * Math.max(cell.agents.some(agent => agent.route === 'api') ? limits.residentReserve : 0, cell.referee.route === 'api' ? limits.refereeReserve[cell.referee.model] ?? limits.residentReserve : 0));
 /** The label usage is reported under: who plays the residents. */
 export const residents = (cell: Cell) => [...new Set(cell.agents.map(agent => agent.model))].sort().join(' + ');
 

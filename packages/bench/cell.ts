@@ -11,7 +11,7 @@ import { digest } from '../scenarios/index.ts';
 import { strategyDigest } from '../scenarios/strategies.ts';
 import { initialSettlement } from '../sim/settlement.ts';
 import { ledger, lock, paths, readJson, spentIn, writeJson } from './files.ts';
-import { benchCells, benchProfile, setupFor, uses } from './spec.ts';
+import { benchCells, benchProfile, played, setupFor, uses } from './spec.ts';
 import type { Cell } from './spec.ts';
 import { metricsVersion } from './metrics.ts';
 import { Tail } from './usage.ts';
@@ -65,7 +65,7 @@ export async function runCell(options: CellOptions): Promise<Progress | null> {
   if (!release) return null;
   const before = readJson<Progress>(files.progress);
   const strategies = Object.fromEntries([...new Set(cell.agents.map(agent => agent.strategy))].map(name => [name, strategyDigest(name)]));
-  const progress: Progress = { cell: cell.id, launch: options.launch, pid: process.pid, at: now(), status: 'running', scene: 0, year: 0, years: cell.years, startedAt: now(), rate: 0, cost: 0, notional: 0, uncertain: 0, world: '', memory: 0, ...(before?.run ? { run: before.run, strategies: before.strategies } : { strategies }), profile: benchProfile.id + '@' + benchProfile.version, metricsVersion, versions: [...new Set([...before?.versions ?? [], codeVersion()])] };
+  const progress: Progress = { cell: cell.id, launch: options.launch, pid: process.pid, at: now(), status: 'running', scene: 0, year: 0, years: played(cell), startedAt: now(), rate: 0, cost: 0, notional: 0, uncertain: 0, world: '', memory: 0, ...(before?.run ? { run: before.run, strategies: before.strategies } : { strategies }), profile: benchProfile.id + '@' + benchProfile.version, metricsVersion, versions: [...new Set([...before?.versions ?? [], codeVersion()])] };
   const report = (change: Partial<Progress> = {}) => { Object.assign(progress, change, { at: now(), memory: Math.round(process.resourceUsage().maxRSS / 1024) }); writeJson(files.progress, progress); return progress; };
   let built: ReturnType<typeof buildServer> | undefined;
   try {
@@ -110,7 +110,9 @@ export async function runCell(options: CellOptions): Promise<Progress | null> {
       return codes.has('plan_limit') ? 'plan_limit' : codes.has('plan_login') ? 'plan_login' : ['quota', 'unauthorized', 'denied'].some(code => codes.has(code)) ? 'api_account' : codes.has('model_unavailable') ? 'model_unavailable' : null;
     };
     fault();
-    if (!simulation.status(run.id).complete) {
+    /** Whether play is over: at the horizon, or at the year a preview ends. */
+    const over = () => simulation.status(run.id).complete || cell.until !== undefined && yearOf(store.run(run.id)!.head) >= cell.until;
+    if (!over()) {
       await provider.connect(null, false, randomUUID());
       for (let tries = 0; ; tries++) {
         const { state, detail } = await provider.test(randomUUID());
@@ -121,7 +123,7 @@ export async function runCell(options: CellOptions): Promise<Progress | null> {
       }
     }
     let expected = run.head, generation = 1, retries = 0;
-    while (!simulation.status(run.id).complete) {
+    while (!over()) {
       if (options.stopped?.()) return report({ status: 'paused', code: 'stop', reason: 'Stopped at a scene boundary.' });
       if (options.deadline && now() >= options.deadline) return report({ status: 'paused', code: 'deadline', reason: 'The bench period is over.' });
       if (needsApi && progress.cost >= options.apiCap) return report({ status: 'paused', code: 'api_cap', reason: 'This run spent the API dollars set aside for it.' });
@@ -143,7 +145,7 @@ export async function runCell(options: CellOptions): Promise<Progress | null> {
       await new Promise(done => setTimeout(done, Math.min(60_000, (options.retryMs ?? 1_000) * 2 ** retries++)));
     }
     const ending = simulation.status(run.id).completionReason;
-    if (ending !== 'horizon') return refuse('The run ended by ' + ending + ', before its horizon.');
+    if (simulation.status(run.id).complete && ending !== 'horizon') return refuse('The run ended by ' + ending + ', before its horizon.');
     const valid = simulation.replay(run.id).valid;
     return report({ ...measure(expected), ...(valid ? { status: 'complete' as const } : { status: 'verify_failed' as const, reason: 'The run does not replay exactly.' }) });
   } catch (error) {

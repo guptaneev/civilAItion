@@ -11,7 +11,7 @@ import { runMetrics } from './metrics.ts';
 import { assertClean, machineIdentity, scrub } from './scrub.ts';
 import { accountHash, accountProblem, claudeAccount, Daemon, launcher, processEnvironment } from './queue.ts';
 import type { DaemonOptions, State } from './queue.ts';
-import { benchCells, haikuReferee, limits, models, residents, scenarioOrder, seeds, selected } from './spec.ts';
+import { benchCells, haikuReferee, limits, models, played, residents, scenarioOrder, seeds, selected } from './spec.ts';
 import type { Cell } from './spec.ts';
 import { estimates } from './usage.ts';
 import { foundWorlds, worldFile } from './worlds.ts';
@@ -116,8 +116,8 @@ export async function serve(options: DaemonOptions) {
 async function metrics(directory: string) {
   const files = paths(directory), state = readJson<State>(files.state), [email] = (await claudeAccount())?.split('\n') ?? [], identity = { ...machineIdentity(), ...(email ? { account: { email } } : {}) };
   const skipped: string[] = [], runs = benchCells().filter(cell => state?.cells[cell.id]?.status === 'complete').flatMap(cell => {
-    const { share, cost } = state!.cells[cell.id], run = files.run(cell.id), played = readJson<Progress>(run.progress)!;
-    try { return [{ cell, share, cost, versions: played.versions, strategies: played.strategies, profile: played.profile, world: played.world, metrics: runMetrics(run.database) }]; }
+    const { share, cost } = state!.cells[cell.id], run = files.run(cell.id), progress = readJson<Progress>(run.progress)!;
+    try { return [{ cell, ranked: !cell.blocks.some(block => block.startsWith('preview')), share, cost, versions: progress.versions, strategies: progress.strategies, profile: progress.profile, world: progress.world, metrics: runMetrics(run.database) }]; }
     catch (error) { skipped.push(cell.id + ': ' + (error instanceof Error ? error.message : String(error))); return []; }
   });
   const { value } = scrub(JSON.parse(JSON.stringify({ at: new Date().toISOString(), runs, skipped })) as object, identity);
@@ -142,7 +142,7 @@ async function main() {
   else if (command === 'daemon') await serve({ ...live(directory), ...options });
   else if (command === 'stop') await stop(directory);
   else if (command === 'status') console.log(readStatus(directory, cells));
-  else if (command === 'list') for (const cell of cells.filter(cell => selected(cell, values.only))) console.log(cell.id.padEnd(50) + cell.pool.padEnd(6) + (cell.years + ' years').padEnd(10) + cell.blocks.join(', ').padEnd(24) + residents(cell) + ' · ' + [...new Set(cell.agents.map(agent => agent.strategy))].join(' + '));
+  else if (command === 'list') for (const cell of cells.filter(cell => selected(cell, values.only))) console.log(cell.id.padEnd(50) + cell.pool.padEnd(6) + (played(cell) + ' years').padEnd(10) + cell.blocks.join(', ').padEnd(24) + residents(cell) + ' · ' + [...new Set(cell.agents.map(agent => agent.strategy))].join(' + '));
   else if (command === 'metrics') await metrics(directory);
   else if (command === 'run') {
     if (!cells.some(cell => cell.id === name)) throw new Error('Name one cell; `list` shows them.');

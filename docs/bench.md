@@ -1,7 +1,7 @@
 # The bench: running the experiment
 
 civilAItion Bench v1 compares Claude models and prompt strategies as the residents of a village. A cell is one run: a frozen
-founding world, an agent for each of the four founding lines, and a fixed referee. `packages/bench/spec.ts` lists all 167
+founding world, an agent for each of the four founding lines, and a fixed referee. `packages/bench/spec.ts` lists all 156
 cells, their order, and every limit. Data goes to `.data/bench/` (not in git).
 
 ## Before the first run

@@ -20,6 +20,7 @@ import { foundingOf, foundWorlds, loadWorld, mismatch, worldDigest, worldFile } 
 import { benchProblem } from '../apps/server/settlement.ts';
 import { initialSettlement } from '../packages/sim/settlement.ts';
 import { fakeApi, fakeKey, fakePlan } from './fixtures/bench-child.ts';
+import { Store } from '../packages/store/index.ts';
 
 // The bench runner with no network: the queue against a made-up clock and made-up runs, single runs against the fake
 // backends, and one real daemon with real processes that is killed half-way.
@@ -35,7 +36,7 @@ const folder = () => { const directory = join(root, 'bench-' + ++folders); mkdir
 
 test('the grid has every block, names each configuration once and counts shared runs in both blocks', () => {
   const counts = (block: string) => all.filter(cell => cell.blocks.includes(block)).length;
-  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'core-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'century', 'persona', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 15, 15, 12, 4, 45, 6, 12, 12, 12]);
+  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'preview-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'century', 'persona', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 4, 15, 12, 4, 45, 6, 12, 12, 12]);
   assert.equal(new Set(all.map(configuration)).size, all.length);
   assert.deepEqual(byId('core-haiku-divided-founders-1').blocks, ['gate', 'pilot', 'core-haiku']);
   // The plan pool after the gate and pilot: ten Opus runs (seeds 1 to 3 everywhere, one of seed 4), nine Sonnet, the rest.
@@ -124,6 +125,19 @@ test('a cell already being played is left alone', async () => {
   assert.equal(existsSync(file.progress) || existsSync(file.database), false);
   release();
   assert.equal(locked(file.lock), false);
+});
+
+test('a preview is the start of the full run: same setup, play ends at its year, and it replays', async () => {
+  const cell = { ...byId('core-sonnet-riverbank-1'), years: 4, until: 2 }, directory = folder();
+  const done = await runCell(offline(cell, directory));
+  assert.deepEqual([done!.status, done!.year, done!.years], ['complete', 2, 2]);
+  const store = new Store(paths(directory).run(cell.id).database);
+  assert.equal(store.list()[0].settlement!.years, 4);
+  store.close();
+  // Asked again, a finished preview plays no further.
+  assert.equal((await runCell(offline(cell, directory, { launch: 2 })))!.scene, done!.scene);
+  assert.deepEqual(all.filter(item => item.until).map(item => item.id), ['core-fable-divided-founders-2', 'core-fable-riverbank-1', 'core-fable-terraced-bank-1']);
+  assert.ok(all.filter(item => item.until).every(item => item.years === 50 && item.until === 20));
 });
 
 test('a run refuses a world that is missing or not the frozen one, before any call', async () => {
@@ -283,20 +297,8 @@ test('runs under way on the plan pause at 95% of the week, and resume after the 
   bench.daemon.close();
 });
 
-test('Fable runs past the first three wait until no other plan run does', async () => {
-  const bench = new Bench({ only: 'core-fable,core-opus' });
-  await bench.tick();
-  const order: string[] = [];
-  for (let round = 0; round < 60 && bench.running.size; round++) { for (const id of [...bench.running.keys()]) { order.push(id); bench.end(id, { status: 'complete', year: 50 }); } await bench.tick(1000); }
-  const spare = order.findIndex(id => byId(id).spare), lastOpus = order.findLastIndex(id => id.startsWith('core-opus'));
-  assert.equal(order.filter(id => id.startsWith('core-fable') && !byId(id).spare).length, 3);
-  assert.ok(spare > 0 && order.slice(0, order.indexOf('core-opus-terraced-bank-5')).every(id => !byId(id).spare), 'a spare run started before the last Opus run');
-  assert.ok(lastOpus > 0);
-  bench.daemon.close();
-});
-
 test('a full Fable window stops only Fable', async () => {
-  const bench = new Bench({ only: 'core-fable,core-opus' });
+  const bench = new Bench({ only: 'preview-fable,core-opus' });
   bench.fable = .96;
   await bench.tick();
   assert.deepEqual([bench.pool('plan').length, bench.pool('fable').length], [4, 0]);

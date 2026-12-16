@@ -240,9 +240,9 @@ export class Daemon {
     const left = all.filter(cell => cell.pool !== 'api' && !['complete', 'parked'].includes(this.state.cells[cell.id].status));
     const share = (cell: Cell) => Math.max(0, expectedShare(cell, this.state.measured) - this.usage.share('shared', cell.id));
     // What Fable takes from the shared week is a guess until a run is measured, and nothing is dropped on a guess.
-    const counted = left.filter(cell => cell.spare ? started(cell) : cell.pool !== 'fable' || fableKnown), room = capacity(this.usage.reading('shared', at), at, this.limits.end, this.limits.weekStop);
+    const counted = left.filter(cell => cell.pool !== 'fable' || fableKnown), room = capacity(this.usage.reading('shared', at), at, this.limits.end, this.limits.weekStop);
     const forecast = trim(counted.map(cell => ({ cell, share: share(cell), started: started(cell) })), room, opus < calibrationRuns ? [] : undefined);
-    this.state.forecast = { ...forecast, unmeasuredFable: fableKnown ? 0 : left.filter(cell => cell.pool === 'fable' && !cell.spare).reduce((sum, cell) => sum + share(cell), 0), at };
+    this.state.forecast = { ...forecast, unmeasuredFable: fableKnown ? 0 : left.filter(cell => cell.pool === 'fable').reduce((sum, cell) => sum + share(cell), 0), at };
     for (const cell of left) {
       const state = this.state.cells[cell.id], drop = forecast.trimmed.includes(cell.id);
       if (drop && state.status !== 'trimmed') { Object.assign(state, { status: 'trimmed', reason: 'the forecast needs ' + Math.round(forecast.wanted * 100) + '% of a week and ' + Math.round(room * 100) + '% is left' }); this.log(cell.id + ': trimmed (' + state.reason + ')'); }
@@ -330,10 +330,9 @@ export class Daemon {
     const next = (pool: Cell['pool']) => ready.find(cell => cell.pool === pool && !tried.has(cell.id) && !this.handles.has(cell.id) && !this.block(cell, key));
     while (count('plan', 'fable') < this.limits.planRuns) {
       const plan = next('plan'), fable = next('fable');
-      // A spare run takes only what no other plan run is waiting for.
       // Fable keeps its one slot beside the other models, but never ahead of the gate and the pilot.
       const early = plan?.blocks.some(block => /^(gate|pilot)/.test(block));
-      const cell = fable && (!plan || !early && !fable.spare && count('fable') < this.limits.fableRuns) ? fable : plan;
+      const cell = fable && (!plan || !early && count('fable') < this.limits.fableRuns) ? fable : plan;
       if (!cell) break;
       tried.add(cell.id);
       // An unknown account or an unread window stops every plan run; anything else is this run's own affair.

@@ -28,7 +28,8 @@ One to three runs a model: this says the bench works and tells models apart, not
 ## What it changed
 
 - Haiku costs about $2.2 a run on the API, not $1. The API queue is ordered so that the probes and persona runs come before prompt seeds 4 and 5.
-- Fable past its three promised runs is spare: it runs only when no other plan run waits.
+- Fable is a preview outside the ranking: the one full run above, and the first 20 years of three more (Divided Founders seed 2, River Bend
+  and Terraced Bank seed 1), set up and paced as 50-year runs. Compare them with the first 20 years of the other models' runs.
 - Runs under way pause at 95% of the week instead of running into the limit.
 
 Definitions and weaknesses of the measures: docs/bench-metrics.md. Commands: docs/bench.md.
