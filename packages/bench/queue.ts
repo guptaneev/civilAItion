@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -396,9 +397,11 @@ export const launcher = (entry = fileURLToPath(new URL('./cell.ts', import.meta.
   child.unref();
   return { pid: child.pid ?? 0, done: () => done, code: () => code, stop: () => { child.kill('SIGTERM'); } };
 };
+/** The Claude program the runs themselves use, so an installed copy that is missing or will not start cannot stop the bench. */
+const claudeProgram = () => { try { return createRequire(import.meta.url).resolve('@anthropic-ai/claude-agent-sdk-' + process.platform + '-' + process.arch + '/claude'); } catch { return 'claude'; } };
 /** The signed-in account, read as plan calls will see it. The email is only hashed, never written. */
 export const claudeAccount = () => new Promise<string | null>(resolve => {
-  execFile('claude', ['auth', 'status'], { env: planEnvironment(processEnvironment()), timeout: 30_000 }, (_error, output) => {
+  execFile(claudeProgram(), ['auth', 'status'], { env: planEnvironment(processEnvironment()), timeout: 30_000 }, (_error, output) => {
     try { const status = JSON.parse(output) as { loggedIn?: boolean; email?: string; orgId?: string }; resolve(status.loggedIn && status.email ? status.email + '\n' + (status.orgId ?? '') : null); } catch { resolve(null); }
   });
 });
