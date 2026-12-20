@@ -44,4 +44,15 @@ Part of that is a finding, not a fault. Per 100 person-years, Sonnet keeps 1.37 
 - **A fairer test is available.** This is written while 8 of the 12 Opus and Sonnet runs on seeds 4 and 5 are unfinished. The definitions above are now fixed; those worlds are the check. It is not perfectly blind: when this was written all of Haiku's runs on those seeds and four of Opus's six had finished, none of Sonnet's six had, and the top of each scale uses every finished core run.
 - p-values and intervals here are not corrected for the number of candidates tried (14 measures, 7 pillar versions).
 
+## The held-out check (added after seeds 4 and 5 finished)
+
+Definitions unchanged, 6 worlds per model, scripts as before:
+
+| Pillar on seeds 4 and 5 | Random | Grabbing | Haiku | Sonnet | Opus |
+| --- | --- | --- | --- | --- | --- |
+| Governance proposed | 3 | 0 | 15 | 0 | 63 |
+| Cooperation proposed | 41 | 0 | 9 | -2 | 41 |
+
+The order of the models holds. The plan's check still fails for both: on these worlds not one Sonnet rule took effect, and random residents match Opus on cooperation. The recommendation stands: governance as proposed, with the failure stated, and cooperation outside the ranking.
+
 The candidate numbers come from `.data/bench-build/metric-candidates.mjs` (local, not in the repository) on 102 finished runs.
