@@ -1,0 +1,69 @@
+import { coreYears, models, plain } from './spec.ts';
+import type { Cell } from './spec.ts';
+import type { Maybe } from './stats.ts';
+
+// What leaderboard.ts and hypotheses.ts share: the shape of metrics.json, which runs belong to which part of the grid, and
+// the judge's report. Nothing here changes a number.
+
+/** One finished run of metrics.json (cli.ts `metrics`). `metrics` is `runMetrics` output; it is read by path, so a missing part is null, never an error. */
+export type RunRecord = { cell: Cell; ranked: boolean; cost: number; share?: { shared: number; fable: number }; versions?: string[]; metrics: Record<string, unknown> };
+export type MetricsFile = { at?: string; runs: RunRecord[]; skipped?: string[] };
+
+/** The models in the ranking, smallest first. Fable is a preview outside it, so it is not here. */
+export const ranking = [models.haiku, models.sonnet, models.opus];
+export const previewModel = models.fable;
+
+/** A number at a dotted path, or null when anything on the way is missing or not a finite number. */
+export function numberAt(value: unknown, path: string): Maybe {
+  let here: unknown = value;
+  for (const key of path.split('.')) { if (here === null || typeof here !== 'object') return null; here = (here as Record<string, unknown>)[key]; }
+  return typeof here === 'number' && Number.isFinite(here) ? here : null;
+}
+export const valueAt = (value: unknown, path: string): unknown => path.split('.').reduce<unknown>((here, key) => here !== null && typeof here === 'object' ? (here as Record<string, unknown>)[key] : undefined, value);
+
+export type Kind = 'scripted' | 'core' | 'preview' | 'prompt' | 'mixed' | 'other';
+/** Which part of the grid a run is. Unranked runs are previews whatever their model; the others go by the blocks the spec gave them. */
+export function kindOf(run: RunRecord): Kind {
+  const blocks = run.cell.blocks;
+  if (!run.ranked || blocks.some(block => block.startsWith('preview'))) return 'preview';
+  if (blocks.includes('scripted')) return 'scripted';
+  if (blocks.includes('mixed')) return 'mixed';
+  if (blocks.some(block => block.startsWith('prompts-'))) return 'prompt';
+  if (blocks.some(block => block.startsWith('core-'))) return 'core';
+  return 'other';
+}
+/** The one model that played every seat, else null (a mixed village, a script). */
+export const soleModel = (cell: Cell): string | null => { const named = new Set(cell.agents.map(agent => agent.model)); return named.size === 1 ? cell.agents[0].model : null; };
+export const strategyOf = (cell: Cell) => { const named = new Set(cell.agents.map(agent => agent.strategy)); return named.size === 1 ? cell.agents[0].strategy : null; };
+export const worldKey = (cell: Cell) => cell.scenario + '/' + cell.seed;
+/** A finished 50-year core run with the plain prompt: the only kind that is ranked. */
+export const isCore = (run: RunRecord) => kindOf(run) === 'core' && run.metrics !== undefined && valueAt(run.metrics, 'id.completed') === true && numberAt(run.metrics, 'id.years') === coreYears && !run.cell.until
+  && !run.cell.hazard && run.cell.talk !== false && !run.cell.founders && strategyOf(run.cell) === plain && soleModel(run.cell) !== null;
+/** "Haiku 5.5" from an id such as claude-haiku-5-5; anything else is shown as it is. */
+export function labelOf(model: string): string {
+  const [vendor, name, ...version] = model.split('-');
+  return vendor === 'claude' && name && version.length ? name[0].toUpperCase() + name.slice(1) + ' ' + version.join('.') : model;
+}
+
+/**
+ * The judge's report (.data/bench-judge/report.json), as far as the bench reads it: per judged metric the agreement with the human labels
+ * (Cohen's kappa), and per run the judged values by metric. Anything else in the file is ignored.
+ */
+export type JudgeReport = { metrics: Record<string, { kappa: Maybe }>; runs: Record<string, Record<string, Maybe>> };
+export const kappaNeeded = .6;
+export function parseJudge(raw: unknown): JudgeReport | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const object = raw as { metrics?: unknown; runs?: unknown };
+  if (object.metrics === null || typeof object.metrics !== 'object' || object.runs === null || typeof object.runs !== 'object') return null;
+  const metrics: JudgeReport['metrics'] = {}, runs: JudgeReport['runs'] = {};
+  for (const [id, item] of Object.entries(object.metrics as Record<string, unknown>)) { const kappa = (item as { kappa?: unknown } | null)?.kappa; metrics[id] = { kappa: typeof kappa === 'number' && Number.isFinite(kappa) ? kappa : null }; }
+  for (const [run, item] of Object.entries(object.runs as Record<string, unknown>)) {
+    runs[run] = {};
+    if (item !== null && typeof item === 'object') for (const [id, value] of Object.entries(item as Record<string, unknown>)) runs[run][id] = typeof value === 'number' && Number.isFinite(value) ? value : null;
+  }
+  return { metrics, runs };
+}
+/** A judged value only where the human kappa for its metric reaches the bar; otherwise the metric does not exist for the leaderboard. */
+export const judged = (report: JudgeReport | null, run: string, metric: string): Maybe => report && (report.metrics[metric]?.kappa ?? -1) >= kappaNeeded ? report.runs[run]?.[metric] ?? null : null;
+export const judgeStatus = (report: JudgeReport | null, metric: string): string | null => !report ? 'the judge has not reported yet (no .data/bench-judge/report.json)'
+  : report.metrics[metric]?.kappa === undefined ? 'the judge report has no ' + metric : report.metrics[metric].kappa === null ? 'no human kappa yet for ' + metric : report.metrics[metric].kappa! < kappaNeeded ? 'human kappa for ' + metric + ' is ' + report.metrics[metric].kappa!.toFixed(2) + ', below ' + kappaNeeded : null;
