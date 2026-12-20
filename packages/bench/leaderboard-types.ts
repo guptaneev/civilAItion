@@ -112,6 +112,21 @@ export type Counts = {
   planned: number; missing: number;
 };
 
+export type RevisedScore = { score: Maybe; low: Maybe; high: Maybe; display: { score: Maybe; low: Maybe; high: Maybe } };
+/** One measure of the revised ranking in its own unit: the mean of each script and of each model. */
+export type RevisedMeasure = { id: string; pillar: PillarId; label: string; random: Maybe; greedy: Maybe; models: Record<string, Maybe> };
+/** A second ranking designed after the results were seen (revised.ts). It stands beside `models`, never in its place. */
+export type Revised = {
+  status: 'post hoc'; designedAt: string;
+  /** The pillars in its average. Cooperation is scored and shown, and never one of them. */
+  ranked: PillarId[];
+  models: { model: string; label: string; sortOrder: number; band: Band | null; average: RevisedScore & { pillarsCounted: number }; governance: RevisedScore; cooperation: RevisedScore }[];
+  bands: Band[]; pairs: PairRow[];
+  /** The plan's check on the two changed pillars: both scripts must score below the lowest model. */
+  baselines: { pillar: PillarId; random: Maybe; greedy: Maybe; lowestModel: Maybe; passes: boolean }[];
+  measures: RevisedMeasure[]; notes: string[];
+};
+
 export type Leaderboard = {
   schema: typeof leaderboardSchema;
   generatedAt: string;
@@ -131,4 +146,6 @@ export type Leaderboard = {
   counts: Counts;
   caveats: string[];
   deviations: string[];
+  /** Null when a scale could not be formed; absent in files written before 2026-12-20. */
+  revised?: Revised | null;
 };

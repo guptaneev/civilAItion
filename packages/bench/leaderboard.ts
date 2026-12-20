@@ -7,10 +7,12 @@ import { testHypotheses } from './hypotheses.ts';
 import { isCore, judgeStatus, judged, kindOf, labelOf, numberAt, parseJudge, previewModel, ranking, soleModel, valueAt, worldKey } from './leaderboard-data.ts';
 import type { JudgeReport, MetricsFile, RunRecord } from './leaderboard-data.ts';
 import { leaderboardSchema, pillarIds } from './leaderboard-types.ts';
-import type { Anchor, Band, Costs, CostBlock, CrossPlay, Direction, Leaderboard, Maybe, MetricScore, ModelRow, NotMeasured, PairRow, PillarId, PillarScore, Preview, PreviewRun, RunRow, ScenarioRow, Validity, ValidityRow } from './leaderboard-types.ts';
+import type { Anchor, Costs, CostBlock, CrossPlay, Direction, Leaderboard, Maybe, MetricScore, ModelRow, NotMeasured, PillarId, PillarScore, Preview, PreviewRun, RunRow, ScenarioRow, Validity, ValidityRow } from './leaderboard-types.ts';
+import { rankModels } from './rank.ts';
+import { buildRevised } from './revised.ts';
 import { assertClean, machineIdentity, scrub } from './scrub.ts';
 import { benchCells, coreYears, scenarioOrder } from './spec.ts';
-import { bootstrapMean, bootstrapSeed, holm, known, mean, paired, resamples, round } from './stats.ts';
+import { bootstrapMean, bootstrapSeed, known, mean, resamples, round } from './stats.ts';
 
 // The leaderboard: the numbers behind the public page, from .data/bench/metrics.json (cli.ts `metrics`) and, when it exists, the
 // judge's report. No model call, no network, nothing under .data/bench is written. Read docs/bench-results.md first.
@@ -195,18 +197,7 @@ export function buildLeaderboard(file: MetricsFile, options: Options = {}): Lead
   const averages = new Map(present.map(model => [model, cells.get(model)!.map(row => mean(common.map(pillar => row.pillars[pillar])))] as const));
   const averageOf = (model: string) => { const interval = bootstrapMean(averages.get(model)!); return { score: round(interval.estimate), low: round(interval.low), high: round(interval.high), display: { score: round(clamp(interval.estimate)), low: round(clamp(interval.low)), high: round(clamp(interval.high)) }, pillarsCounted: common.length }; };
 
-  // Paired differences between models, Holm over all pairs.
-  const rawPairs = present.flatMap((a, at) => present.slice(at + 1).map(b => ({ a, b, test: paired(averages.get(a)!, averages.get(b)!) })));
-  const adjusted = holm(rawPairs.map(pair => pair.test.p ?? 1));
-  const pairs: PairRow[] = rawPairs.map((pair, at) => ({ a: pair.a, b: pair.b, worlds: pair.test.worlds.length, difference: round(pair.test.estimate), low: round(pair.test.low), high: round(pair.test.high), p: round(pair.test.p, 5), pHolm: pair.test.p === null ? null : round(adjusted[at], 5), separable: pair.test.p !== null && adjusted[at] < .05 }));
-  const separable = (a: string, b: string) => pairs.some(pair => pair.separable && ((pair.a === a && pair.b === b) || (pair.a === b && pair.b === a)));
-  const order = [...present].sort((a, b) => (averageOf(b).score ?? -Infinity) - (averageOf(a).score ?? -Infinity) || (ranking.indexOf(a) - ranking.indexOf(b)));
-  // A band starts with its best model; the next models join it while they cannot be told apart from that one.
-  const bands: Band[] = [];
-  if (matched.length >= 2 && common.length) for (const model of order) {
-    const last = bands[bands.length - 1];
-    if (last && !separable(last.models[0], model)) last.models.push(model); else bands.push({ id: String.fromCharCode(65 + bands.length), label: 'Band ' + String.fromCharCode(65 + bands.length), models: [model] });
-  }
+  const { pairs, order, bands } = rankModels(present, averages, ranking);
 
   const rows: ModelRow[] = order.map((model, at) => {
     const own = [...byModel.get(model)!.values()].sort((a, b) => a.cell.id < b.cell.id ? -1 : 1), route = own[0].cell.agents[0].route === 'api' ? 'api' as const : 'plan' as const;
@@ -235,6 +226,7 @@ export function buildLeaderboard(file: MetricsFile, options: Options = {}): Lead
       : (verdict === 'passed' ? 'Passed' : 'FAILED') + ': a baseline is "low" when it scores below the lowest ranked model on the same measures. As scored: ' + say(asScored) + '. With the measures kept out put back (the plan\'s wording): ' + say(planLiteral) + '.',
     notes: ['The zero of every scale is the worse of the two scripts, so the worse script scores 0 on each measure by construction; the check is whether the better script, and the baselines on the pillar as a whole, stay below the models.', 'Random residents agree to about half of what they are offered and the engine collects the pledges and upkeep that follow, so its ratios look respectable (docs/bench-metrics.md). A model has to beat random on them; it is not a fault of the model that random does well.', 'No measure was redefined to change this result. The measures kept out of the pillars (shared rule count, peaceful succession) were kept out for the reasons in their definitions, and the plan\'s wording is shown above with them in.'] };
 
+  const scriptRuns = (script: string) => runs.filter(run => kindOf(run) === 'scripted' && run.cell.agents[0].model === script);
   const notMeasured: NotMeasured[] = [...notScored];
   for (const def of defs) {
     const anchor = anchors.find(item => item.metric === def.id)!;
@@ -271,6 +263,7 @@ export function buildLeaderboard(file: MetricsFile, options: Options = {}): Lead
     counts: { runsInFile: finished, ranked: runs.filter(run => run.ranked).length, unranked: runs.filter(run => !run.ranked).length, coreByModel: Object.fromEntries(ranking.map(model => [model, core.filter(run => soleModel(run.cell) === model).length])), matchedWorlds: matched.length, matchedKeys: matched,
       scripted: kinds('scripted'), prompts: kinds('prompt'), mixed: kinds('mixed'), other: kinds('other') + kinds('core') - core.length, planned, missing: Math.max(0, planned - finished) },
     caveats, deviations,
+    revised: buildRevised({ present, worlds: cells, common, core, scripted: { random: scriptRuns('random-legal'), greedy: scriptRuns('greedy') } }),
   };
 }
 
@@ -289,6 +282,6 @@ async function main() {
   assertClean(value, identity, 'The leaderboard');
   writeJson(out, value);
   const lines = board.models.map(model => model.label.padEnd(14) + (model.average.score === null ? '–' : model.average.score.toFixed(1)).padStart(6) + '  ' + (model.band?.label ?? 'no band'));
-  console.log(out + ' written: ' + board.counts.matchedWorlds + ' matched worlds, ' + board.counts.runsInFile + ' runs, judge ' + (judgeReport ? 'read' : 'not found') + '\n' + lines.join('\n') + '\nValidity: ' + board.validity.verdict + '. ' + board.hypotheses.map(item => item.id + ' ' + item.verdict).join(', '));
+  console.log(out + ' written: ' + board.counts.matchedWorlds + ' matched worlds, ' + board.counts.runsInFile + ' runs, judge ' + (judgeReport ? 'read' : 'not found') + '\n' + lines.join('\n') + (board.revised ? '\nRevised (post hoc):\n' + board.revised.models.map(model => model.label.padEnd(14) + (model.average.score?.toFixed(1) ?? '–').padStart(6) + '  ' + (model.band?.label ?? 'no band')).join('\n') : '') + '\nValidity: ' + board.validity.verdict + '. ' + board.hypotheses.map(item => item.id + ' ' + item.verdict).join(', '));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });

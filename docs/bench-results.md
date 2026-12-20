@@ -50,6 +50,15 @@ H1 to H6 carry the plan's wording. H1: Opus minus Haiku on the Governance pillar
 5. H5 uses a t interval over villages (two or three), not a bootstrap.
 6. Fable is a four-run preview outside the ranking.
 
+## The revised ranking (post hoc)
+
+`revised` in the output is a second ranking, **designed after the results were seen** and shown beside the original, which it does not change (`revised.ts`; reasons and held-out check in [bench-metric-proposal.md](bench-metric-proposal.md)).
+
+- **Governance** is the log of one plus the rules that took effect. Seat concentration is left out.
+- **Cooperation** is pledges kept and shared builds per 100 person-years. It is shown beside the random residents and is **not in the average**. A run in which no pledge fell due counts as 0.
+- Zero and 100 are set as in the original. The rule that drops a measure when a script matches a model's mean is not applied here, because it would hide the cooperation score it is meant to show.
+- The average, bands and pairs use the same code as the original (`rank.ts`). H1 still uses the original Governance pillar.
+
 ## Validity check
 
 The plan says scripted baselines must score low on cooperation and governance. A baseline passes a pillar if it scores below the lowest ranked model on the same measures; the output states each number, and the verdict is `passed` only if the pillars as scored and with the kept-out measures put back both pass. No definition was changed to alter the result.

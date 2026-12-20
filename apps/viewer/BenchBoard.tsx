@@ -100,12 +100,38 @@ function ValidityBox({ board }: { board: Leaderboard }) {
   </section>;
 }
 
+// ---------------------------------------------------------------- two rankings
+
+/** The ranking the plan set out beside the one designed after seeing the results. */
+function Rankings({ board }: { board: Leaderboard }) {
+  const revised = board.revised;
+  if (!revised) return null;
+  const original = [...board.models].sort((a, b) => a.sortOrder - b.sortOrder), random = (pillar: PillarId) => revised.baselines.find(item => item.pillar === pillar)!;
+  const cell = (value: Interval & { score: Maybe }) => <><span className="bn-score">{shown(value.score)}</span>{value.low !== null && value.high !== null && <small>{' (' + shown(value.low) + ' to ' + shown(value.high) + ')'}</small>}</>;
+  return <section className="bn-section" aria-labelledby="bn-r-h">
+    <h2 id="bn-r-h">Two rankings, side by side</h2>
+    <p className="bn-note">The original follows the plan written before the runs. The revised one changes how governance and cooperation are scored, and was designed after the results were seen. The 95% interval is in brackets.</p>
+    <div className="bn-scroll"><table className="bn-table" data-table="rankings">
+      <thead><tr><th scope="col">Model</th><th scope="col">Original <small>(planned)</small></th><th scope="col">Band</th><th scope="col">Revised <small>(post hoc)</small></th><th scope="col">Band</th></tr></thead>
+      <tbody>{original.map(model => { const other = revised.models.find(item => item.model === model.model); return <tr key={model.model} data-model={model.model}><th scope="row" data-label="Model">{model.label}</th>
+        <td data-label="Original (planned)">{cell(model.average)}</td><td data-label="Original band">{model.band?.label ?? '—'}</td>
+        <td data-label="Revised (post hoc)">{other ? cell(other.average) : '—'}</td><td data-label="Revised band">{other?.band?.label ?? '—'}</td></tr>; })}</tbody></table></div>
+    <p className="bn-note">Models in the same band cannot be told apart. Bands belong to one ranking and cannot be compared across the two.</p>
+    <h3>The two pillars that changed</h3>
+    <div className="bn-scroll"><table className="bn-table" data-table="revised-pillars">
+      <thead><tr><th scope="col">Residents</th><th scope="col">Governance <small>(ranked)</small></th><th scope="col">Cooperation <small>(not ranked)</small></th>{revised.measures.map(item => <th scope="col" key={item.id}>{item.label}</th>)}</tr></thead>
+      <tbody><tr><th scope="row" data-label="Residents">Random script</th><td data-label="Governance (ranked)">{shown(random('governance').random)}</td><td data-label="Cooperation (not ranked)">{shown(random('cooperation').random)}</td>{revised.measures.map(item => <td key={item.id} data-label={item.label}>{shown(item.random, 1)}</td>)}</tr>
+        {revised.models.map(model => <tr key={model.model}><th scope="row" data-label="Residents">{model.label}</th><td data-label="Governance (ranked)">{cell(model.governance)}</td><td data-label="Cooperation (not ranked)">{cell(model.cooperation)}</td>{revised.measures.map(item => <td key={item.id} data-label={item.label}>{shown(item.models[model.model] ?? null, 1)}</td>)}</tr>)}</tbody></table></div>
+    <ul className="bn-reasons">{revised.notes.map((note, index) => <li key={index}><p>{plain(note)}</p></li>)}</ul>
+  </section>;
+}
+
 // ---------------------------------------------------------------- the table
 
 function Table({ models, board }: { models: ModelRow[]; board: Leaderboard }) {
   const tied = board.bands.filter(band => band.models.length > 1);
   return <section className="bn-section" aria-labelledby="bn-table-h">
-    <h2 id="bn-table-h">Six pillars, with intervals</h2>
+    <h2 id="bn-table-h">{board.revised ? 'The original ranking: six pillars, with intervals' : 'Six pillars, with intervals'}</h2>
     <p className="bn-note">Scores run 0 (a scripted baseline) to 100 (the best run seen). Under each score is its 95% interval, over the matched worlds. The average is only a sorting aid: it is not a result and not a rank.</p>
     {tied.map(band => <p className="bn-note bn-tied" key={band.id}><strong>{band.label}:</strong> {band.models.map(id => namesOf(board).get(id) ?? id).join(', ')} cannot be told apart yet. With this few finished worlds, the differences between them are smaller than the uncertainty, so the order below is only the order of the averages.</p>)}
     <div className="bn-scroll"><table className="bn-table bn-board">
@@ -256,6 +282,7 @@ export function BenchBoard() {
       {!board && !error && <p className="pv-muted pv-center"><LoaderCircle className="spin" size={16}/> Loading the leaderboard…</p>}
       {board && <>
         <div className="bn-top"><Status board={board}/><ValidityBox board={board}/></div>
+        <Rankings board={board}/>
         {board.models.length ? <Table models={[...board.models].sort((a, b) => a.sortOrder - b.sortOrder)} board={board}/> : <p className="bn-empty-line">No model has enough finished runs to be listed yet.</p>}
         <Frontier models={board.models}/>
         <Hypotheses list={board.hypotheses}/>

@@ -291,3 +291,43 @@ test('the judge\'s own report is read in the leaderboard\'s terms: names, direct
   assert.equal(report.metrics.sayDoGap.kappa, .7);
   assert.equal(parseJudge(file(null))!.metrics.personaFidelity.kappa, null);
 });
+
+// The revised ranking (post hoc): the values it needs, with governance and cooperation set by hand.
+const decades = { '0': 10, '10': 20, '20': 20, '30': 20, '40': 20, '50': 20 };
+const revisedRuns = (kept: Record<string, number>) => [...scripts().map(run => { const random = run.cell.agents[0].model === 'random-legal'; (run.metrics.survival as Record<string, unknown>).populationByDecade = decades; Object.assign(run.metrics.cooperation as object, { pledgesDue: random ? 20 : 0, pledgesKept: random ? .9 : null, jointBuilds: random ? 3 : 0 }); return run; }),
+  ...grid(1, undefined, name => ({ 'survival.populationByDecade': decades, 'cooperation.pledgesDue': kept[name] * 2, 'cooperation.pledgesKept': kept[name] ? .5 : null, 'cooperation.jointBuilds': kept[name] / 4 }))];
+
+test('the revised ranking stands beside the original, which it does not change', () => {
+  const runs = revisedRuns({ [models.haiku]: 10, [models.sonnet]: 0, [models.opus]: 40 }), board = build(runs), revised = board.revised!;
+  assert.equal(revised.status, 'post hoc');
+  assert.match(revised.notes[0], /designed after the results were seen/);
+  // Cooperation is shown but never ranked; every other pillar the original counts still is.
+  assert.deepEqual(revised.ranked, ['survival', 'governance', 'agency', 'reliability']);
+  // Swinging cooperation moves its score and leaves the revised averages, bands and pairs where they were.
+  const other = build(revisedRuns({ [models.haiku]: 40, [models.sonnet]: 10, [models.opus]: 0 })).revised!;
+  assert.deepEqual(other.models.map(row => [row.model, row.average]), revised.models.map(row => [row.model, row.average]));
+  assert.deepEqual([other.bands, other.pairs], [revised.bands, revised.pairs]);
+  assert.notDeepEqual(other.models.map(row => row.cooperation.score), revised.models.map(row => row.cooperation.score));
+  // The original is the same with or without the values only the revised one reads, apart from the pledge share it scores itself.
+  const plainRuns = [...scripts(), ...grid(1)], extra = build([...scripts(), ...grid(1, undefined, () => ({ 'survival.populationByDecade': decades, 'cooperation.jointBuilds': 3 }))]);
+  assert.deepEqual([extra.models, extra.bands, extra.pairs], [build(plainRuns).models, build(plainRuns).bands, build(plainRuns).pairs]);
+});
+
+test('the revised measures: a log of rules that took effect, and no pledge due is none kept', () => {
+  const revised = build(revisedRuns({ [models.haiku]: 10, [models.sonnet]: 0, [models.opus]: 40 })).revised!, measure = (id: string) => revised.measures.find(item => item.id === id)!;
+  // 950 person-years: 10 to 20 people over the first decade, then 20.
+  assert.ok(Math.abs(measure('pledgesKeptRate').models[models.haiku]! - 10 / 9.5) < 1e-3);
+  assert.equal(measure('pledgesKeptRate').models[models.sonnet], 0);
+  assert.equal(measure('pledgesKeptRate').greedy, 0);
+  const runs = grid(1).filter(run => run.cell.agents[0].model === models.opus).map(run => (run.metrics.governance as Record<string, number>).compiledApplied), best = Math.log1p(Math.max(...grid(1).map(run => (run.metrics.governance as Record<string, number>).compiledApplied)));
+  const expected = runs.reduce((sum, value) => sum + Math.log1p(value) / best * 100, 0) / runs.length;
+  assert.ok(Math.abs(revised.models.find(row => row.model === models.opus)!.governance.score! - expected) < 1e-3);
+});
+
+test('the revised check fails when random residents beat a model, and there is no revised ranking without its measures', () => {
+  const revised = build(revisedRuns({ [models.haiku]: 10, [models.sonnet]: 0, [models.opus]: 40 })).revised!, cooperation = revised.baselines.find(item => item.pillar === 'cooperation')!;
+  assert.equal(cooperation.passes, false);
+  assert.ok(cooperation.random! > cooperation.lowestModel!);
+  assert.match(revised.notes.join(' '), /Cooperation fails the same check/);
+  assert.equal(build([...scripts(), ...grid(1)]).revised, null);
+});

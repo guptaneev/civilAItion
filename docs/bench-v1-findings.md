@@ -16,6 +16,19 @@ The order of Sonnet and Opus also depends on which pillars are counted: Opus lea
 
 **The validity check fails**: random residents score 51 on Cooperation (lowest model 28) and the grabbing script 36 on Governance (lowest model 32). See [bench-metric-proposal.md](bench-metric-proposal.md).
 
+### The revised ranking (post hoc)
+
+Designed after the results were seen, approved by the owner on 2026-12-20, and shown beside the original, which is unchanged ([bench-results.md](bench-results.md)).
+
+| | Original (planned) | Revised (post hoc) | Revised governance | Cooperation, not ranked |
+| --- | --- | --- | --- | --- |
+| Opus | 50.3 (45.0 to 55.6) | 52.1 (46.6 to 57.4) | 55 | 46 |
+| Sonnet | 52.2 (46.3 to 57.3) | 50.6 (46.0 to 55.4) | 1 | 0 |
+| Haiku | 39.8 (34.7 to 44.6) | 33.3 (30.0 to 36.5) | 13 | 12 |
+| Random residents | | | 3 | 41 |
+
+Opus and Sonnet swap places and still cannot be told apart (difference 1.4, -4.8 to 8.2). Haiku is lower in both, and in both that rests on Reliability: without it the revised gaps are 6.9 to Opus (0.0 to 14.2, p = 0.09) and 1.4 to Sonnet (-5.6 to 7.9). Governance still fails the check on scripted residents, narrowly: random residents score 3.1 and Sonnet 1.2.
+
 ## Hypotheses
 
 | | Claim | Computed verdict | Estimate (95% interval) | n | How to read it |

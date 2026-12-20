@@ -1,6 +1,6 @@
 # Proposal: the cooperation and governance measures
 
-Status: **proposed 2026-12-20, not applied.** The leaderboard still uses the definitions in [bench-results.md](bench-results.md). It waits for the owner's decision.
+Status: **items 1, 2 and 4 applied 2026-12-20, with the owner's approval**, as a second ranking beside the original (`packages/bench/revised.ts`, `revised` in the output). The original ranking and the hypothesis tests are unchanged. Item 3 (a zero for the judge measures) was not part of that decision and is not applied.
 
 ## The problem
 
