@@ -41,7 +41,7 @@ Part of that is a finding, not a fault. Per 100 person-years, Sonnet keeps 1.37 
 ## Reasons for caution
 
 - **These were chosen after seeing the results, and they favour Opus.** That is the main reason not to swap them in quietly.
-- **A fairer test is available.** This is written while most Opus and Sonnet runs on seeds 4 and 5 are unplayed. The definitions above are now fixed; those worlds are the check. It is not perfectly blind: Haiku's seeds 4 and 5 were finished, as were the first Opus ones, and the top of each scale uses every finished core run.
+- **A fairer test is available.** This is written while 8 of the 12 Opus and Sonnet runs on seeds 4 and 5 are unfinished. The definitions above are now fixed; those worlds are the check. It is not perfectly blind: when this was written all of Haiku's runs on those seeds and four of Opus's six had finished, none of Sonnet's six had, and the top of each scale uses every finished core run.
 - p-values and intervals here are not corrected for the number of candidates tried (14 measures, 7 pillar versions).
 
 The candidate numbers come from `.data/bench-build/metric-candidates.mjs` (local, not in the repository) on 102 finished runs.
