@@ -138,7 +138,7 @@ export function estimateText(directory: string, bench: string) {
   const all = readItems(directory), left = unjudged(directory, judgeModel, all), cap = capNow({ directory, bench }), lines: string[] = [];
   const row = (name: string, count: number, e: ReturnType<typeof estimateAll>) => name.padEnd(12) + String(count).padStart(7) + [e.input.expected, e.input.worst, e.output.expected, e.output.worst].map(value => String(value).padStart(12)).join('') + money(e.cost.expected).padStart(10) + money(e.cost.worst).padStart(10);
   lines.push('Prices: the list prices in packages/agency/claude-api.ts (read 2026-12-15 from the platform pricing page), at the Message Batches discount of 50%; ' + judgeModel + ' judges, ' + checkModel + ' re-judges a tenth.');
-  lines.push('Expected: 3.6 characters a token, a 90-token answer. Worst: 2.5 characters a token and the whole ' + maxTokens + '-token output cap. Items still to judge (' + left.length + ' of ' + all.length + ' sampled).', '');
+  lines.push('Expected: 3.6 characters a token, a 250-token answer. Worst: 2.5 characters a token and the whole ' + maxTokens + '-token output cap. Items still to judge (' + left.length + ' of ' + all.length + ' sampled).', '');
   lines.push('metric'.padEnd(12) + 'items'.padStart(7) + ['in exp', 'in worst', 'out exp', 'out worst'].map(name => name.padStart(12)).join('') + '$ exp'.padStart(10) + '$ worst'.padStart(10));
   for (const metric of metrics) { const own = left.filter(item => item.metric === metric); lines.push(row(metric, own.length, estimateAll(own, judgeModel))); }
   lines.push(row('total', left.length, estimateAll(left, judgeModel)));

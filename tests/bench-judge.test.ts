@@ -190,7 +190,7 @@ test('a crash between asking and recording never submits twice, and the cost is 
   for (const file of Object.values(judgePaths(directory))) if (existsSync(file) && statSync(file).isFile()) assert.ok(!readFileSync(file, 'utf8').includes('sk-ant-test-key'));
   // The estimate's worst case is never below what a call at its caps costs, and the expected case is half price.
   const one = estimateItem(items[0], models.sonnet);
-  assert.ok(one.cost.worst >= one.cost.expected && one.cost.expected < costOf({ input_tokens: one.input.expected, output_tokens: 90 }, models.sonnet) + 1);
+  assert.ok(one.cost.worst >= one.cost.expected && one.cost.expected < costOf({ input_tokens: one.input.expected, output_tokens: 250 }, models.sonnet) + 1);
 });
 
 test('Cohen\'s kappa, by hand', () => {

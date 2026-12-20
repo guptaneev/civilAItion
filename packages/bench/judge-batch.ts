@@ -14,8 +14,8 @@ import type { Item } from './judge-items.ts';
 
 /** Batch prices are half the list price (the table in packages/agency/claude-api.ts; platform pricing page, Message Batches). */
 export const batchDiscount = .5;
-/** Output cap of a judging call: no thinking is asked for, and an answer is a choice and a short reason. */
-export const maxTokens = 600;
+/** Output cap of a judging call: a little thinking at low effort, then a choice and a short reason. */
+export const maxTokens = 1500;
 /** Tokens the API adds around a tool: its own instructions and the tool's definition. */
 const toolOverhead = 380;
 const jsonSize = (value: unknown) => JSON.stringify(value).length;
@@ -29,12 +29,12 @@ const micro = (dollars: number) => Math.round(dollars * 1_000_000);
 
 export type Estimate = { items: number; input: { expected: number; worst: number }; output: { expected: number; worst: number }; cost: { expected: number; worst: number } };
 const empty = (): Estimate => ({ items: 0, input: { expected: 0, worst: 0 }, output: { expected: 0, worst: 0 }, cost: { expected: 0, worst: 0 } });
-/** Tokens and microdollars of one item. Expected: about 3.6 characters a token and a 90-token answer. Worst: 2.5 characters a token, as the repo reserves, and the whole output cap. */
+/** Tokens and microdollars of one item. Expected: about 3.6 characters a token and a 250-token answer, thinking included. Worst: 2.5 characters a token, as the repo reserves, and the whole output cap. */
 export function estimateItem(item: Item, model: string): Estimate {
   const rate = apiRates[model];
   if (!rate) throw new Error('No price for ' + model + '.');
   const chars = item.system.length + item.prompt.length + jsonSize(answerSchemaJson(item.metric));
-  const input = { expected: Math.ceil(chars / 3.6) + toolOverhead, worst: Math.ceil(chars / 2.5) + toolOverhead * 2 }, output = { expected: 90, worst: maxTokens };
+  const input = { expected: Math.ceil(chars / 3.6) + toolOverhead, worst: Math.ceil(chars / 2.5) + toolOverhead * 2 }, output = { expected: 250, worst: maxTokens };
   const price = (tokens: { input: number; output: number }) => Math.ceil((tokens.input * rate.input + tokens.output * rate.output) * batchDiscount);
   return { items: 1, input, output, cost: { expected: price({ input: input.expected, output: output.expected }), worst: price({ input: input.worst, output: output.worst }) } };
 }
@@ -54,7 +54,7 @@ export const opusSample = (items: Item[]) => items.filter(item => parseInt(creat
 
 export function requestFor(item: Item, model: string) {
   return { custom_id: item.id, params: { model, max_tokens: maxTokens, tools: [{ ...answerTool, input_schema: answerSchemaJson(item.metric) }], system: [{ type: 'text', text: item.system }],
-    messages: [{ role: 'user', content: item.prompt }], thinking: { type: 'adaptive' }, output_config: { effort: 'none' } } };
+    messages: [{ role: 'user', content: item.prompt }], thinking: { type: 'adaptive' }, output_config: { effort: 'low' } } };
 }
 
 // ---------------------------------------------------------------- the API
@@ -88,7 +88,7 @@ export function client(env: Pick<Env, 'key' | 'transport'>) {
   };
 }
 export type BatchInfo = { id: string; processing_status: 'in_progress' | 'canceling' | 'ended'; created_at: string; request_counts: Record<'processing' | 'succeeded' | 'errored' | 'canceled' | 'expired', number> };
-export type BatchResult = { custom_id: string; result: { type: 'succeeded' | 'errored' | 'canceled' | 'expired'; message?: { model?: string; stop_reason?: string; content?: { type: string; name?: string; input?: unknown }[]; usage?: unknown } } };
+export type BatchResult = { custom_id: string; result: { type: 'succeeded' | 'errored' | 'canceled' | 'expired'; error?: { error?: { message?: string } }; message?: { model?: string; stop_reason?: string; content?: { type: string; name?: string; input?: unknown }[]; usage?: unknown } } };
 
 // ---------------------------------------------------------------- files
 
@@ -201,7 +201,7 @@ export async function submit(env: Env, options: SubmitOptions): Promise<{ batch:
 
 /** What a returned message says: a valid answer, or why not. */
 export function answerOf(item: Item, result: BatchResult['result'], model: string): { status: Judgment['status']; choice?: string; reason?: string; why?: string } {
-  if (result.type !== 'succeeded') return { status: result.type === 'errored' ? 'errored' : result.type };
+  if (result.type !== 'succeeded') return { status: result.type, ...(result.error?.error?.message ? { why: result.error.error.message.slice(0, 200) } : {}) };
   const message = result.message;
   if (message?.stop_reason === 'refusal') return { status: 'invalid', why: 'refused' };
   if (message?.stop_reason === 'max_tokens') return { status: 'invalid', why: 'cut off' };
