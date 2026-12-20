@@ -39,7 +39,7 @@ export const worldKey = (cell: Cell) => cell.scenario + '/' + cell.seed;
 /** A finished 50-year core run with the plain prompt: the only kind that is ranked. */
 export const isCore = (run: RunRecord) => kindOf(run) === 'core' && run.metrics !== undefined && valueAt(run.metrics, 'id.completed') === true && numberAt(run.metrics, 'id.years') === coreYears && !run.cell.until
   && !run.cell.hazard && run.cell.talk !== false && !run.cell.founders && strategyOf(run.cell) === plain && soleModel(run.cell) !== null;
-/** "Haiku 5.5" from an id such as claude-haiku-5-5; anything else is shown as it is. */
+/** "Haiku 5.5" from a model id; anything else is shown as it is. */
 export function labelOf(model: string): string {
   const [vendor, name, ...version] = model.split('-');
   return vendor === 'claude' && name && version.length ? name[0].toUpperCase() + name.slice(1) + ' ' + version.join('.') : model;

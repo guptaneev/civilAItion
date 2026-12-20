@@ -24,6 +24,9 @@ import { ensureSession } from './gallery.ts';
 import { isPublic, staticSite } from './api.ts';
 import { StaticOnlyPage } from './StaticNotice.tsx';
 
+// The bench pages (local server with CIVIL_BENCH=1) load only when asked for, and the static gallery never routes to them.
+const BenchPages = lazy(() => import('./BenchRoutes.tsx'));
+
 const MapView = lazy(() => import('./Map.tsx'));
 type Dialog = 'new' | 'variant' | 'provider' | 'fork' | 'event' | null;
 const speeds = [{ title: '0.5×', ms: 2500 }, { title: '1×', ms: 1250 }, { title: '2×', ms: 650 }, { title: '4×', ms: 325 }];
@@ -382,6 +385,7 @@ function FullRoot() {
   const route = useRoute();
   if (route.page === 'run') return <RunPage key={route.id} id={route.id}/>;
   if (route.page === 'create') return <CreatePage/>;
+  if (route.page === 'bench' || route.page === 'bench-model' || route.page === 'bench-compare') return <Suspense fallback={null}><BenchPages route={route}/></Suspense>;
   if (route.page === 'studio') {
     // Opening a run in the studio from a run page: the studio opens the run this tab last had open.
     if (route.id) { try { sessionStorage.setItem('civil:save', route.id); } catch { /* The studio opens its default run. */ } }

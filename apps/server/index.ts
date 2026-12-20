@@ -13,7 +13,9 @@ import type { PlanOptions } from '../../packages/agency/claude-plan.ts';
 import type { ApiOptions } from '../../packages/agency/claude-api.ts';
 import { runProviderSmoke } from './smoke.ts';
 import { emergentProtocol, recordingsDirectory, Simulation } from './simulation.ts';
-import { registerSettlementReads } from './settlement.ts';
+import { registerSettlementReads, SettlementRunner } from './settlement.ts';
+import { registerBenchRoutes } from '../../packages/bench/compare-routes.ts';
+import type { BenchRoutes } from '../../packages/bench/compare-routes.ts';
 import { forkChangeSchema, settlementSceneLimit, settlementSetupSchema } from '../../packages/contracts/settlement.ts';
 import type { FoundersResponse, ScenariosResponse } from '../../packages/contracts/settlement.ts';
 import { scenarios } from '../../packages/scenarios/settlement-scenarios.ts';
@@ -49,13 +51,17 @@ const publicHeaders = (https: boolean) => ({
  */
 export type PublicOptions = { origin: string; limits?: Partial<PublicLimits>; trustProxy?: boolean; recordings?: string };
 
-export function buildServer(options: { database?: string; port?: number; uiPort?: number; transport?: typeof fetch; envKey?: string; clock?: () => number; fixtures?: boolean; public?: PublicOptions; recordings?: string; plan?: PlanOptions; anthropic?: ApiOptions } = {}) {
+/** The bench pages are off unless `CIVIL_BENCH=1` (local mode only; the public mode refuses them). */
+export const benchRequested = (env: NodeJS.ProcessEnv = process.env) => env.CIVIL_BENCH === '1';
+
+export function buildServer(options: { bench?: Omit<BenchRoutes, 'runnerFor'>; database?: string; port?: number; uiPort?: number; transport?: typeof fetch; envKey?: string; clock?: () => number; fixtures?: boolean; public?: PublicOptions; recordings?: string; plan?: PlanOptions; anthropic?: ApiOptions } = {}) {
   const port = options.port ?? Number(process.env.CIVIL_PORT ?? 4310), uiPort = options.uiPort;
   const open = options.public ?? null;
   if (open && options.envKey !== undefined) throw new Error('A public server never takes a server-side key.');
   if (open && options.plan) throw new Error('A public server never uses this machine\'s Claude plan.');
   if (open && options.anthropic) throw new Error('A public server never takes a Claude API key.');
   if (open && options.fixtures) throw new Error('A public server never serves fixtures.');
+  if (open && options.bench) throw new Error('A public server never serves the bench pages.');
   const publicOrigin = open ? new URL(open.origin).origin : null;
   const hosts = open ? new Set([new URL(open.origin).host])
     : new Set([String(port), ...(uiPort ? [String(uiPort)] : [])].flatMap(port => ['127.0.0.1:' + port, 'localhost:' + port, '[::1]:' + port]));
@@ -249,6 +255,8 @@ export function buildServer(options: { database?: string; port?: number; uiPort?
   });
   // Stream D read routes (codex, beats, live feed, laws inventory, scenario options): apps/server/settlement.ts.
   registerSettlementReads(app, api, simulation.settlement, settlementRun);
+  // The bench pages read finished bench runs, read-only, from files of their own; the runner is only asked to read.
+  if (options.bench) registerBenchRoutes(app, api, { ...options.bench, runnerFor: benchStore => new SettlementRunner(benchStore, provider) });
   app.get(api + '/saves/:id/fork-options', async request => simulation.settlement.forkOptions(settlementRun(uriParams.parse(request.params).id), sceneOf(request.query).at));
   post('/saves/:id/forks/settlement', command.extend({ at: revision, label: z.string().trim().min(1).max(80), mode: z.enum(['scripted', 'live']), change: forkChangeSchema }),
     (input, id, request) => {
@@ -417,7 +425,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log('civilAItion (public mode, no server key) listening on ' + config.listen + ':' + port + ' for ' + config.origin);
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
   } else {
-    const { app, port } = buildServer({ envKey: process.env.OPENAI_API_KEY, recordings: recordingsDirectory });
+    const { app, port } = buildServer({ envKey: process.env.OPENAI_API_KEY, recordings: recordingsDirectory, ...benchRequested() ? { bench: {} } : {} });
     await app.listen({ host: '127.0.0.1', port });
     console.log('civilAItion running at http://127.0.0.1:' + port);
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
