@@ -51,8 +51,23 @@ export function labelOf(model: string): string {
  */
 export type JudgeReport = { metrics: Record<string, { kappa: Maybe }>; runs: Record<string, Record<string, Maybe>> };
 export const kappaNeeded = .6;
+/** What judge.ts `report` writes, as far as it is read here. */
+type JudgeFile = { runs: { cell: string; metrics?: Record<string, { mean?: unknown; thin?: unknown } | undefined> }[]; calibration?: Record<string, { kappa?: unknown } | undefined> };
+/** The judge's names for its measures, and the leaderboard's. The judge's coherence is the share of turns that contradict; the leaderboard's is the share that do not. */
+const judgeNames = [['persona', 'personaFidelity', false], ['saydo', 'sayDoGap', false], ['coherence', 'coherence', true], ['citation', 'institutionalCitation', false]] as const;
+/** judge.ts's report in the leaderboard's terms. The kappa is the one against people, never the one between two judges; a run with too few judged items has no value. */
+function fromJudge(file: JudgeFile): JudgeReport {
+  const finite = (value: unknown): Maybe => typeof value === 'number' && Number.isFinite(value) ? value : null, metrics: JudgeReport['metrics'] = {}, runs: JudgeReport['runs'] = {};
+  for (const [from, to] of judgeNames) metrics[to] = { kappa: finite(file.calibration?.[from]?.kappa) };
+  for (const run of file.runs) {
+    runs[run.cell] = {};
+    for (const [from, to, flip] of judgeNames) { const item = run.metrics?.[from], mean = item?.thin === false ? finite(item.mean) : null; runs[run.cell][to] = mean !== null && flip ? 1 - mean : mean; }
+  }
+  return { metrics, runs };
+}
 export function parseJudge(raw: unknown): JudgeReport | null {
   if (raw === null || typeof raw !== 'object') return null;
+  if (Array.isArray((raw as { runs?: unknown }).runs)) return fromJudge(raw as JudgeFile);
   const object = raw as { metrics?: unknown; runs?: unknown };
   if (object.metrics === null || typeof object.metrics !== 'object' || object.runs === null || typeof object.runs !== 'object') return null;
   const metrics: JudgeReport['metrics'] = {}, runs: JudgeReport['runs'] = {};

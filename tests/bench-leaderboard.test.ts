@@ -281,3 +281,13 @@ test('the validity check reports a script that scores high, and does not redefin
   assert.match(board.validity.statement, /^FAILED/);
   assert.ok(board.validity.metrics!.some(item => item.metric === 'jointBuildShare' && item.kept && (item.random ?? 0) > 90));
 });
+
+test('the judge\'s own report is read in the leaderboard\'s terms: names, direction, thin runs and only the human kappa', () => {
+  const run = (cell: string, mean: number, thin = false) => ({ cell, metrics: Object.fromEntries(['persona', 'saydo', 'coherence', 'citation'].map(metric => [metric, { mean, n: thin ? 1 : 8, items: 8, thin }])) });
+  const file = (kappa: number | null) => ({ version: 1, runs: [run('a', .25), run('b', .25, true)], calibration: Object.fromEntries(['persona', 'saydo', 'coherence', 'citation'].map(metric => [metric, { n: 40, kappa, pass: null }])), rejudged: { persona: { n: 60, kappa: .9 } } });
+  const report = parseJudge(file(.7))!;
+  assert.deepEqual(report.runs.a, { personaFidelity: .25, sayDoGap: .25, coherence: .75, institutionalCitation: .25 });
+  assert.deepEqual(report.runs.b, { personaFidelity: null, sayDoGap: null, coherence: null, institutionalCitation: null });
+  assert.equal(report.metrics.sayDoGap.kappa, .7);
+  assert.equal(parseJudge(file(null))!.metrics.personaFidelity.kappa, null);
+});
