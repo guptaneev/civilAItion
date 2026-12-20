@@ -8,7 +8,7 @@ import type { PlanFailure, PlanOutcome, PlanRequest, PlanUsage } from './claude-
 // against the schema, with the problems sent back for another try. The API's own strict output refuses these schemas as too
 // large a grammar. Local studies only: the public server refuses it.
 
-const endpoint = 'https://api.anthropic.com/v1/messages', version = '2026-10-21';
+export const endpoint = 'https://api.anthropic.com/v1/messages', version = '2026-10-21';
 /** The output cap of the plan route (CLAUDE_CODE_MAX_OUTPUT_TOKENS), thinking included. */
 export const apiMaxOutput = 16_000;
 
