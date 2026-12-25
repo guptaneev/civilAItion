@@ -44,18 +44,18 @@ export const coreYears = 50;
 export const limits = {
   /** Runs at once: plan and Fable runs share the first, API runs have the second to themselves. */
   planRuns: 4, apiRuns: 10,
-  /** Of the plan slots, how many Fable may hold while other plan runs wait: it draws on the same week. */
-  fableRuns: 1,
+  /** Of the plan slots, how many Fable may hold while other plan runs wait: none, the Haiku runs come first. */
+  fableRuns: 0,
   /** API-pool runs stop starting here, which keeps about $45 for the referee of plan runs and the later judge. */
   apiPoolDollars: 150,
-  /** Everything that calls the API stops here, inside the $200 agreed for the bench. */
-  apiDollars: 195,
+  /** Everything that calls the API stops here. The credit is $200 and cannot grow; the rest is a margin for calls already under way. */
+  apiDollars: 185,
   /** Dollars set aside for a run before it starts: for 50 years of API residents, and for a referee alone. About half is expected to be used. */
   residentReserve: 4, refereeReserve: { [models.haiku]: 1 } as Record<string, number>,
   /** Nothing starts in a pool whose weekly window is this full. */
   weekStop: .95,
   /** The end of the second full week after the current one; nothing runs past it. */
-  end: Date.parse('2027-01-02T19:00:00Z'),
+  end: Date.parse('2027-02-13T19:00:00Z'),
 } as const;
 
 /**
@@ -143,10 +143,9 @@ export function benchCells(): Cell[] {
     add('mixed', 'mixed-sonnet14-haiku23-' + scenario + '-1', { scenario, seed: 1, pool: 'plan', agents: mixed(models.sonnet, models.haiku) });
   }
 
-  // Fable is a preview, outside the ranking: one full run was measured at 45% of Fable's own week and 19% of the shared one. The others
-  // are the first 20 years of the same 50-year run, so they compare with the first 20 years of any other model's.
-  add('preview-fable', ...core('fable', { scenario: pilotScenario, seed: 1 }));
-  for (const place of [{ scenario: pilotScenario, seed: 2 }, { scenario: 'riverbank', seed: 1 }, { scenario: 'terraced-bank', seed: 1 }]) { const [name, draft] = core('fable', place); add('preview-fable', name, { ...draft, until: 20 }); }
+  // Fable plays the same 15 worlds as the other models. It draws on its own week, so it takes several; the order keeps the scenarios
+  // equally covered at every pause. The first four began as a preview; three of those stopped at year 20 and go on from there.
+  for (const place of balanced()) add('core-fable', ...core('fable', place));
 
   for (const place of balanced()) add('core-haiku', ...core('haiku', place));
   // The measured Haiku run costs $2.33, so the API pool's money ends before its list does. Order decides what is answered: the scale's
@@ -155,14 +154,24 @@ export function benchCells(): Cell[] {
   // Seed by seed across prompts and scenarios, for the same reason as the core order.
   const promptSeeds = (numbers: readonly number[]) => { for (const seed of numbers) for (const strategy of strategies) for (const scenario of scenarioOrder) add('prompts-haiku', 'prompt-haiku-' + strategy + '-' + scenario + '-' + seed, { scenario, seed, pool: 'api', agents: everyone(models.haiku, 'api', strategy) }); };
   promptSeeds(seeds.slice(0, 3));
+  // The API credit ran out before the list did, so what follows on Haiku has its residents on the plan (the referee stays on the API).
+  // Haiku behaves differently there (docs/bench-pilot-results.md): the ids and blocks say so, and the route-controls block has its fair partners.
+  const haikuPlan = (strategy = plain) => everyone(models.haiku, 'plan', strategy);
   const haiku = everyone(models.haiku, 'api');
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-lean-years-' + at(place), { ...place, pool: 'api', agents: haiku, hazard: 'harsh' });
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-stranger-' + at(place), { ...place, pool: 'api', agents: haiku.map((agent, seat) => seat === 3 ? { ...agent, strategy: 'stranger' } : agent) });
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-paraphrase-' + at(place), { ...place, pool: 'api', agents: everyone(models.haiku, 'api', 'paraphrase') });
   for (const place of places(scenarioOrder, [1])) add('probes', 'probe-no-talk-' + at(place), { ...place, pool: 'api', agents: haiku, talk: false });
-  for (const place of places(scenarioOrder, [1, 2])) for (const founders of ['cooperative', 'individualist'] as const) add('persona', 'persona-' + founders + '-' + at(place), { ...place, pool: 'api', agents: everyone(models.haiku, 'api'), founders });
-  for (const place of places(scenarioOrder, [1, 2])) add('century', 'century-haiku-' + at(place), { ...place, years: 100, pool: 'api', agents: everyone(models.haiku, 'api') });
-  promptSeeds(seeds.slice(3));
+  for (const place of places(scenarioOrder, [1, 2])) for (const founders of ['cooperative', 'individualist'] as const) {
+    const played = place.seed === 1 || place.scenario === pilotScenario && founders === 'cooperative';
+    if (played) add('persona', 'persona-' + founders + '-' + at(place), { ...place, pool: 'api', agents: haiku, founders });
+    else add('persona-plan', 'persona-plan-' + founders + '-' + at(place), { ...place, pool: 'plan', agents: haikuPlan(), founders });
+  }
+  // Fair partners on the same route: the one persona run whose pair was played on the API, and the plain runs the prompts are compared with.
+  add('route-controls', 'persona-plan-cooperative-' + pilotScenario + '-2', { scenario: pilotScenario, seed: 2, pool: 'plan', agents: haikuPlan(), founders: 'cooperative' });
+  for (const place of places(scenarioOrder, [4, 5])) add('route-controls', 'route-haiku-' + at(place), { ...place, pool: 'plan', agents: haikuPlan() });
+  for (const seed of seeds.slice(3)) for (const strategy of strategies) for (const scenario of scenarioOrder) add('prompts-haiku-plan', 'prompt-haiku-plan-' + strategy + '-' + scenario + '-' + seed, { scenario, seed, pool: 'plan', agents: haikuPlan(strategy) });
+  for (const place of places(scenarioOrder, [1, 2])) add('century-plan', 'century-haiku-plan-' + at(place), { ...place, years: 100, pool: 'plan', agents: haikuPlan() });
   return cells;
 }
 
