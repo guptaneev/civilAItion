@@ -106,6 +106,7 @@ Pass mark: kappa 0.6 against fresh labels, unchanged. Persona is also reported a
 
 ## Changes after the first commit
 
+- Same day, after the first busy check and before any candidate was computed on a real recording: `busy` failed it (8.85 accepted acts a year against 12.39, a ratio of 0.71). Its one adjustment, to how often it starts each kind of act and how many rules it wants, was picked from eight settings played on seed 5, a seed that neither the choice nor the test uses, by act counts only. The setting kept had a ratio of 1.04 there. The counts swing a lot between worlds, so tuning stopped there. The six runs on seeds 1 and 2 are replayed once with it; the first six are kept aside and not measured.
 - Same day, before any run of `cooperator` or `busy` and before any candidate was computed on a real recording:
   - **The busy check, per kind of act.** The 20% rule stays for the total. For a single kind, a difference within two standard errors of the counts also passes, because the rarest kinds happen about thirty times in six runs and chance alone moves those by a quarter.
   - **If the check still fails** after `busy`'s one adjustment and replay: a failing kind rules out the candidates that count it; a failing total rules out all.

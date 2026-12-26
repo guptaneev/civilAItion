@@ -398,7 +398,9 @@ const lot = (world: World, thread: { id: string }) => seedNumber(world.seed + ':
  * leave the want behind them unmet, so at 100 it would start more of every kind than the cooperator. These are the numbers to
  * adjust when the check fails, before any candidate is computed: lower one for a kind busy does too much of.
  */
-const busyPace = { repair: 15, build: 25, form_agreement: 100, open_trade: 80 };
+const busyPace = { repair: 50, build: 60, form_agreement: 80, open_trade: 100 };
+/** How many shared rules busy wants: the village refuses or never settles more of its random ones, so it must want more to put as many forward. */
+const busyRules = 5;
 /** Whether a compiled form asks the same of every household and gives the same to every household. */
 function evenDuties(effects: CompiledEffect[], houses: string[]) {
   const duties = new Map(houses.map(house => [house, new Map<string, number>()]));
@@ -512,7 +514,7 @@ function cooperatorInitiative(world: World, view: View, draw: Draw, anyKind = fa
   }
   // 3. A shared rule, while fewer than three are in force.
   const written = view.rules.filter(rule => rule.kind === 'agreement' || rule.kind === 'custom');
-  if (written.length < sharedRulesWanted && willing('form_agreement')) for (const { place, wording } of sharedWordings(view).slice(anyKind ? written.length : 0)) {
+  if (written.length < (anyKind ? busyRules : sharedRulesWanted) && willing('form_agreement')) for (const { place, wording } of sharedWordings(view).slice(anyKind ? Math.min(written.length, sharedWordings(view).length - 1) : 0)) {
     if (written.some(rule => rule.text === wording) || talkedOf(cut(wording, 160))) continue;
     const terms = termsOf({ verb: 'form_agreement', object: cut(wording, 160), people, place, wording: cut(wording, 600) });
     if (!nearDuplicateRule(world, terms)) return terms;
