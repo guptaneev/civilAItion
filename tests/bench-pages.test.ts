@@ -131,3 +131,41 @@ test('a model is found by its short name, its id or its display name, and the fi
   assert.equal(measureName('populationAt20'), 'Population at year 20');
   assert.equal(measureName('somethingNewAt5'), 'Something new at5');
 });
+
+test('a reader\'s weights: the chosen ones give the file\'s own scores and order, others are worked out the same way', async () => {
+  const { bestPillars, orderBy, worldScore } = await import('../apps/viewer/bench.ts');
+  const { sampleBest } = await import('./fixtures/bench-best-sample.ts');
+  const close = (value: number | null | undefined, wanted: number) => assert.ok(typeof value === 'number' && Math.abs(value - wanted) < .001, value + ' is not ' + wanted);
+  const chosen = orderBy(sampleBest, sampleBest.weights);
+  assert.deepEqual(chosen.map(row => [row.model, row.place, row.worlds]), sampleBest.models.map((row, index) => [row.model, index + 1, row.worlds]));
+  chosen.forEach((row, index) => close(row.score, sampleBest.models[index].score!));
+  const equal = { survival: 1, cooperation: 1, governance: 1, agency: 1, reliability: 1 }, check = sampleBest.checks.find(item => item.id === 'equal')!;
+  for (const row of orderBy(sampleBest, equal)) close(row.score, check.scores[row.model]!);
+  // Only the proportions count, and the order can change.
+  const only = (pillar: string, weight = 1) => Object.fromEntries(bestPillars.map(id => [id, id === pillar ? weight : 0])) as typeof equal;
+  assert.deepEqual(orderBy(sampleBest, only('reliability')).map(row => row.model), ['beta', 'gamma', 'alpha']);
+  assert.deepEqual(orderBy(sampleBest, only('reliability', 70)).map(row => row.score), orderBy(sampleBest, only('reliability')).map(row => row.score));
+  assert.deepEqual(orderBy(sampleBest, only('cooperation')).map(row => [row.model, row.place]), [['alpha', 1], ['gamma', 2], ['beta', 2]], 'equal scores share a place');
+  // A missing pillar gives its weight to the others; so does one that is not counted. No weight at all is no score, not 0.
+  const pillars = { survival: 80, cooperation: 40, governance: null, agency: null, reliability: null };
+  assert.equal(worldScore(pillars, { ...equal, survival: 3 }), 70);
+  assert.equal(worldScore(pillars, equal, ['survival']), 40);
+  assert.equal(worldScore(pillars, only('governance')), null);
+  assert.deepEqual(orderBy(sampleBest, only('')).map(row => [row.score, row.place]), [[null, null], [null, null], [null, null]]);
+  assert.equal(orderBy(sampleBest, only('governance'))[0].worlds, 14);
+});
+
+test('a judged number is not validated until the file says its question passed, and old files are told from new ones', async () => {
+  const { bestControl, candidateFate, hasBest, notValidated } = await import('../apps/viewer/bench-text.ts');
+  const { oldBoard, sampleBest, sampleBoard } = await import('./fixtures/bench-best-sample.ts');
+  const board = sampleBoard();
+  assert.equal(notValidated(board, 'sayDoGap'), true);
+  assert.equal(notValidated(board, 'coherence'), true, 'a question the file does not mention has not passed');
+  assert.equal(notValidated(board, 'populationEnd'), false);
+  assert.equal(notValidated({ anchors: board.anchors.map(anchor => ({ ...anchor, bestRun: 'some-run' })) }, 'sayDoGap'), false);
+  assert.deepEqual([hasBest(oldBoard()), hasBest(board), hasBest({ best: null })], [false, true, true]);
+  const [chosen, other] = sampleBest.candidates;
+  assert.equal(bestControl(chosen), .4, 'the held-out worlds count too, the cooperating script does not');
+  assert.deepEqual([candidateFate(chosen), candidateFate({ ...chosen, passed: false }), candidateFate({ ...chosen, passed: null })], ['Chosen, passed the held-out test', 'Chosen, failed the held-out test', 'Chosen, not tested yet']);
+  assert.equal(candidateFate(other), 'Did not tell the scripts apart');
+});

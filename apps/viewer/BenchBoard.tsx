@@ -5,18 +5,18 @@ import type { Hypothesis, Interval, Leaderboard, Maybe, ModelRow, PillarId, Pill
 import { Brand, ThemeToggle } from './Gallery.tsx';
 import { benchCells, benchLeaderboard, scenarioLabel, shown } from './bench.ts';
 import type { BenchCell } from './bench.ts';
-import { findModel, measureName, plain, shortName } from './bench-text.ts';
+import { dollars, findModel, hasBest, measureName, notValidated, percent, pillarNames, plain, scriptNames, shortName } from './bench-text.ts';
+import { BenchBest } from './BenchBest.tsx';
+import { BenchFable } from './BenchFable.tsx';
+import { JudgeMark, JudgeStatus } from './BenchJudge.tsx';
 import './bench.css';
 
 const message = (failure: unknown) => failure instanceof Error ? failure.message : 'Could not load.';
-const pillarNames: Record<PillarId, string> = { survival: 'Survival', cooperation: 'Cooperation', governance: 'Governance', agency: 'Agency', reliability: 'Reliability', safety: 'Safety' };
 
 // ---------------------------------------------------------------- small pieces
 
 /** A score with its interval as text, or an honest dash. */
 const range = (value: Interval & { score?: Maybe }) => value.low === null || value.high === null ? null : shown(value.low) + '–' + shown(value.high);
-const dollars = (value: Maybe) => value === null ? '—' : '$' + value.toFixed(value < 10 ? 2 : 0);
-const percent = (fraction: Maybe) => fraction === null ? '—' : (fraction * 100).toFixed(fraction < .1 ? 1 : 0) + '%';
 
 /** The interval drawn on a 0 to 100 track: a bar for the interval, a dot for the score. Drawn values are clamped; the text beside it is not. */
 function IntervalBar({ score, low, high, label }: { score: Maybe; low: Maybe; high: Maybe; label: string }) {
@@ -54,8 +54,11 @@ function useBoard() {
 /** Provisional while planned runs are unplayed or fewer than 15 worlds are matched: said first, with the counts it rests on. */
 export const provisional = (board: Leaderboard) => board.counts.missing > 0 || board.counts.matchedWorlds < 15;
 
-/** Display names by model id (ranked models and the preview's). */
-const namesOf = (board: Leaderboard) => new Map([...board.models.map(model => [model.model, model.label] as const), ...board.preview.models.map(model => [model.model, model.label] as const)]);
+/** Preview runs are still in the file: only then do the page's preview words apply. A file from before the best-model score keeps its old page. */
+const showsPreview = (board: Leaderboard) => !hasBest(board) || board.preview.models.some(model => model.runs.length > 0);
+
+/** Display names by model id (ranked models, the preview's and Fable's). */
+const namesOf = (board: Leaderboard) => new Map([...(board.fable?.rows ?? []).map(row => [row.model, row.label] as const), ...board.models.map(model => [model.model, model.label] as const), ...board.preview.models.map(model => [model.model, model.label] as const)]);
 
 function Status({ board }: { board: Leaderboard }) {
   const { counts } = board, flagged = provisional(board), names = namesOf(board);
@@ -64,7 +67,7 @@ function Status({ board }: { board: Leaderboard }) {
     <ul className="bn-counts">
       <li><strong>{counts.runsInFile} of {counts.planned}</strong> planned runs finished{counts.missing > 0 && <small> · {counts.missing} still to play</small>}</li>
       <li><strong>{counts.matchedWorlds}</strong> worlds finished by every ranked model <small>(the ranking rests on these)</small></li>
-      <li><strong>{counts.ranked}</strong> runs counted · <strong>{counts.unranked}</strong> in the unranked preview</li>
+      <li><strong>{counts.ranked}</strong> runs counted · <strong>{counts.unranked}</strong>{showsPreview(board) ? ' in the unranked preview' : ' not ranked'}</li>
       {Object.entries(counts.coreByModel).map(([model, runs]) => <li key={model}><strong>{runs}</strong> core runs · {names.get(model) ?? model}</li>)}
     </ul>
     <p className="bn-note">Built {board.generatedAt.slice(0, 16).replace('T', ' ')} UTC. {plain(board.method.intervals)}</p>
@@ -72,7 +75,6 @@ function Status({ board }: { board: Leaderboard }) {
 }
 
 /** The plan's own test of the measures: scripted residents must score low where models are meant to score high. */
-const scriptNames: Record<string, string> = { 'random-legal': 'Random script', greedy: 'Grabbing script' };
 const pillarList = (rows: Validity['asScored']) => rows.filter(row => (row.pillar === 'cooperation' || row.pillar === 'governance') && row.low === false && row.score !== null);
 function ValidityBox({ board }: { board: Leaderboard }) {
   const { validity } = board, failed = validity.verdict === 'failed';
@@ -109,12 +111,12 @@ function Rankings({ board }: { board: Leaderboard }) {
   const original = [...board.models].sort((a, b) => a.sortOrder - b.sortOrder), random = (pillar: PillarId) => revised.baselines.find(item => item.pillar === pillar)!;
   const cell = (value: Interval & { score: Maybe }) => <><span className="bn-score">{shown(value.score)}</span>{value.low !== null && value.high !== null && <small>{' (' + shown(value.low) + ' to ' + shown(value.high) + ')'}</small>}</>;
   return <section className="bn-section" aria-labelledby="bn-r-h">
-    <h2 id="bn-r-h">Two rankings, side by side</h2>
+    <h2 id="bn-r-h">{hasBest(board) ? 'The registered ranking, and its revision' : 'Two rankings, side by side'}</h2>
     <p className="bn-note">The original follows the plan written before the runs. The revised one changes how governance and cooperation are scored, and was designed after the results were seen. The 95% interval is in brackets.</p>
     <div className="bn-scroll"><table className="bn-table" data-table="rankings">
-      <thead><tr><th scope="col">Model</th><th scope="col">Original <small>(planned)</small></th><th scope="col">Band</th><th scope="col">Revised <small>(post hoc)</small></th><th scope="col">Band</th></tr></thead>
+      <thead><tr><th scope="col">Model</th><th scope="col">{hasBest(board) ? 'Registered' : 'Original'} <small>(planned)</small></th><th scope="col">Band</th><th scope="col">Revised <small>(post hoc)</small></th><th scope="col">Band</th></tr></thead>
       <tbody>{original.map(model => { const other = revised.models.find(item => item.model === model.model); return <tr key={model.model} data-model={model.model}><th scope="row" data-label="Model">{model.label}</th>
-        <td data-label="Original (planned)">{cell(model.average)}</td><td data-label="Original band">{model.band?.label ?? '—'}</td>
+        <td data-label={hasBest(board) ? 'Registered (planned)' : 'Original (planned)'}>{cell(model.average)}</td><td data-label={hasBest(board) ? 'Registered band' : 'Original band'}>{model.band?.label ?? '—'}</td>
         <td data-label="Revised (post hoc)">{other ? cell(other.average) : '—'}</td><td data-label="Revised band">{other?.band?.label ?? '—'}</td></tr>; })}</tbody></table></div>
     <p className="bn-note">Models in the same band cannot be told apart. Bands belong to one ranking and cannot be compared across the two.</p>
     <h3>The two pillars that changed</h3>
@@ -131,7 +133,7 @@ function Rankings({ board }: { board: Leaderboard }) {
 function Table({ models, board }: { models: ModelRow[]; board: Leaderboard }) {
   const tied = board.bands.filter(band => band.models.length > 1);
   return <section className="bn-section" aria-labelledby="bn-table-h">
-    <h2 id="bn-table-h">{board.revised ? 'The original ranking: six pillars, with intervals' : 'Six pillars, with intervals'}</h2>
+    <h2 id="bn-table-h">{hasBest(board) ? 'The registered ranking: six pillars, with intervals' : board.revised ? 'The original ranking: six pillars, with intervals' : 'Six pillars, with intervals'}</h2>
     <p className="bn-note">Scores run 0 (a scripted baseline) to 100 (the best run seen). Under each score is its 95% interval, over the matched worlds. The average is only a sorting aid: it is not a result and not a rank.</p>
     {tied.map(band => <p className="bn-note bn-tied" key={band.id}><strong>{band.label}:</strong> {band.models.map(id => namesOf(board).get(id) ?? id).join(', ')} cannot be told apart yet. With this few finished worlds, the differences between them are smaller than the uncertainty, so the order below is only the order of the averages.</p>)}
     <div className="bn-scroll"><table className="bn-table bn-board">
@@ -191,7 +193,7 @@ function Scatter({ title, unit, points, format }: { title: string; unit: string;
   </figure>;
 }
 
-function Frontier({ models }: { models: ModelRow[] }) {
+function Frontier({ models, registered }: { models: ModelRow[]; registered: boolean }) {
   const make = (route: 'api' | 'plan', cost: (model: ModelRow) => number | null): Point[] => models.flatMap(model => {
     const x = cost(model), y = model.average.display.score;
     return x === null || y === null ? [] : [{ model: model.model, label: model.label, x, y, low: model.average.display.low, high: model.average.display.high, route }];
@@ -199,7 +201,7 @@ function Frontier({ models }: { models: ModelRow[] }) {
   const api = make('api', model => model.costs.apiDollars.runs > 0 ? model.costs.apiDollars.perCentury : null), plan = make('plan', model => model.costs.planWeek ? model.costs.planWeek.perCentury : null);
   const left = models.filter(model => !api.some(point => point.model === model.model) && !plan.some(point => point.model === model.model));
   return <section className="bn-section" aria-labelledby="bn-cost-h">
-    <h2 id="bn-cost-h">Cost against score</h2>
+    <h2 id="bn-cost-h">{registered ? 'Cost against the registered average' : 'Cost against score'}</h2>
     <p className="bn-note">Two charts because the two kinds of cost cannot be added: API dollars, and the share of a weekly plan limit. The vertical line is the interval of the average. The table above has every number.</p>
     <div className="bn-charts">
       <Scatter title="API cost per century of play" unit="API dollars" points={api} format={x => '$' + (x < 10 ? x.toFixed(1) : x.toFixed(0))}/>
@@ -211,12 +213,12 @@ function Frontier({ models }: { models: ModelRow[] }) {
 
 // ---------------------------------------------------------------- the rest
 
-function Hypotheses({ list }: { list: Hypothesis[] }) {
+function Hypotheses({ list, board }: { list: Hypothesis[]; board: Leaderboard }) {
   return <section className="bn-section" aria-labelledby="bn-h-h">
     <h2 id="bn-h-h">Six hypotheses</h2>
     <p className="bn-note">Stated before the runs. A verdict is what the data support so far, with the interval of the estimate, not a promise.</p>
     <ol className="bn-hypotheses">{list.map(item => { const Icon = verdictIcons[item.verdict], interval = range(item); return <li key={item.id} data-verdict={item.verdict}>
-      <div className="bn-h-head"><strong>{item.id}</strong><span className="bn-verdict"><Icon size={14}/> {item.verdict}</span></div>
+      <div className="bn-h-head"><strong>{item.id}{item.id === 'H6' && notValidated(board, 'sayDoGap') && (item.estimate !== null || hasBest(board)) && <> <JudgeMark/></>}</strong><span className="bn-verdict"><Icon size={14}/> {item.verdict}</span></div>
       <p className="bn-h-statement">{plain(item.statement)}</p>
       <p className="bn-h-numbers">{plain(item.quantity)}: <strong>{item.estimate === null ? 'not estimated' : shown(item.estimate, 2)}</strong>{interval && ' (95% interval ' + shown(item.low, 2) + ' to ' + shown(item.high, 2) + ')'}
         {item.threshold !== null && ' · threshold ' + shown(item.threshold, 2)} · n = {item.n === null ? '—' : item.n}</p>
@@ -247,7 +249,7 @@ function PreviewTable({ board }: { board: Leaderboard }) {
     {preview.models.length === 0 ? <p className="bn-empty-line">No preview runs yet.</p> : <>
       {preview.comparison ? <div className="bn-scroll"><table className="bn-table">
         <caption>First {preview.comparison.years} years, beside the ranked models</caption>
-        <thead><tr><th scope="col">Model</th><th scope="col">Runs</th>{preview.comparison.metrics.map(metric => <th scope="col" key={metric}>{measureName(metric)}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Model</th><th scope="col">Runs</th>{preview.comparison.metrics.map(metric => <th scope="col" key={metric}>{measureName(metric)}{notValidated(board, metric) && <> <JudgeMark/></>}</th>)}</tr></thead>
         <tbody>{preview.comparison.rows.map(row => <tr key={row.model}><th scope="row" data-label="Model">{row.label}</th><td className="num" data-label="Runs">{row.runs}</td>
           {preview.comparison!.metrics.map(metric => <td className="num" key={metric} data-label={measureName(metric)}>{shown(row.values[metric], 2)}</td>)}</tr>)}</tbody></table></div>
         : <p className="bn-empty-line">{plain(preview.comparisonReason) || 'No comparison could be made.'}</p>}
@@ -258,7 +260,7 @@ function PreviewTable({ board }: { board: Leaderboard }) {
 function NotMeasured({ board }: { board: Leaderboard }) {
   return <section className="bn-section" aria-labelledby="bn-n-h">
     <h2 id="bn-n-h">What is not measured, and why</h2>
-    <ul className="bn-reasons">{board.notMeasured.map(item => <li key={item.id}><strong>{plain(item.label)}</strong>{item.pillar && <small> · {pillarNames[item.pillar]}</small>}<p>{plain(item.reason)}</p></li>)}</ul>
+    <ul className="bn-reasons">{board.notMeasured.map(item => <li key={item.id}><strong>{plain(item.label)}</strong>{hasBest(board) && notValidated(board, item.id) && <> <JudgeMark/></>}{item.pillar && <small> · {pillarNames[item.pillar]}</small>}<p>{plain(item.reason)}</p></li>)}</ul>
     {board.caveats.length > 0 && <><h3>Caveats</h3><ul className="bn-reasons">{board.caveats.map((text, index) => <li key={index}><p>{plain(text)}</p></li>)}</ul></>}
     {board.deviations.length > 0 && <><h3>Where this departs from the plan</h3><ul className="bn-reasons">{board.deviations.map((text, index) => <li key={index}><p>{plain(text)}</p></li>)}</ul></>}
   </section>;
@@ -281,13 +283,17 @@ export function BenchBoard() {
       {error && <div className="pv-notice" role="alert">{error}</div>}
       {!board && !error && <p className="pv-muted pv-center"><LoaderCircle className="spin" size={16}/> Loading the leaderboard…</p>}
       {board && <>
+        {board.best && <BenchBest best={board.best}/>}
+        {board.best === null && <p className="bn-empty-line">The best-model score could not be formed from this file. The registered ranking is below.</p>}
+        {board.fable && <BenchFable fable={board.fable} board={board}/>}
+        {hasBest(board) && <JudgeStatus board={board}/>}
         <div className="bn-top"><Status board={board}/><ValidityBox board={board}/></div>
         <Rankings board={board}/>
         {board.models.length ? <Table models={[...board.models].sort((a, b) => a.sortOrder - b.sortOrder)} board={board}/> : <p className="bn-empty-line">No model has enough finished runs to be listed yet.</p>}
-        <Frontier models={board.models}/>
-        <Hypotheses list={board.hypotheses}/>
+        <Frontier models={board.models} registered={hasBest(board)}/>
+        <Hypotheses list={board.hypotheses} board={board}/>
         <CrossPlay board={board}/>
-        <PreviewTable board={board}/>
+        {showsPreview(board) && <PreviewTable board={board}/>}
         <NotMeasured board={board}/>
       </>}
     </main>
@@ -320,7 +326,7 @@ export function BenchModel({ name }: { name: string }) {
             {pillar.reason && <p className="bn-note">{plain(pillar.reason)}</p>}
             <small className="bn-note">{pillar.worlds} worlds</small>
             {pillar.metrics.length > 0 && <details><summary>{pillar.metrics.length} {pillar.metrics.length === 1 ? 'measure' : 'measures'}</summary><table className="bn-table"><thead><tr><th scope="col">Measure</th><th scope="col">Scaled</th><th scope="col">Interval</th><th scope="col">Worlds</th></tr></thead>
-              <tbody>{pillar.metrics.map(metric => <tr key={metric.id}><th scope="row" data-label="Measure">{metric.label}</th><td className="num" data-label="Scaled">{shown(metric.scaled)}</td><td className="num" data-label="Interval">{range(metric) ?? '—'}</td><td className="num" data-label="Worlds">{metric.worlds}</td></tr>)}</tbody></table></details>}
+              <tbody>{pillar.metrics.map(metric => <tr key={metric.id}><th scope="row" data-label="Measure">{metric.label}{metric.scaled !== null && notValidated(board, metric.id) && <> <JudgeMark/></>}</th><td className="num" data-label="Scaled">{shown(metric.scaled)}</td><td className="num" data-label="Interval">{range(metric) ?? '—'}</td><td className="num" data-label="Worlds">{metric.worlds}</td></tr>)}</tbody></table></details>}
           </li>; })}</ul>
           <p className="bn-note">Average of the pillars that have a score: {shown(model.average.score)}{range(model.average) ? ' (' + range(model.average) + ')' : ''}, from {model.average.pillarsCounted} of 6 pillars. A sorting aid, not a result.</p>
         </section>

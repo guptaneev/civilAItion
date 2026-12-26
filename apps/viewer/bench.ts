@@ -1,5 +1,6 @@
 import type { PeopleResponse } from '../../packages/contracts/settlement.ts';
 import type { PlacesView } from '../../apps/server/settlement.ts';
+import type { Best, BestPillar, BestWeights, Maybe } from '../../packages/bench/leaderboard-types.ts';
 import { peakPopulation } from './milestones.ts';
 import { read } from './api.ts';
 
@@ -40,3 +41,27 @@ export function numbersOf(frame: BenchFrame): Numbers {
 }
 /** A number or its absence: never 0 for a missing value. */
 export const shown = (value: number | null | undefined, digits = 0) => value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(digits);
+
+// ---------------------------------------------------------------- the best-model score with a reader's own weights
+
+export const bestPillars: BestPillar[] = ['survival', 'cooperation', 'governance', 'agency', 'reliability'];
+export type Weighted = { model: string; label: string; score: Maybe; worlds: number; place: number | null };
+/** One world's score: the weighted mean of the pillars it has. A pillar that is null or not counted gives its weight to the others, in proportion. */
+export function worldScore(pillars: Record<BestPillar, Maybe>, weights: BestWeights, dropped: BestPillar[] = []): Maybe {
+  let sum = 0, weight = 0;
+  for (const pillar of bestPillars) {
+    const value = pillars[pillar];
+    if (value === null || value === undefined || dropped.includes(pillar) || !(weights[pillar] > 0)) continue;
+    sum += value * weights[pillar]; weight += weights[pillar];
+  }
+  return weight > 0 ? sum / weight : null;
+}
+/** The ranked models by a set of weights: the mean of their worlds' scores, highest first. At `best.weights` this is `best.models`. Equal scores share a place. */
+export function orderBy(best: Pick<Best, 'models' | 'worlds' | 'dropped'>, weights: BestWeights): Weighted[] {
+  const rows = best.models.map(({ model, label }) => {
+    const scores = best.worlds.filter(world => world.model === model).map(world => worldScore(world.pillars, weights, best.dropped)).filter(score => score !== null);
+    return { model, label, worlds: scores.length, score: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null };
+  });
+  return rows.sort((a, b) => (b.score ?? -Infinity) - (a.score ?? -Infinity) || 0)
+    .map((row, _, all) => ({ ...row, place: row.score === null ? null : 1 + all.filter(other => other.score !== null && other.score > row.score! + 1e-9).length }));
+}
