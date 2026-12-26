@@ -7,6 +7,7 @@ import { ClaudePlan } from '../agency/claude-plan.ts';
 import { providerSchema } from '../agency/provider.ts';
 import type { Progress } from './cell.ts';
 import { locked, paths, readJson, recordSpend, writeJson } from './files.ts';
+import { readChoice } from './measures-v2.ts';
 import { runMetrics } from './metrics.ts';
 import { assertClean, machineIdentity, scrub } from './scrub.ts';
 import { accountHash, accountProblem, claudeAccount, Daemon, launcher, processEnvironment } from './queue.ts';
@@ -115,9 +116,10 @@ export async function serve(options: DaemonOptions) {
 /** Measures the finished runs. Nothing is written that still names whose machine or account made them. */
 async function metrics(directory: string) {
   const files = paths(directory), state = readJson<State>(files.state), [email] = (await claudeAccount())?.split('\n') ?? [], identity = { ...machineIdentity(), ...(email ? { account: { email } } : {}) };
-  const skipped: string[] = [], runs = benchCells().filter(cell => state?.cells[cell.id]?.status === 'complete').flatMap(cell => {
+  // The new measures only once the choice on the scripts is made (docs/bench-v1-addendum.md, section 2).
+  const v2 = !!readChoice(directory), skipped: string[] = [], runs = benchCells().filter(cell => state?.cells[cell.id]?.status === 'complete').flatMap(cell => {
     const { share, cost } = state!.cells[cell.id], run = files.run(cell.id), progress = readJson<Progress>(run.progress)!;
-    try { return [{ cell, ranked: !cell.blocks.some(block => block.startsWith('preview')), share, cost, versions: progress.versions, strategies: progress.strategies, profile: progress.profile, world: progress.world, metrics: runMetrics(run.database) }]; }
+    try { return [{ cell, ranked: !cell.blocks.some(block => block.startsWith('preview')), share, cost, versions: progress.versions, strategies: progress.strategies, profile: progress.profile, world: progress.world, metrics: runMetrics(run.database, undefined, { v2 }) }]; }
     catch (error) { skipped.push(cell.id + ': ' + (error instanceof Error ? error.message : String(error))); return []; }
   });
   const { value } = scrub(JSON.parse(JSON.stringify({ at: new Date().toISOString(), runs, skipped })) as object, identity);

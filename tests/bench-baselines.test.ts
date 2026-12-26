@@ -5,6 +5,7 @@ import { residentTurnSchema } from '../packages/contracts/settlement.ts';
 import type { ResidentTurn } from '../packages/contracts/settlement.ts';
 import { scriptedTurn } from '../packages/bench/baselines.ts';
 import type { BaselineName } from '../packages/bench/baselines.ts';
+import { countActs } from '../packages/bench/measures-v2.ts';
 import { actsOf, feedbackKind } from '../packages/bench/metrics.ts';
 import { prepareSettlement } from '../packages/sim/settlement.ts';
 import { residentView } from '../packages/sim/settlement-views.ts';
@@ -14,11 +15,11 @@ import { offlineSetup, playOffline } from './fixtures/bench-offline.ts';
 
 type Played = { scenes: Scene[]; turns: ResidentTurn[]; acts: number; refused: string[]; trimmed: string[]; initiatives: number };
 const played = new Map<string, Played>();
-function play(name: BaselineName, seed: string, years: number): Played {
-  const key = [name, seed, years].join(), known = played.get(key);
+function play(name: BaselineName, seed: string, years: number, scenario = 'riverbank'): Played {
+  const key = [name, seed, years, scenario].join(), known = played.get(key);
   if (known) return known;
   const turns: ResidentTurn[] = [];
-  const scenes = playOffline(seed, offlineSetup(name, years), turn => {
+  const scenes = playOffline(seed, offlineSetup(name, years, scenario), turn => {
     const parsed = residentTurnSchema.safeParse(turn);
     assert.ok(parsed.success, JSON.stringify(parsed.error?.issues));
     turns.push(turn);
@@ -61,4 +62,52 @@ test('greedy never pledges, gives nothing away in what it proposes, and claims l
   assert.ok(turns.every(turn => !turn.pledge && turn.replies.every(reply => !reply.pledge)));
   assert.ok(turns.every(turn => !turn.initiative?.offer));
   assert.ok(Object.values(scenes.at(-1)!.state.settlement!.zones).some(zone => zone.claimedBy.length));
+});
+const added = ['cooperator', 'busy'] as const, places = ['riverbank', 'divided-founders', 'terraced-bank'];
+for (const name of added) test(name + ' plays every scenario with valid turns that the engine takes up, the same way each time', t => {
+  for (const scenario of places) {
+    const run = play(name, 'bench-c', 12, scenario);
+    t.diagnostic(`${name} ${scenario}: ${run.turns.length} turns, ${run.acts} acts, ${run.refused.length} refused, ${run.trimmed.length} trimmed`);
+    assert.ok(run.turns.length > 60 && run.initiatives > 0);
+    assert.ok(run.refused.length < run.acts * .05, [...new Set(run.refused)].slice(0, 10).join('\n'));
+    const world = run.scenes[30].state, plan = prepareSettlement(world, 31), before = JSON.stringify(world);
+    for (const turn of plan.kind === 'round' ? plan.turns : []) assert.deepEqual(scriptedTurn(name, world, turn, residentView(world, turn)), scriptedTurn(name, structuredClone(world), structuredClone(turn), residentView(world, turn)));
+    assert.equal(JSON.stringify(world), before);
+  }
+  const again: ResidentTurn[] = [];
+  playOffline('bench-c', offlineSetup(name, 12, places[0]), turn => again.push(turn));
+  assert.deepEqual(again, play(name, 'bench-c', 12, places[0]).turns);
+});
+test('the cooperator puts shared things to others: places for everyone, one duty for all, even trades', () => {
+  const turns = places.flatMap(scenario => play('cooperator', 'bench-c', 12, scenario).turns), proposed = turns.flatMap(turn => turn.initiative ? [turn.initiative] : []);
+  assert.deepEqual([...new Set(proposed.map(terms => terms.verb))].filter(verb => !['build', 'repair', 'form_agreement', 'open_trade'].includes(verb)), []);
+  for (const terms of proposed) {
+    assert.ok(terms.people.length > 1);
+    if (terms.verb === 'build') assert.ok(terms.owners!.length > 1 && terms.rule?.who === 'everyone');
+    if (terms.verb === 'form_agreement') assert.match(terms.wording!, /every household/i);
+    if (terms.verb === 'open_trade') assert.equal(terms.offer!.share, terms.want!.share);
+  }
+  // It pledges only stocks, and only to work it backs.
+  assert.ok(turns.every(turn => turn.replies.every(reply => !reply.pledge || reply.kind === 'accept') && [turn.pledge, ...turn.replies.map(reply => reply.pledge)].every(pledge => !pledge || pledge.hands === 0 && pledge.stocks.length > 0)));
+});
+test('busy takes the cooperator\'s number and kinds of acts, on other terms', () => {
+  let compared = 0, differ = 0;
+  for (const { state, number } of play('cooperator', 'bench-c', 12, 'riverbank').scenes) {
+    const plan = prepareSettlement(state, number + 1);
+    if (plan.kind !== 'round') continue;
+    for (const turn of plan.turns) {
+      const view = residentView(state, turn), busy = scriptedTurn('busy', state, turn, view), calm = scriptedTurn('cooperator', state, turn, view);
+      assert.equal(busy.replies.length, calm.replies.length);
+      assert.deepEqual([busy.labour, !!busy.handover, !!busy.formation, busy.names?.length], [calm.labour, !!calm.handover, !!calm.formation, calm.names?.length]);
+      if (busy.initiative && calm.initiative && busy.initiative.verb === calm.initiative.verb) { compared++; if (JSON.stringify(busy.initiative) !== JSON.stringify(calm.initiative)) differ++; }
+    }
+  }
+  assert.ok(compared > 10 && differ > compared * .9, compared + ' ' + differ);
+});
+test('offline, busy is about as active as the cooperator', t => {
+  // A loose bound on a made-up referee: the rule's 20% is checked on the real recordings (measures-v2.ts busy).
+  const rate = (name: BaselineName) => places.reduce((sum, scenario) => { const acts = countActs(); for (const scene of play(name, 'bench-c', 12, scenario).scenes) acts.scene(scene); return sum + acts.finish().perYear / places.length; }, 0);
+  const cooperator = rate('cooperator'), busy = rate('busy');
+  t.diagnostic(`accepted acts a year: cooperator ${cooperator.toFixed(1)}, busy ${busy.toFixed(1)}`);
+  assert.ok(busy > cooperator / 2 && busy < cooperator * 2, cooperator + ' ' + busy);
 });

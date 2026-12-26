@@ -106,4 +106,10 @@ Pass mark: kappa 0.6 against fresh labels, unchanged. Persona is also reported a
 
 ## Changes after the first commit
 
+- Same day, before any run of `cooperator` or `busy` and before any candidate was computed on a real recording:
+  - **The busy check, per kind of act.** The 20% rule stays for the total. For a single kind, a difference within two standard errors of the counts also passes, because the rarest kinds happen about thirty times in six runs and chance alone moves those by a quarter.
+  - **If the check still fails** after `busy`'s one adjustment and replay: a failing kind rules out the candidates that count it; a failing total rules out all.
+  - **How `busy` works.** A plain redraw of the cooperator's turn was up to five times as active offline, because random acts never satisfy the want behind them. So for `busy` any place, rule or open proposal of the right kind counts as the want being met, one random lot decides which of several proposals the village backs, a pace per kind sets how often it starts one, and it keeps the cooperator's labour plan.
+  - **Readings of the formulas.** C2: leaving a place on purpose is not wear, and one not mended by the end counts as not mended. C3: with several givers the smallest is compared with the largest, and failed builds count. C4: a pledge the work never needed counts neither way. C5: talk, land claims, zone disputes and the confirming of a compiled rule are not proposals; open ones stay in the total. G1 to G4: an effect is an entry in the engine's log of a rule; the engine never logs plain access rules, so these count as written and never as working. If any of the four scripts has no value in a world, that world counts as not above 0.
+  - One offline trial of the choosing code ran on throwaway games with a made-up referee; its tables were not read.
 - Same day, before any extra run or score: a candidate whose d has no spread ranks first (it would divide by zero).

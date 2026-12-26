@@ -36,7 +36,10 @@ const folder = () => { const directory = join(root, 'bench-' + ++folders); mkdir
 
 test('the grid has every block, names each configuration once and counts shared runs in both blocks', () => {
   const counts = (block: string) => all.filter(cell => cell.blocks.includes(block)).length;
-  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'core-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'persona', 'persona-plan', 'route-controls', 'route-fill', 'prompts-haiku-plan', 'century-plan', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 15, 15, 12, 4, 27, 7, 5, 7, 6, 18, 6, 12, 12]);
+  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'core-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'persona', 'persona-plan', 'route-controls', 'route-fill', 'prompts-haiku-plan', 'century-plan', 'probes', 'scripted', 'scripted-choose', 'scripted-test'].map(counts), [3, 4, 3, 15, 15, 15, 15, 12, 4, 27, 7, 5, 7, 6, 18, 6, 12, 12, 12, 24]);
+  // The two added scripts came last, so every earlier cell keeps its place in the queue.
+  assert.deepEqual(all.slice(-36).map(cell => cell.blocks), [...Array(12).fill(['scripted-choose']), ...Array(24).fill(['scripted-test'])]);
+  assert.ok(all.slice(-36).every(cell => cell.pool === 'api' && cell.agents.every(agent => agent.route === 'scripted' && cell.id === ['scripted', agent.model, cell.scenario, cell.seed].join('-'))));
   assert.equal(new Set(all.map(configuration)).size, all.length);
   assert.deepEqual(byId('core-haiku-divided-founders-1').blocks, ['gate', 'pilot', 'core-haiku']);
   // The plan pool after the gate and pilot: ten Opus runs (seeds 1 to 3 everywhere, one of seed 4), nine Sonnet, the rest.

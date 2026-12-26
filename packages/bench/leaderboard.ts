@@ -10,6 +10,7 @@ import { isCore, judgeStatus, judged, kindOf, labelOf, numberAt, parseJudge, pre
 import type { JudgeReport, MetricsFile, RunRecord } from './leaderboard-data.ts';
 import { leaderboardSchema, pillarIds } from './leaderboard-types.ts';
 import type { Anchor, Costs, CostBlock, CrossPlay, Direction, Leaderboard, Maybe, MetricScore, ModelRow, NotMeasured, PillarId, PillarScore, Preview, PreviewRun, RunRow, ScenarioRow, Validity, ValidityRow } from './leaderboard-types.ts';
+import { readChoice } from './measures-v2.ts';
 import { rankModels } from './rank.ts';
 import { buildRevised } from './revised.ts';
 import { assertClean, machineIdentity, scrub } from './scrub.ts';
@@ -282,7 +283,8 @@ async function main() {
   const directory = resolve(values.dir!), out = resolve(values.out ?? resolve(dirname(directory), 'bench-site/leaderboard.json')), metricsFile = resolve(directory, 'metrics.json');
   if (!existsSync(metricsFile)) throw new Error('No ' + metricsFile + ': `node packages/bench/cli.ts metrics --dir ' + directory + '` writes it.');
   const file = JSON.parse(readFileSync(metricsFile, 'utf8')) as MetricsFile, judgeFile = resolve(values.judge ?? resolve(dirname(directory), 'bench-judge/report.json'));
-  const judgeReport = readJudge(judgeFile), board = buildLeaderboard(file, { judge: judgeReport, planned: benchCells().length });
+  // The best-model score waits for the chosen measures to have been tested on the scripts (docs/bench-v1-addendum.md, section 2).
+  const choice = readChoice(directory), judgeReport = readJudge(judgeFile), board = buildLeaderboard(file, { judge: judgeReport, planned: benchCells().length, measures: choice?.tested ? choice : null });
   // Nothing that names whose machine made the runs may leave in the file.
   const identity = machineIdentity(), { value } = scrub(JSON.parse(JSON.stringify(board)) as object, identity);
   assertClean(value, identity, 'The leaderboard');
