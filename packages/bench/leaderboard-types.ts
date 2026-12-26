@@ -127,6 +127,31 @@ export type Revised = {
   measures: RevisedMeasure[]; notes: string[];
 };
 
+/** The weighted best-model score (docs/bench-v1-addendum.md). Exploratory: its weights and two of its measures were set after the first results. */
+export type BestPillar = 'survival' | 'cooperation' | 'governance' | 'agency' | 'reliability';
+export type BestWeights = Record<BestPillar, number>;
+/** `pillars` are clipped to 0..100 per run, then averaged over worlds. `missing` counts runs that scored 0 for want of an opportunity, by measure. */
+export type BestRow = { model: string; label: string; route: Route; worlds: number; score: Maybe; unclipped: Maybe; pillars: Record<BestPillar, Maybe>; winShare: Maybe; weightShare: Maybe; missing: Record<string, number> };
+export type BestPair = { a: string; b: string; worlds: number; difference: Maybe; low: Maybe; high: Maybe; p: Maybe; pHolm: Maybe; /** Each pillar's part of the difference; they add up to it. */ parts: Record<BestPillar, Maybe> };
+export type BestCheck = { id: string; kind: 'equal weights' | 'pillar left out' | 'scenario left out' | 'original measures'; label: string; winner: string; changes: boolean; scores: Record<string, Maybe> };
+/** One candidate measure on the scripts: means by script, and whether it was eligible, chosen and, for a chosen one, passed the held-out test. */
+export type CandidateRow = { id: string; pillar: 'cooperation' | 'governance'; label: string; choose: Record<string, Maybe>; test: Record<string, Maybe> | null; eligible: boolean; chosen: boolean; passed: boolean | null; models: Record<string, Maybe> | null };
+export type Best = {
+  status: 'exploratory'; designedAt: string; weights: BestWeights;
+  /** Pillars without a valid measure, not counted. */
+  dropped: BestPillar[];
+  headline: string; winner: string; clear: boolean;
+  /** Ranked models by score, then the same score for Haiku on its registered API route and for scripts, which cannot win. */
+  models: BestRow[]; beside: BestRow[];
+  pairs: BestPair[]; checks: BestCheck[]; candidates: CandidateRow[];
+  /** Each ranked model's clipped pillars per world, so the page can apply a reader's own weights. */
+  worlds: { model: string; scenario: string; seed: number; pillars: Record<BestPillar, Maybe> }[];
+  costs: { model: string; label: string; score: Maybe; planWeekPerRun: Maybe; apiDollarsPerRun: Maybe }[];
+  notes: string[];
+};
+/** Full Fable runs beside the other models on the same worlds only. Never ranked. */
+export type FableTable = { worlds: string[]; note: string; rows: { model: string; label: string; route: Route; runs: number; score: Maybe; pillars: Record<BestPillar, Maybe>; values: Record<string, Maybe> }[] };
+
 export type Leaderboard = {
   schema: typeof leaderboardSchema;
   generatedAt: string;
@@ -148,4 +173,7 @@ export type Leaderboard = {
   deviations: string[];
   /** Null when a scale could not be formed; absent in files written before 2026-12-20. */
   revised?: Revised | null;
+  /** Absent in files written before 2026-12-26; null when it could not be formed. */
+  best?: Best | null;
+  fable?: FableTable | null;
 };

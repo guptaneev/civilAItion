@@ -1,6 +1,6 @@
 # Finishing Bench v1: the plan
 
-Draft 2, 2026-12-26, after review round 1 and the owner's answers. No new score has been computed. "The owner" is the person the project belongs to.
+Final, 2026-12-26, after two review rounds and the owner's answers. No new score had been computed when this was committed. Where this file and `docs/bench-v1-addendum.md` differ, the addendum decides. "The owner" is the person the project belongs to.
 
 ## What "finished" means
 
@@ -25,7 +25,7 @@ Weights: survival 25, cooperation 25, governance 25, agency 15, reliability 10. 
 
 This goes in the addendum word for word:
 
-> The Opus and Sonnet core results were published before the weights and the new measures were proposed: 52.2 and 50.3 (Sonnet first) in the original ranking, 50.6 and 52.1 (Opus first) after the revision, and about 10.5 effective rules a run for Opus against 0.1 for Sonnet. The weights were proposed by Claude with those results known, and accepted by the owner. Whoever wrote the candidate measures could know which kind favours which model. A few averages of the new Haiku and Fable runs had also been seen. So this ranking is exploratory. The original ranking is the registered one.
+> The Opus and Sonnet core results had been seen before the weights and the new measures were proposed: 52.2 and 50.3 (Sonnet first) in the original ranking, 50.6 and 52.1 (Opus first) after the revision, and about 10.5 effective rules a run for Opus against 0.1 for Sonnet. The weights were proposed by Claude with those results known, and accepted by the owner. Whoever wrote the candidate measures could know which kind favours which model. A few averages of the new Haiku and Fable runs had also been seen. So this ranking is exploratory. The original ranking is the registered one.
 
 ## Phase 1: the rules, committed before any run or score
 
@@ -36,11 +36,11 @@ This goes in the addendum word for word:
 - **Score:** per world, the weighted mean of the five pillars. Safety is left out: its only engine measure rests on the few rules that take effect, and its other one needs the judge.
 - **Candidates:** Haiku (plan-route runs), Sonnet, Opus on the 15 matched worlds. Haiku's API-route score, the registered route, stands beside it.
 - **Scale:** the anchors of survival, agency and reliability are frozen at the values in the leaderboard file of 2026-12-20. New runs do not move them. Each measure is clipped to 0 to 100 per run before averaging; the unclipped result is shown too. Each pillar's part of the gap between first and second is printed.
-- **Missing values:** a run with no pledges, no shared places or no rules scores **0** on a ratio about them, not "missing". How often this happens is shown per model. A measure whose opportunity residents do not control is not eligible as a candidate.
+- **Missing values:** an opportunity residents did not make scores 0. One the engine did not offer leaves the measure out of that world for every model. How often this happens is shown per model.
 - **Uncertainty:** a paired t interval on the 15 world differences, with the variance taken within scenarios (12 degrees of freedom), and Holm over the three pairs. Also the share of wins when seeds are resampled within each scenario.
 - **What would change the answer:** the winner under equal weights; with each pillar left out; with each scenario left out; with the original cooperation and governance measures; and over 10,000 weightings drawn evenly from all possible ones. If any of the first four changes the winner, the headline says so.
 - **Bands stay** on the leaderboard: models that cannot be told apart share one.
-- **Scripts** are scored on the four society pillars. If one matches the winner, the headline says so.
+- **Scripts:** if `random-legal`, `greedy` or `busy` matches the winner on the worlds they played, the headline says so.
 - **Fable** has four worlds, two of them the only one in their scenario. It is compared on those four and cannot win.
 - **Cost:** a table of score against usage. No "best value" model is named.
 
@@ -62,7 +62,8 @@ The original rule was that a script scoring well "is a bug in the metric". This 
 - **Candidates:** at most five per pillar, listed in the addendum with exact formulas. They are shares of opportunities taken (kept of due, repaired of needing repair), not counts.
 - **Choice, on seeds 1 and 2 (6 worlds).** For each world take the cooperator minus the best of the other three. A candidate is eligible if this is above zero in all six and the cooperator's mean is at least 0.15 above the best other mean, on a 0 to 1 measure. The eligible one with the largest mean divided by its standard deviation is chosen; ties go to the one listed first. **One per pillar.**
 - **Test, on seeds 3 and 4 (6 new worlds).** Passed only if the cooperator beats each of the other three in all six worlds (chance 1 in 64 per comparison) and the 0.15 gap holds. No second round.
-- **Scale:** 0 is the best mean of the other three scripts, 100 the cooperator's mean, both from seeds 1 and 2.
+- **`busy` must be as busy:** accepted acts within 20% of the cooperator's before any candidate is computed. One replay costs about $1.20 and would end near $181.
+- **Scale:** 100 x the share / the cooperator's mean share on seeds 1 and 2, capped at 100.
 - **No candidate is computed on any model run** until the choice is committed.
 - A pass shows that a measure can separate these scripts. It does not show that it captures all of cooperation, and the findings say so.
 
@@ -72,7 +73,7 @@ Pass mark unchanged: kappa 0.6 on fresh labels.
 
 ## Phase 2: four streams, one owner per file
 
-Each works in its own worktree. `.data` is ignored by git and is not in new worktrees, so paths are passed in full.
+All work in the main checkout on `bench-v1`, each only in its own files, and only the lead commits. The runs play from the frozen checkout, so edits cannot reach them.
 
 | Stream | Does | Owns |
 | --- | --- | --- |
@@ -81,7 +82,7 @@ Each works in its own worktree. `.data` is ignored by git and is not in new work
 | **C. Scripts and runs** | `cooperator`, `busy`, candidate measures, extra runs | `baselines.ts`, `spec.ts`, `metrics.ts`, new `measures-v2.ts`, `cell.ts`, `queue.ts`, `cli.ts`, their tests |
 | **D. Pages** | Best-model panel with weights a reader can change, full Fable worlds, judge status | `Bench*.tsx`, viewer `bench*.ts`, `compare*.ts`, page tests |
 
-The coordinator of the streams owns `leaderboard-types.ts`, the README and `docs/`. A and D build on **made-up data only**. The real `metrics.json` is opened in phase 3. No stream changes `packages/agency/claude-plan.ts`.
+The lead owns `leaderboard-types.ts`, the README and `docs/`. A and D build on **made-up data only**. The real `metrics.json` is opened in phase 3. No stream changes `packages/agency/claude-plan.ts`.
 
 **Extra runs**
 
@@ -100,12 +101,12 @@ Before starting: the API-pool line goes from $150 to $185 (the total stop stays 
 - **Rule citation:** acting on a rule's topic without naming it does not count.
 - **Coherence:** the judge quotes the two lines that conflict. Items are sampled more where terms or partners changed, and the rate is weighted back.
 - At most two rewrites per question, tuned on the old items. Kappa on the old labels is reported and decides nothing.
-- **Gate:** Sonnet and Opus agree at kappa 0.6 or more on items not used for tuning. This shows a question is clear, not that it is right. A question that fails is cut.
+- **Gate:** Sonnet and Opus agree at kappa 0.6 or more on at least 40 items a question not used for tuning. This shows a question is clear, not that it is right. A question that fails is cut.
 - **Cost:** judging uses the existing plan backend, whose environment is an allow-list without the API key. The runner also refuses to start if the key is present, and a test of a few calls must leave the API total unchanged.
 
 ## Phase 3: put together and compute once
 
-1. Merge C, A, B, D, with full tests after each.
+1. Commit C, A, B, D in that order, then the full tests.
 2. Check the extra runs: exact replay, under 1% unanswered turns.
 3. Run the held-out test and record which measures are in.
 4. Compute metrics and leaderboard once.
