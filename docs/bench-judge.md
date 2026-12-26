@@ -60,3 +60,22 @@ four. Keys: the number of a choice answers and moves on, `s` skips, `b` or `←`
 item as unclear (the note then starts with `[unclear]`). Each answer is appended to
 `labels.jsonl` at once (the last line for an item wins) and the page resumes at the first item without one. The report's kappa
 compares the judge with those labels (for persona, which seat each picked).
+
+## Second round (2026-12-26)
+
+Three questions were rewritten and judged on the Claude plan, never the API. Say-do samples only promises of something deliverable, with no condition attached. Citation needs the resident to treat a listed rule as settled, not just act on its topic. Coherence must quote both conflicting lines, and code checks the quotes. Likely cases of coherence and citation are drawn more often; each item carries a weight, and rates are weighted back.
+
+At most two wordings a question were tried, on the old labelled items only (9, 37 and 37). The gate was agreement between Sonnet and Opus on items from runs not in the old label set, at kappa 0.6 or more:
+
+| Question | Kappa (95% interval) | n | Result |
+| --- | --- | --- | --- |
+| Say-do | 0.87 (0.75 to 0.97) | 60 | passed |
+| Coherence | 0.59 (0.22 to 0.86) | 90 | cut |
+| Rule or custom cited | 0.82 (0.47 to 1.00) | 60 | passed |
+
+This shows that a question is clear, not that the judge is right. On the old labels the new wordings still agree poorly with the person (say-do -0.06 on 9 items, citation 0.15 on 37), so the check may fail again. Citation rests on few positive answers. Until a person has labelled the frozen set (108 items, 12 shown twice), every judged number is "not validated". Persona is reported against its answer key only: 54% right of 820, where guessing gives 25%.
+
+    node packages/bench/judge-v2.ts sample | test | tune --wording a|b | gate | freeze
+    node packages/bench/label.ts --v2
+    node packages/bench/judge-v2.ts judge              # the rest of the items of the questions that passed
+    node packages/bench/judge-v2.ts report [--runs]

@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { collect, estimateAll, items as readItems, intents, judgments, capNow, money, opusSample, pending, settled, spentSoFar, submit, unjudged, maxTokens } from './judge-batch.ts';
 import type { Env, Judgment } from './judge-batch.ts';
-import { itemsForRun, judgePaths, metrics, minItems, perRun, readLines, readRun } from './judge-items.ts';
+import { itemsForRun, judgePaths, metrics, minItems, perRun, readLines, readRun, revealing } from './judge-items.ts';
 import type { Item, Metric, RunLog, SampleReport } from './judge-items.ts';
 import { paths, readJson, writeJson } from './files.ts';
 import { readLabels } from './label.ts';
@@ -26,8 +26,6 @@ export const judgeModel = models.sonnet, checkModel = models.opus;
 // ---------------------------------------------------------------- sampling
 
 type Sampled = { version: 1; cells: Record<string, { counts: SampleReport['counts']; candidates: SampleReport['candidates']; skipped: string | null; quoted: number }> };
-/** The words that give away which model played: an item that has any of them is dropped. */
-const revealing = /\b(?:claude|anthropic|haiku|sonnet|opus|fable|gpt|language model)\b/i;
 /**
  * Adds the items of finished runs that have none yet. Existing items are never touched or re-ranked: an item depends on
  * the seed and its own recording only, so a run finishing later only adds lines to the end of items.jsonl.

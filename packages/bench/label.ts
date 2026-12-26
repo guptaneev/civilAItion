@@ -12,12 +12,14 @@ import { readJson, writeJson } from './files.ts';
 import { labelPage } from './label-page.ts';
 import { asked, layoutOf, roundsOf } from './label-view.ts';
 import type { Layout, Place } from './label-view.ts';
+import { sourceV2 } from './label-v2.ts';
 
 // The labeling page: a small local page where a person answers the judge's questions, one at a time, to check the judge
 // (docs/bench-judge.md). It lays out the text the judge gets so that it can be read (label-view.ts), with the exact text one click
 // away, and never shows the judge's answer, the model or the run. Each label is saved at once to labels.jsonl; the last line for an item wins. It listens on 127.0.0.1 only
 // and refuses any other Host or Origin, so a web page cannot reach it.
-//   node packages/bench/label.ts [--port 4477] [--count 150] [--dir .data/bench-judge] [--labels file] [--set file]
+//   node packages/bench/label.ts --v2 [--port 4477] [--dir .data/bench-judge-v2] [--labels file]     the second round, a set frozen by judge-v2.ts
+//   node packages/bench/label.ts [--port 4477] [--count 150] [--dir .data/bench-judge] [--labels file] [--set file]     the first round
 
 export const defaultPort = 4477, defaultCount = 150;
 export type Label = { id: string; label?: string; skipped?: boolean; note?: string; at: string };
@@ -41,18 +43,26 @@ export function labelSet(items: Item[], existing: string[] = [], count = default
 
 export type View = { index: number; total: number; id: string; metric: Metric; system: string; prompt: string; choices: Item['choices']; label: string | null; skipped: boolean; note: string; layout: Layout | null; place: Place; question: string; tip: string; answers: Record<string, [string, string]> };
 export type LabelServer = { server: Server; port: number; close: () => Promise<void>; set: string[] };
-export type LabelOptions = { directory?: string; labels?: string; set?: string; count?: number; port?: number };
+/** One showing on the page: all of it goes to the browser, so nothing here may say whose run it was or that it was shown before. */
+export type Shown = Pick<View, 'metric' | 'system' | 'prompt' | 'choices' | 'layout' | 'question' | 'tip' | 'answers'>;
+export type LabelSource = { ids: string[]; shown: Map<string, Shown>; order: readonly Metric[]; labels: string };
+export type LabelOptions = { v2?: boolean; directory?: string; labels?: string; set?: string; count?: number; port?: number };
 
 /** The labels as they stand: the last line for each item. */
 export const readLabels = (file: string) => { const out = new Map<string, Label>(); for (const line of readLines<Label>(file)) out.set(line.id, line); return out; };
 
-export async function serveLabels(options: LabelOptions = {}): Promise<LabelServer> {
-  const files = judgePaths(resolve(options.directory ?? fileURLToPath(new URL('../../.data/bench-judge', import.meta.url)))), labelsFile = options.labels ?? files.labels, setFile = options.set ?? files.labelSet;
-  const items = readLines<Item>(files.items);
+/** The first round: its set is made here, the first time the page is started. */
+function sourceV1(options: LabelOptions): LabelSource {
+  const files = judgePaths(resolve(options.directory ?? fileURLToPath(new URL('../../.data/bench-judge', import.meta.url)))), setFile = options.set ?? files.labelSet, items = readLines<Item>(files.items);
   if (!items.length) throw new Error('No items yet: run `node packages/bench/judge.ts sample` first.');
-  const byId = new Map(items.map(item => [item.id, item])), saved = readJson<{ ids: string[] }>(setFile)?.ids ?? [], chosen = labelSet(items, saved, options.count ?? defaultCount);
-  if (chosen.length !== saved.length) writeJson(setFile, { version: 1, ids: chosen });
-  const { ids: set, places } = roundsOf(chosen, id => byId.get(id)!.metric, ['saydo', 'coherence', 'citation', 'persona']);
+  const saved = readJson<{ ids: string[] }>(setFile)?.ids ?? [], ids = labelSet(items, saved, options.count ?? defaultCount);
+  if (ids.length !== saved.length) writeJson(setFile, { version: 1, ids });
+  return { ids, shown: new Map(items.map(item => [item.id, { metric: item.metric, system: item.system, prompt: item.prompt, choices: item.choices, layout: layoutOf(item), ...asked[item.metric] }])), order: ['saydo', 'coherence', 'citation', 'persona'], labels: files.labels };
+}
+
+export async function serveLabels(options: LabelOptions = {}): Promise<LabelServer> {
+  const source = options.v2 ? sourceV2(resolve(options.directory ?? fileURLToPath(new URL('../../.data/bench-judge-v2', import.meta.url)))) : sourceV1(options), labelsFile = options.labels ?? source.labels, chosen = source.ids, byId = source.shown;
+  const { ids: set, places } = roundsOf(chosen, id => byId.get(id)!.metric, source.order);
   mkdirSync(dirname(labelsFile), { recursive: true });
   let port = 0;
   const hosts = () => [`127.0.0.1:${port}`, `localhost:${port}`], origins = () => hosts().map(host => 'http://' + host);
@@ -80,17 +90,17 @@ export async function serveLabels(options: LabelOptions = {}): Promise<LabelServ
         const index = Number(url.searchParams.get('i')), id = set[index], item = id ? byId.get(id) : undefined;
         if (!item || !Number.isInteger(index)) return json(response, 404, { error: 'no such item' });
         const label = labels.get(id);
-        const view: View = { index, total: set.length, id, metric: item.metric, system: item.system, prompt: item.prompt, choices: item.choices, label: label?.label ?? null, skipped: !!label?.skipped && !label.label, note: label?.note ?? '', layout: layoutOf(item), place: places[index], ...asked[item.metric] };
+        const view: View = { index, total: set.length, id, ...item, label: label?.label ?? null, skipped: !!label?.skipped && !label.label, note: label?.note ?? '', place: places[index] };
         return json(response, 200, view);
       }
       if (request.method === 'POST' && url.pathname === '/api/label') {
         if (origin === undefined || !/^application\/json/.test(request.headers['content-type'] ?? '')) return json(response, 403, { error: 'a same-origin JSON post is needed' });
         const input = JSON.parse(await body(request)) as { id?: unknown; label?: unknown; skip?: unknown; note?: unknown };
         const item = typeof input.id === 'string' ? byId.get(input.id) : undefined;
-        if (!item || !set.includes(item.id)) return json(response, 400, { error: 'not an item of this set' });
+        if (!item || !set.includes(input.id as string)) return json(response, 400, { error: 'not an item of this set' });
         const note = typeof input.note === 'string' ? input.note.slice(0, 1000) : '';
-        if (input.skip === true) appendFileSync(labelsFile, JSON.stringify({ id: item.id, skipped: true, ...(note ? { note } : {}), at: new Date().toISOString() } satisfies Label) + '\n');
-        else if (typeof input.label === 'string' && item.choices.some(choice => choice.value === input.label)) appendFileSync(labelsFile, JSON.stringify({ id: item.id, label: input.label, ...(note ? { note } : {}), at: new Date().toISOString() } satisfies Label) + '\n');
+        if (input.skip === true) appendFileSync(labelsFile, JSON.stringify({ id: input.id as string, skipped: true, ...(note ? { note } : {}), at: new Date().toISOString() } satisfies Label) + '\n');
+        else if (typeof input.label === 'string' && item.choices.some(choice => choice.value === input.label)) appendFileSync(labelsFile, JSON.stringify({ id: input.id as string, label: input.label, ...(note ? { note } : {}), at: new Date().toISOString() } satisfies Label) + '\n');
         else return json(response, 400, { error: 'not one of the choices' });
         return json(response, 200, { ok: true });
       }
@@ -103,7 +113,7 @@ export async function serveLabels(options: LabelOptions = {}): Promise<LabelServ
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { values } = parseArgs({ options: { port: { type: 'string' }, count: { type: 'string' }, dir: { type: 'string' }, labels: { type: 'string' }, set: { type: 'string' } } });
-  const running = await serveLabels({ port: values.port ? Number(values.port) : undefined, count: values.count ? Number(values.count) : undefined, directory: values.dir, labels: values.labels, set: values.set }).catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });
-  console.log('Labelling ' + running.set.length + ' items at http://127.0.0.1:' + running.port + '/ (Ctrl-C to stop). Labels go to ' + (values.labels ?? judgePaths(values.dir ?? '.data/bench-judge').labels) + '.');
+  const { values } = parseArgs({ options: { v2: { type: 'boolean' }, port: { type: 'string' }, count: { type: 'string' }, dir: { type: 'string' }, labels: { type: 'string' }, set: { type: 'string' } } });
+  const running = await serveLabels({ v2: values.v2, port: values.port ? Number(values.port) : undefined, count: values.count ? Number(values.count) : undefined, directory: values.dir, labels: values.labels, set: values.set }).catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });
+  console.log('Labelling ' + running.set.length + ' items at http://127.0.0.1:' + running.port + '/ (Ctrl-C to stop). Labels go to ' + (values.labels ?? judgePaths(values.dir ?? (values.v2 ? '.data/bench-judge-v2' : '.data/bench-judge')).labels) + '.');
 }

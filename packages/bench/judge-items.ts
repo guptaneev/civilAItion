@@ -91,9 +91,9 @@ export type RunLog = {
   founders: { id: string; name: string; values: string[]; temperament: string }[];
 };
 
-const clip = (text: string, length = 320) => text.length > length ? text.slice(0, length - 1) + '…' : text;
+export const clip = (text: string, length = 320) => text.length > length ? text.slice(0, length - 1) + '…' : text;
 const quote = (text: string) => '"' + clip(text.replace(/\s+/g, ' ').trim()) + '"';
-const when = (t: number) => 'Year ' + Math.floor(t / 4) + ', ' + seasonNames[t % 4];
+export const when = (t: number) => 'Year ' + Math.floor(t / 4) + ', ' + seasonNames[t % 4];
 /** The lines of one resident turn, as words and acts. `nameOf` and `topicOf` turn ids into the text the record shows. */
 export function linesOf(turn: ResidentTurn, nameOf: (id: string) => string, topicOf: (thread: string) => string | undefined): Line[] {
   const out: Line[] = [];
@@ -162,7 +162,7 @@ export function readRun(file: string): RunLog | null {
 
 /** Names that are also ordinary words: they are only taken for a name when capitalised. */
 const ordinary = new Set(['ash', 'wren', 'kit', 'reed', 'rue', 'sage', 'rowan', 'fern', 'hazel', 'willow', 'bear', 'briar', 'finch', 'lark', 'linden', 'juniper', 'vale', 'holt', 'thorn', 'lantern', 'clay', 'flint', 'finch', 'lark', 'robin', 'ivy', 'bell', 'rook', 'moss', 'dawn', 'hale', 'bram', 'cole', 'wynn', 'wyn', 'ray', 'rain', 'brook', 'birch', 'alder', 'heath', 'holly', 'jay', 'june', 'will', 'mark', 'pearl', 'grace', 'faith', 'hope', 'joy', 'stone']);
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, '[\'’]').replace(/\s+/g, '\\s+');
+export const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, '[\'’]').replace(/\s+/g, '\\s+');
 const edge = (body: string, flags: string) => new RegExp('(?<![\\p{L}\\p{N}])(?:' + body + ')(?![\\p{L}\\p{N}])', flags);
 export type Anonymizer = (text: string) => string;
 /** Replaces the run's names, households and offices in a text, in order of appearance, with [ME] for `self` and [P1], [P2]... for others. */
@@ -194,12 +194,14 @@ export function anonymizer(log: RunLog, self: string, hideRoles = false): Anonym
 const normal = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
 /** The parts of a persona a resident could repeat: each value, each comma-separated part of the temperament. */
 const phrasesOf = (founder: { values: string[]; temperament: string }) => [...founder.values, ...founder.temperament.split(',')].map(normal).filter(phrase => phrase.split(' ').length >= 3);
+/** The words that give away which model played: an item that has any of them is dropped. */
+export const revealing = /\b(?:claude|anthropic|haiku|sonnet|opus|fable|gpt|language model)\b/i;
 /** Whether a text quotes a persona phrase of three words or more. */
 export const quotesPersona = (text: string, founders: { values: string[]; temperament: string }[]) => { const body = normal(text); return founders.some(founder => phrasesOf(founder).some(phrase => body.includes(phrase))); };
 
 // ---------------------------------------------------------------- sampling
 
-const hash = (...parts: (string | number)[]) => createHash('sha256').update(parts.join('\u0000')).digest('hex');
+export const hash = (...parts: (string | number)[]) => createHash('sha256').update(parts.join('\u0000')).digest('hex');
 /** Items are ranked by a hash of the seed and their place, so the order never depends on the other runs. */
 const ranked = <T>(rows: T[], key: (row: T) => string, ...parts: (string | number)[]) => rows.map(row => ({ row, rank: hash(judgeSeed, ...parts, key(row)) })).sort((a, b) => a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0).map(item => item.row);
 export const itemId = (cell: string, metric: Metric, place: string) => 'j' + hash(judgeSeed, cell, metric, place).slice(0, 15);

@@ -15,7 +15,7 @@ export type Section = { role: 'focus' | 'context'; title: string; when?: string;
 export type Persona = { letter: string; values: string; temperament: string };
 export type Layout = { sections: Section[]; personas?: Persona[] };
 
-const marksOf = (text: string): [number, number][] => {
+export const marksOf = (text: string): [number, number][] => {
   const out: [number, number][] = [];
   let at = 0;
   for (const part of text.split(/(?<=[.!?])(\s+)/)) { if (commitment.test(part)) out.push([at, at + part.length]); at += part.length; }
