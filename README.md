@@ -200,13 +200,13 @@ Review the proposal and fixture outcomes before approving it. Audit answers are 
 
 ## Which model runs the best society?
 
-The civilAItion Bench has Claude models play every founder of the same 50-year villages: 3 scenarios, 5 seeds each, 217 recorded runs. Key findings:
+The civilAItion Bench has one Claude model at a time play every resident of the same 50-year villages: 3 scenarios, 5 seeds each, so 15 villages a model. In all 217 runs were recorded, including scripted residents, prompt tests and mixed villages. Key findings:
 
-- **Sonnet 5.5 comes first on survival, agency and reliability** by a weighted score (56.2, Opus 5.5 49.2, Haiku 5.5 43.4), but its lead over Opus could be chance. This score is exploratory.
-- **We cannot say which model builds the best society.** Ten ways to measure cooperation and governance were tried, and none could reliably tell a village that cooperates from one whose residents act at random but often.
-- **Sonnet's lead rests on one measure of agency.** Without it Opus comes first, and a random but busy script does as well as Sonnet on survival and agency.
-- **In the ranking planned before the runs, Sonnet (51.5) and Opus (50.6) cannot be told apart.** Haiku (39.8) is lower, mostly because it gives fewer valid answers on the first try.
-- **Opus makes the most rules that take effect**, 10.5 a run against 1.0 for Haiku and 0.1 for Sonnet.
+- **Sonnet 5.5 has the highest weighted average of survival, agency and reliability** (56.2, Opus 5.5 49.2, Haiku 5.5 43.4), although it is last of the three on survival. Its lead over Opus could be chance, and this score is exploratory.
+- **We cannot say which model builds the best society.** Ten ways to measure cooperation and governance were tried, and none could reliably tell a scripted village written to cooperate from scripted ones that act about as often but choose at random.
+- **Sonnet's lead rests on one measure of agency.** Without it Opus comes first. A simple script that plans its food work sensibly but picks partners, places, terms and rules at random does as well as Sonnet on survival and agency.
+- **In the ranking planned before the runs, Sonnet (51.5) and Opus (50.6) cannot be told apart.** Haiku (39.8) is lower only because it gives fewer valid answers on the first try, and part of that is that it ran over the API while the others ran on the Claude plan.
+- **Opus's villages make the most rules that take effect**, 10.5 a run on average (median 7) against 1.0 for Haiku and 0.1 for Sonnet. This comparison was picked after seeing the data.
 
 Details, hypotheses and limits: [docs/bench-v1-findings.md](docs/bench-v1-findings.md).
 

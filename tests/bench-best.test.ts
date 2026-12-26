@@ -188,7 +188,7 @@ test('one pillar without a valid measure, both, and a measure no world offered',
   assert.ok(one.checks.some(item => item.id === 'original-measures'));
   const none = best(runs, { cooperation: null, governance: chosen('yearsGoverned', false), candidates: [] });
   assert.deepEqual(none.dropped, ['cooperation', 'governance']);
-  assert.ok(none.headline.startsWith(label.opus + ' is best on survival, agency and reliability. We cannot say which builds the best society.'));
+  assert.ok(none.headline.startsWith(label.opus + ' has the highest weighted average of survival, agency and reliability. We cannot say which builds the best society.'));
   assert.ok(!/best overall/.test(none.headline));
   near(row(none, models.opus).score, 60);
   const never = best(field(() => ({ governance: null, survival: 70 })));

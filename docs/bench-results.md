@@ -11,7 +11,7 @@ Options: `--out <file>`, `--judge <report.json>` (default `.data/bench-judge/rep
 
 - **Core runs with the plain prompt** (50 years, no hazard, no persona patch), scored on the **matched worlds**: the scenario-and-seed worlds that every ranked model has finished. That is all 15 (3 scenarios, 5 seeds).
 - **Fable is not ranked**: it has four full runs, compared with the other models on those four worlds only.
-- **The best-model score** is a separate, exploratory score (`best.ts`, rules in [bench-v1-addendum.md](bench-v1-addendum.md)): weights set by the owner, frozen scales, Haiku's plan-route runs.
+- **The best-model score** is a separate, exploratory score (`best.ts`, rules in [bench-v1-addendum.md](bench-v1-addendum.md)): weights proposed by Claude and accepted by the owner, frozen scales, Haiku's plan-route runs.
 - Scripted baselines, prompt runs and mixed runs are never ranked; they give the scale, the prompt hypotheses and the cross-play table.
 
 ## Pillars
