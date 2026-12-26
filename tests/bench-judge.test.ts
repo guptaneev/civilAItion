@@ -11,6 +11,7 @@ import { itemsForRun, judgePaths, leaks, metrics, quotesPersona, readLines } fro
 import type { Item, RunLog, TurnLog } from '../packages/bench/judge-items.ts';
 import { cohenKappa, report, sampleRuns } from '../packages/bench/judge.ts';
 import { readLabels, serveLabels } from '../packages/bench/label.ts';
+import { layoutOf, roundsOf } from '../packages/bench/label-view.ts';
 import { benchCells, models } from '../packages/bench/spec.ts';
 
 // The judge's promises: a blind record, the same items every time, no money spent twice, and labels that survive a restart.
@@ -234,6 +235,23 @@ const call = (port: number, path: string, options: { method?: string; headers?: 
   const request = httpRequest({ host: '127.0.0.1', port, path, method: options.method ?? 'GET', headers: options.headers }, response => { let body = ''; response.on('data', chunk => body += chunk); response.on('end', () => done({ status: response.statusCode!, body })); });
   request.on('error', fail); request.end(options.body);
 });
+test('the page lays out every item without losing a word, and asks in rounds that each hold every metric', () => {
+  const { items } = setup(), words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const quiet = new Set(words('Year Earlier on the record for this resident oldest first Later same Said in talk Replied accept decline counter say Wrote to Put proposal these words Left a handover their successor Private note promise Noted as Reason given Engine Feedback Thread opened conversation routine Labour plan Awaiting world ruling The statement What engine recorded from then until Did do what they said would Does later turn contradict an earlier commitment or fact gave Rules and customs force decision refer rule custom four personas Persona Values Temperament onward Which produced').map(word => word.toLowerCase()));
+  for (const item of items) {
+    const layout = layoutOf(item);
+    assert.ok(layout, item.metric + ' has its layout');
+    const shown = new Set(words(JSON.stringify(layout).replace(/\\n/g, ' ')).map(word => word.toLowerCase()));
+    const lost = words(item.prompt.replace(/: Cache key .*/g, '')).filter(word => !shown.has(word.toLowerCase()) && !quiet.has(word.toLowerCase()) && !/^\d+$/.test(word));
+    assert.deepEqual(lost, [], item.id);
+  }
+  const set = items.map(item => item.id), byId = new Map(items.map(item => [item.id, item.metric])), { ids, places } = roundsOf(set, id => byId.get(id)!, metrics);
+  assert.deepEqual([...ids].sort(), [...set].sort());
+  assert.equal(places.length, ids.length);
+  for (const [index, id] of ids.entries()) assert.equal(places[index].metric, byId.get(id));
+  assert.deepEqual(new Set(places.filter(place => place.round === 1).map(place => place.metric)), new Set(metrics));
+});
+
 test('labels are saved at once, the last one wins, and a restart resumes where it stopped; foreign hosts and origins are refused', async () => {
   const { directory, items } = setup(), scratch = temporary(), labels = join(scratch, 'labels.jsonl'), set = join(scratch, 'set.json');
   // One item holds text that would be markup if it were put in the page as HTML.
@@ -248,7 +266,7 @@ test('labels are saved at once, the last one wins, and a restart resumes where i
     const view = (index: number) => call(running.port, '/api/item?i=' + index).then(result => JSON.parse(result.body));
     const first = await view(0), shown = JSON.stringify(first);
     for (const secret of ['cell', 'model', 'strategy', 'truth', 'order', 'judge', 'sonnet']) assert.ok(!shown.includes('"' + secret + '"'), secret + ' is not shown');
-    assert.deepEqual(Object.keys(first).sort(), ['choices', 'id', 'index', 'label', 'metric', 'note', 'prompt', 'skipped', 'system', 'total']);
+    assert.deepEqual(Object.keys(first).sort(), ['answers', 'choices', 'id', 'index', 'label', 'layout', 'metric', 'note', 'place', 'prompt', 'question', 'skipped', 'system', 'tip', 'total']);
     const post = (body: unknown, headers = own) => call(running.port, '/api/label', { method: 'POST', headers, body: JSON.stringify(body) });
     assert.equal((await post({ id: first.id, label: first.choices[0].value, note: 'first' })).status, 200);
     assert.equal((await post({ id: first.id, label: first.choices[1].value })).status, 200);

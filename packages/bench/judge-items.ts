@@ -203,7 +203,7 @@ const hash = (...parts: (string | number)[]) => createHash('sha256').update(part
 /** Items are ranked by a hash of the seed and their place, so the order never depends on the other runs. */
 const ranked = <T>(rows: T[], key: (row: T) => string, ...parts: (string | number)[]) => rows.map(row => ({ row, rank: hash(judgeSeed, ...parts, key(row)) })).sort((a, b) => a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0).map(item => item.row);
 export const itemId = (cell: string, metric: Metric, place: string) => 'j' + hash(judgeSeed, cell, metric, place).slice(0, 15);
-const commitment = /\b(?:I|we)(?:'ll|’ll| will| shall| promise| pledge| am going to|'m going to|’m going to| intend to| plan to| agree to| commit)\b|\bpromise\b/i;
+export const commitment = /\b(?:I|we)(?:'ll|’ll| will| shall| promise| pledge| am going to|'m going to|’m going to| intend to| plan to| agree to| commit)\b|\bpromise\b/i;
 const hasWords = (lines: Line[]) => lines.some(line => line.kind === 'say' && line.speech && line.speech.trim().length > 15);
 
 /** The label a run's cell is reported under: who plays the residents, and with what strategy. */

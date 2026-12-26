@@ -4,6 +4,7 @@ Four bench metrics need reading, not counting: persona fidelity, say-do gap, coh
 model reads a sample of each finished run (about 30 items a run: 8, 8, 7 and 7) and answers one question per item. The judge is
 `models.sonnet` on the Messages Batch API, at half the list price; `models.opus` re-judges a fixed tenth, to look for a model
 favouring its own family. A metric is dropped from the leaderboard unless the judge agrees with a person (Cohen's kappa, 0.6).
+**Result, 2026-12-25: no metric passed** ([bench-v1-findings.md](bench-v1-findings.md)).
 
 ## What each metric asks
 
@@ -51,7 +52,11 @@ Money. A batch is refused if its worst case is over the lower of $45 and (195 �
 `batches.jsonl`; after a crash, `collect` matches it to the batch by time and size, or says what to decide. Nothing is
 resubmitted for items on a batch that has not come back.
 
-Labels. The page shows about 150 items, split over the metrics and models, exactly as the judge gets them. Keys: the number of a
-choice answers and moves on, `s` skips, `b` or `←` goes back, `→` forward, `/` writes a note. Each answer is appended to
+Labels. The page shows about 150 items, split over the metrics and models. It lays out the judge's text as speech, acts and
+engine lines by fixed rules (`label-view.ts`, no model), marks the sentences that hold a commitment, and shortens the wording of the
+question and choices. Only the engine's cache keys and routine-talk tags are left out, and the judge's exact text is one click away. The items come
+in three rounds of about 50, each with a third of every metric, one metric at a time, so stopping after a round leaves labels for all
+four. Keys: the number of a choice answers and moves on, `s` skips, `b` or `←` goes back, `→` forward, `/` writes a note, `u` flags an
+item as unclear (the note then starts with `[unclear]`). Each answer is appended to
 `labels.jsonl` at once (the last line for an item wins) and the page resumes at the first item without one. The report's kappa
 compares the judge with those labels (for persona, which seat each picked).

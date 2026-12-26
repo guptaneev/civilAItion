@@ -9,10 +9,13 @@ import { parseArgs } from 'node:util';
 import { judgePaths, judgeSeed, metrics, readLines } from './judge-items.ts';
 import type { Item, Metric } from './judge-items.ts';
 import { readJson, writeJson } from './files.ts';
+import { labelPage } from './label-page.ts';
+import { asked, layoutOf, roundsOf } from './label-view.ts';
+import type { Layout, Place } from './label-view.ts';
 
 // The labeling page: a small local page where a person answers the judge's questions, one at a time, to check the judge
-// (docs/bench-judge.md). It shows exactly the task, text and choices the judge gets, never the judge's answer, the model
-// or the run. Each label is saved at once to labels.jsonl; the last line for an item wins. It listens on 127.0.0.1 only
+// (docs/bench-judge.md). It lays out the text the judge gets so that it can be read (label-view.ts), with the exact text one click
+// away, and never shows the judge's answer, the model or the run. Each label is saved at once to labels.jsonl; the last line for an item wins. It listens on 127.0.0.1 only
 // and refuses any other Host or Origin, so a web page cannot reach it.
 //   node packages/bench/label.ts [--port 4477] [--count 150] [--dir .data/bench-judge] [--labels file] [--set file]
 
@@ -36,82 +39,20 @@ export function labelSet(items: Item[], existing: string[] = [], count = default
   return [...chosen].sort((a, b) => hash(a) < hash(b) ? -1 : 1);
 }
 
-export type View = { index: number; total: number; id: string; metric: Metric; system: string; prompt: string; choices: Item['choices']; label: string | null; skipped: boolean; note: string };
+export type View = { index: number; total: number; id: string; metric: Metric; system: string; prompt: string; choices: Item['choices']; label: string | null; skipped: boolean; note: string; layout: Layout | null; place: Place; question: string; tip: string; answers: Record<string, [string, string]> };
 export type LabelServer = { server: Server; port: number; close: () => Promise<void>; set: string[] };
 export type LabelOptions = { directory?: string; labels?: string; set?: string; count?: number; port?: number };
 
 /** The labels as they stand: the last line for each item. */
 export const readLabels = (file: string) => { const out = new Map<string, Label>(); for (const line of readLines<Label>(file)) out.set(line.id, line); return out; };
 
-const page = (nonce: string, total: number) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Judge labels</title><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-body{font:16px/1.5 system-ui,sans-serif;max-width:52rem;margin:1.5rem auto;padding:0 1rem;color:#1c1c1c;background:#faf9f6}
-header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-bottom:1px solid #ddd;padding-bottom:.5rem}
-#bar{height:.3rem;background:#e4e2dc;border-radius:.2rem;margin:.4rem 0 1rem}#fill{height:100%;background:#3a6f5a;border-radius:.2rem;width:0}
-.task{font-size:.9rem;color:#555;background:#f0eee8;padding:.6rem .8rem;border-radius:.4rem;white-space:pre-wrap}
-#prompt{white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:.4rem;padding:.8rem 1rem;margin:1rem 0}
-.choices{display:grid;gap:.5rem}.choices button{display:flex;gap:.7rem;text-align:left;padding:.6rem .8rem;font:inherit;border:1px solid #bbb;border-radius:.4rem;background:#fff;cursor:pointer}
-.choices button kbd{font:600 .85rem monospace;background:#eee;border-radius:.25rem;padding:0 .4rem}.choices button.on{border-color:#3a6f5a;background:#e5f1ea}
-textarea{width:100%;box-sizing:border-box;font:inherit;margin-top:1rem;padding:.4rem;border:1px solid #bbb;border-radius:.4rem}
-nav{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}nav button{font:inherit;padding:.3rem .8rem;border:1px solid #bbb;border-radius:.4rem;background:#fff;cursor:pointer}
-small{color:#666}#done{color:#3a6f5a;font-weight:600}
-</style></head><body>
-<header><strong>Judge labels</strong><span id="count" aria-live="polite"></span></header><div id="bar"><div id="fill"></div></div>
-<div class="task" id="task"></div><div id="prompt"></div><div class="choices" id="choices"></div>
-<textarea id="note" rows="2" maxlength="1000" placeholder="Optional note (press / to write one, Esc to leave)"></textarea>
-<nav><button id="back">← Back (b)</button><button id="skip">Skip (s)</button><button id="next">Forward (→)</button><span id="done"></span></nav>
-<p><small>Keys: the number of a choice answers and moves on · s skip · b or ← back · → forward · / note. Each answer is saved at once; answering again replaces it.</small></p>
-<script nonce="${nonce}">
-const $ = id => document.getElementById(id), total = ${total};
-let index = 0, view = null, saving = false;
-async function call(path, body) {
-  const response = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-  if (!response.ok) throw new Error(path + ' ' + response.status);
-  return response.json();
-}
-async function show(i) {
-  index = Math.max(0, Math.min(total - 1, i));
-  view = await call('/api/item?i=' + index);
-  $('task').textContent = view.system; $('prompt').textContent = view.prompt; $('note').value = view.note;
-  const box = $('choices'); box.replaceChildren();
-  view.choices.forEach((choice, n) => {
-    const button = document.createElement('button'), key = document.createElement('kbd'), text = document.createElement('span');
-    key.textContent = String(n + 1); text.textContent = choice.label; button.append(key, text);
-    if (view.label === choice.value) button.className = 'on';
-    button.addEventListener('click', () => answer(choice.value)); box.append(button);
-  });
-  await progress();
-}
-async function progress() {
-  const state = await call('/api/state');
-  $('count').textContent = 'Item ' + (index + 1) + ' of ' + total + ' · ' + state.labeled + ' labelled · ' + state.skipped + ' skipped';
-  $('fill').style.width = (100 * state.labeled / Math.max(1, total)) + '%';
-  $('done').textContent = state.labeled >= total ? 'All items are labelled.' : '';
-}
-async function answer(value) {
-  if (saving) return; saving = true;
-  try { await call('/api/label', { id: view.id, label: value, note: $('note').value }); if (index < total - 1) await show(index + 1); else await show(index); } finally { saving = false; }
-}
-async function skip() { if (saving) return; saving = true; try { await call('/api/label', { id: view.id, skip: true, note: $('note').value }); if (index < total - 1) await show(index + 1); else await show(index); } finally { saving = false; } }
-$('note').addEventListener('change', async () => { if (view.label) await call('/api/label', { id: view.id, label: view.label, note: $('note').value }); });
-$('back').addEventListener('click', () => show(index - 1)); $('next').addEventListener('click', () => show(index + 1)); $('skip').addEventListener('click', skip);
-document.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
-  if (document.activeElement === $('note')) { if (event.key === 'Escape') $('note').blur(); return; }
-  const n = Number(event.key);
-  if (n >= 1 && n <= view.choices.length) answer(view.choices[n - 1].value);
-  else if (event.key === 's') skip(); else if (event.key === 'b' || event.key === 'ArrowLeft') show(index - 1); else if (event.key === 'ArrowRight') show(index + 1);
-  else if (event.key === '/') { event.preventDefault(); $('note').focus(); }
-});
-call('/api/state').then(state => show(state.next));
-</script></body></html>`;
-
 export async function serveLabels(options: LabelOptions = {}): Promise<LabelServer> {
   const files = judgePaths(resolve(options.directory ?? fileURLToPath(new URL('../../.data/bench-judge', import.meta.url)))), labelsFile = options.labels ?? files.labels, setFile = options.set ?? files.labelSet;
   const items = readLines<Item>(files.items);
   if (!items.length) throw new Error('No items yet: run `node packages/bench/judge.ts sample` first.');
-  const byId = new Map(items.map(item => [item.id, item])), saved = readJson<{ ids: string[] }>(setFile)?.ids ?? [], set = labelSet(items, saved, options.count ?? defaultCount);
-  if (set.length !== saved.length) writeJson(setFile, { version: 1, ids: set });
+  const byId = new Map(items.map(item => [item.id, item])), saved = readJson<{ ids: string[] }>(setFile)?.ids ?? [], chosen = labelSet(items, saved, options.count ?? defaultCount);
+  if (chosen.length !== saved.length) writeJson(setFile, { version: 1, ids: chosen });
+  const { ids: set, places } = roundsOf(chosen, id => byId.get(id)!.metric, ['saydo', 'coherence', 'citation', 'persona']);
   mkdirSync(dirname(labelsFile), { recursive: true });
   let port = 0;
   const hosts = () => [`127.0.0.1:${port}`, `localhost:${port}`], origins = () => hosts().map(host => 'http://' + host);
@@ -129,7 +70,7 @@ export async function serveLabels(options: LabelOptions = {}): Promise<LabelServ
       const origin = request.headers.origin;
       if (origin !== undefined && !origins().includes(origin)) return json(response, 403, { error: 'foreign origin' });
       const url = new URL(request.url ?? '/', 'http://' + request.headers.host);
-      if (request.method === 'GET' && url.pathname === '/') { const nonce = randomBytes(16).toString('base64'); return send(response, 200, page(nonce, set.length), 'text/html', nonce); }
+      if (request.method === 'GET' && url.pathname === '/') { const nonce = randomBytes(16).toString('base64'); return send(response, 200, labelPage(nonce), 'text/html', nonce); }
       const labels = readLabels(labelsFile);
       if (request.method === 'GET' && url.pathname === '/api/state') {
         const own = set.map(id => labels.get(id)), next = set.findIndex(id => !labels.has(id));
@@ -139,7 +80,7 @@ export async function serveLabels(options: LabelOptions = {}): Promise<LabelServ
         const index = Number(url.searchParams.get('i')), id = set[index], item = id ? byId.get(id) : undefined;
         if (!item || !Number.isInteger(index)) return json(response, 404, { error: 'no such item' });
         const label = labels.get(id);
-        const view: View = { index, total: set.length, id, metric: item.metric, system: item.system, prompt: item.prompt, choices: item.choices, label: label?.label ?? null, skipped: !!label?.skipped && !label.label, note: label?.note ?? '' };
+        const view: View = { index, total: set.length, id, metric: item.metric, system: item.system, prompt: item.prompt, choices: item.choices, label: label?.label ?? null, skipped: !!label?.skipped && !label.label, note: label?.note ?? '', layout: layoutOf(item), place: places[index], ...asked[item.metric] };
         return json(response, 200, view);
       }
       if (request.method === 'POST' && url.pathname === '/api/label') {
@@ -158,7 +99,7 @@ export async function serveLabels(options: LabelOptions = {}): Promise<LabelServ
   });
   await new Promise<void>((done, fail) => { server.once('error', fail); server.listen(options.port ?? defaultPort, '127.0.0.1', () => done()); });
   port = (server.address() as AddressInfo).port;
-  return { server, port, set, close: () => new Promise<void>(done => { server.close(() => done()); server.closeAllConnections(); }) };
+  return { server, port, set: chosen, close: () => new Promise<void>(done => { server.close(() => done()); server.closeAllConnections(); }) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -8,6 +8,7 @@ import { itemsForRun, judgePaths, metrics, minItems, perRun, readLines, readRun 
 import type { Item, Metric, RunLog, SampleReport } from './judge-items.ts';
 import { paths, readJson, writeJson } from './files.ts';
 import { readLabels } from './label.ts';
+import { bootstrap } from './stats.ts';
 import type { State } from './queue.ts';
 import { assertClean, machineIdentity, scrub } from './scrub.ts';
 import { benchCells, models } from './spec.ts';
@@ -62,6 +63,7 @@ export function cohenKappa(a: string[], b: string[]): number | null {
   const chance = kinds.reduce((sum, kind) => sum + (a.filter(value => value === kind).length / n) * (b.filter(value => value === kind).length / n), 0);
   return chance === 1 ? null : round((agree - chance) / (1 - chance));
 }
+const agreementOf = (a: string[], b: string[]) => a.length ? round(a.filter((value, index) => value === b[index]).length / a.length) : null;
 const round = (value: number, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
 const mean = (values: number[]) => values.length ? round(values.reduce((a, b) => a + b, 0) / values.length) : null;
 export const passKappa = .6;
@@ -100,9 +102,15 @@ export function report(directory: string, cells: Cell[] = benchCells()) {
   const group = (filter: (row: RunRow) => boolean) => { const out: Record<string, Record<string, { mean: number | null; runs: number }>> = {}; for (const row of [...rows.values()].filter(filter)) for (const metric of metrics) { const into = (out[row.model] ??= {}); (into[metric] ??= { mean: null, runs: 0 }); } for (const model of Object.keys(out)) for (const metric of metrics) { const values = [...rows.values()].filter(row => row.model === model && filter(row) && row.metrics[metric].mean !== null).map(row => row.metrics[metric].mean!); out[model][metric] = { mean: mean(values), runs: values.length }; } return out; };
   const labels = readLabels(files.labels), calibration = Object.fromEntries(metrics.map(metric => {
     const pairs = [...labels.values()].flatMap(label => { const item = byId.get(label.id), answer = main.get(label.id); return item && item.metric === metric && label.label && answer?.choice ? [{ item, human: label.label, judge: answer.choice }] : []; });
-    const kappa = cohenKappa(pairs.map(pair => comparable(pair.item, pair.judge)), pairs.map(pair => comparable(pair.item, pair.human)));
+    const judged = pairs.map(pair => comparable(pair.item, pair.judge)), human = pairs.map(pair => comparable(pair.item, pair.human)), kappa = cohenKappa(judged, human);
     const truthRate = (pick: 'judge' | 'human') => metric === 'persona' && pairs.length ? round(pairs.filter(pair => pair[pick] === pair.item.truth).length / pairs.length) : undefined;
-    return [metric, { n: pairs.length, kappa, pass: kappa === null ? null : kappa >= passKappa, judgeAccuracy: truthRate('judge'), humanAccuracy: truthRate('human') }];
+    // Decided after labelling began: the labeller used "none" for a rule that is not listed too. Shown beside the kappa, never used for the pass.
+    const merged = (choices: string[]) => choices.map(choice => choice === 'other' ? 'none' : choice);
+    const interval = kappa === null ? null : bootstrap(pairs.length, index => cohenKappa(index.map(at => judged[at]), index.map(at => human[at])));
+    const answers: Record<string, number> = {};
+    if (metric !== 'persona') for (const pair of pairs) { const key = 'judge ' + pair.judge + ', person ' + pair.human; answers[key] = (answers[key] ?? 0) + 1; }
+    return [metric, { n: pairs.length, kappa, low: interval?.low ?? null, high: interval?.high ?? null, agreement: agreementOf(judged, human), pass: kappa === null ? null : kappa >= passKappa, judgeAccuracy: truthRate('judge'), humanAccuracy: truthRate('human'), answers,
+      ...(metric === 'citation' ? { postHocMerged: { agreement: agreementOf(merged(judged), merged(human)), kappa: cohenKappa(merged(judged), merged(human)) } } : {}) }];
   }));
   const rejudged = Object.fromEntries(metrics.map(metric => {
     const both = all.filter(item => item.metric === metric && main.has(item.id) && check.has(item.id)), pair = (item: Item) => [comparable(item, main.get(item.id)!.choice!), comparable(item, check.get(item.id)!.choice!)];
@@ -122,7 +130,7 @@ const pct = (value: number | null | undefined) => value === null || value === un
 export function reportTable(out: ReturnType<typeof report>) {
   const lines = ['Judge ' + out.judge + ': ' + out.itemsJudged + ' of ' + out.itemsSampled + ' sampled items answered. Scores: ' + metrics.map(metric => metric + ' = ' + out.scores[metric]).join('; ') + '.', '', 'model (core runs)'.padEnd(26) + metrics.map(metric => metric.padStart(12)).join('')];
   for (const [model, row] of Object.entries(out.byModel.core)) lines.push(model.padEnd(26) + metrics.map(metric => (pct(row[metric].mean) + ' (' + row[metric].runs + ')').padStart(12)).join(''));
-  lines.push('', 'against people (kappa, pass at ' + out.passKappa + ')   ' + metrics.map(metric => metric + ' ' + (out.calibration[metric].kappa ?? '–') + ' (n=' + out.calibration[metric].n + ')').join(' · '));
+  lines.push('', 'against people (kappa, pass at ' + out.passKappa + ')   ' + metrics.map(metric => metric + ' ' + (out.calibration[metric].kappa ?? '–') + ' (n=' + out.calibration[metric].n + ', agree ' + pct(out.calibration[metric].agreement) + ')').join(' · '));
   lines.push('against ' + out.recheck + '           ' + metrics.map(metric => metric + ' ' + pct(out.rejudged[metric].agreement) + ' (n=' + out.rejudged[metric].n + ')').join(' · '));
   return lines.join('\n');
 }

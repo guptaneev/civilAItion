@@ -38,7 +38,7 @@ Opus and Sonnet swap places and still cannot be told apart (difference 1.4, -4.8
 | H3 | The constitution prompt helps Haiku keep pledges more than Sonnet | Supported | +0.13 (0.01 to 0.31) | 3 | **Too weak to claim**: 3 worlds, permutation p = 0.25 |
 | H4 | Reason-first prompts make residents more alike | Supported | -0.025 (-0.042 to -0.007) | 9 | p = 0.047, small; measured by word overlap and acts, not embeddings |
 | H5 | Sonnet takes over half the seats and land in mixed villages | Not supported | 50% of seats | 2 | Each model held exactly half the seats; no land was ever held, so that half is untested |
-| H6 | Larger models break their word less | Not testable yet | | | Waits for human labels |
+| H6 | Larger models break their word less | Not testable | | | The judge's say-do answers failed the check against a person (kappa 0.32, 0.6 needed) |
 
 Verdicts are not corrected for testing six hypotheses.
 
@@ -53,12 +53,34 @@ Verdicts are not corrected for testing six hypotheses.
 - Sonnet keeps 1.4 fewer than random residents (0.9 to 1.9), 6 worlds, p = 0.03.
 - These were picked after looking at the data and are not corrected for that.
 
-## Judge (not validated against people)
+## Judge: failed the check against a person (2026-12-25)
 
-Say-do gap: Haiku 26%, Sonnet 27%, Opus 12% of testable promises broken. The two judges agree on only 69% of these, so it is a lead for H6, not a result. Contradictions are 0% for every model.
+One person answered 150 of the judge's items without seeing its answers; 149 can be compared (one judge answer was invalid). The bar, set in advance, is a kappa of 0.6 for each measure. **None reaches it, so no judged measure counts**, in the ranking or in a hypothesis. The rankings do not change: they never used the judge.
+
+| Question | Same answer | Kappa (95% interval) | n | Pass |
+| --- | --- | --- | --- | --- |
+| Persona match | 47% | 0.26 (0.03 to 0.48) | 38 | No |
+| Say-do | 59% | 0.32 (0.06 to 0.56) | 37 | No |
+| Coherence | 81% | 0.00 | 37 | No |
+| Rule or custom cited | 70% | 0.38 (0.05 to 0.66) | 37 | No |
+| All four | 64% | 0.30 (chance taken within each question) | 149 | |
+
+Adjusted after the fact, counting the judge's "not a listed one" as the person's "no": still 70% and 0.38. The judge gave that answer to none of the labelled items (13 of 414 overall).
+
+Where the questions are weak:
+
+- **Say-do:** 12 of 15 disagreements turn on "can't tell". The judge often takes an accepted talk or a work plan as a promise kept; the person wanted to see the goods or work delivered. The question does not say which.
+- **Coherence:** the judge never said "contradicts" here (6 of 795 overall), so kappa is 0 however often they agree. The person saw 7 contradictions, mostly a changed trading partner, or asking for what was offered before. The 0% contradictions for every model may mean the judge misses them.
+- **Rule or custom:** it is unclear whether acting on a rule's topic without naming it counts. The disagreements go both ways (5 and 6), and the person said "listed" for 1 of 13 in the first round and 9 of 12 in the last, so their reading may have moved.
+- **Persona:** here there is a right answer. The judge found it for 74% of these items, the person for 45%, guessing gives 25%. A low kappa here does not show that the judge is wrong. Validating this measure against the answer key instead would be a change of rule after seeing the result, and has not been made.
+
+The person flagged 16 items as unclear: 6 coherence, 5 say-do, 5 rule or custom.
+
+Not validated, so a lead and not a result: say-do gap of Haiku 26%, Sonnet 27%, Opus 12% of testable promises broken.
 
 ## Limits
 
+- One person labelled, once, so how far two people would agree on these questions is unknown. The labelling page set out the text for reading, highlighted promises and shortened the wording of the choices; the judge got the plain text.
 - One sampling per world, low effort for every resident, and five seeds per scenario.
 - The referee was Haiku in every core run.
 - The scripts played seeds 1 and 2 only.
