@@ -175,8 +175,8 @@ export function benchCells(): Cell[] {
   for (const place of places(scenarioOrder.filter(name => name !== pilotScenario), [1, 2, 3])) add('route-fill', 'route-haiku-' + at(place), { ...place, pool: 'plan', agents: haikuPlan() });
   for (const place of places(scenarioOrder, [1, 2])) add('century-plan', 'century-haiku-plan-' + at(place), { ...place, years: 100, pool: 'plan', agents: haikuPlan() });
   // The new measures (docs/bench-v1-addendum.md, section 2): chosen on the two added scripts beside the `scripted` block, then tested on new worlds.
-  for (const place of places(scenarioOrder, [1, 2])) for (const script of ['cooperator', 'busy']) add('scripted-choose', 'scripted-' + script + '-' + at(place), { ...place, pool: 'api', agents: everyone(script, 'scripted') });
-  for (const place of places(scenarioOrder, [3, 4])) for (const script of ['random-legal', 'greedy', 'cooperator', 'busy']) add('scripted-test', 'scripted-' + script + '-' + at(place), { ...place, pool: 'api', agents: everyone(script, 'scripted') });
+  for (const place of places(scenarioOrder, [1, 2])) for (const script of ['cooperator', 'busy', 'busy-quiet']) add('scripted-choose', 'scripted-' + script + '-' + at(place), { ...place, pool: 'api', agents: everyone(script, 'scripted') });
+  for (const place of places(scenarioOrder, [3, 4])) for (const script of ['random-legal', 'greedy', 'cooperator', 'busy', 'busy-quiet']) add('scripted-test', 'scripted-' + script + '-' + at(place), { ...place, pool: 'api', agents: everyone(script, 'scripted') });
   return cells;
 }
 

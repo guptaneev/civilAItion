@@ -195,7 +195,7 @@ const plainMean = (values: number[]) => values.reduce((a, b) => a + b, 0) / valu
 const others = baselineNames.filter(name => name !== 'cooperator');
 export const chooseSeeds = [1, 2], testSeeds = [3, 4];
 
-/** What each candidate counts: when busy does too much or too little of one of these even after its one replay, the candidate cannot be chosen. */
+/** What each candidate counts: when the two busy scripts do not bracket the cooperator on one of these, the candidate cannot be chosen. */
 const countsKinds: Record<typeof candidates[number]['id'], ActKind[]> = {
   sharedCare: ['repair'], sharedRepair: ['repair'], evenBuilds: ['build', 'pledge'], pledgedWork: ['build', 'repair', 'pledge'], agreedAcross: ['accept', 'build', 'repair', 'rule', 'trade'],
   yearsGoverned: ['rule', 'accept'], rulesThatWork: ['rule', 'accept'], householdsCovered: ['rule', 'accept'], rulesThatLast: ['rule', 'accept'], chosenSeats: ['heir'],
@@ -203,15 +203,15 @@ const countsKinds: Record<typeof candidates[number]['id'], ActKind[]> = {
 /** Years the six runs of a script cover: what turns a rate back into a number of acts. */
 const checkYears = 6 * coreYears;
 /**
- * Whether busy is as busy: its accepted acts a year within 20% of the cooperator's, averaged over the six worlds of seeds 1 and 2. For one
- * kind of act, a difference no larger than chance gives two equal rates (two standard errors of the counts) passes too: a kind done
- * thirty times in all moves by a quarter from luck alone.
+ * Whether the busy scripts bracket the cooperator: over the six worlds of seeds 1 and 2, `busy-quiet` must have no more accepted acts a year
+ * and `busy` no fewer, within 20%. For one kind of act, a difference no larger than chance gives two equal rates (two standard errors of
+ * the counts) is allowed too: a kind done thirty times in all moves by a quarter from luck alone.
  */
 export function busyCheck(runs: ActsRun[]) {
-  const own = (script: BaselineName) => worldsOf(runs, chooseSeeds, [script]).map(world => world.get(script)!.acts), cooperator = own('cooperator'), busy = own('busy');
+  const own = (script: BaselineName) => worldsOf(runs, chooseSeeds, [script]).map(world => world.get(script)!.acts), cooperator = own('cooperator'), busy = own('busy'), quiet = own('busy-quiet');
   const row = (kind: ActKind | 'total', read: (acts: Acts) => number) => {
-    const a = plainMean(cooperator.map(read)), b = plainMean(busy.map(read));
-    return { kind, cooperator: round(a), busy: round(b), ratio: ratio(b, a), within: Math.abs(b - a) <= Math.max(busyWithin * a, kind === 'total' ? 0 : 2 * Math.sqrt((a + b) / checkYears)) + epsilon };
+    const a = plainMean(cooperator.map(read)), b = plainMean(busy.map(read)), c = plainMean(quiet.map(read)), slack = (other: number) => Math.max(busyWithin * a, kind === 'total' ? 0 : 2 * Math.sqrt((a + other) / checkYears)) + epsilon;
+    return { kind, cooperator: round(a), busy: round(b), quiet: round(c), within: b >= a - slack(b) && c <= a + slack(c) };
   };
   const rows = [row('total', acts => acts.perYear), ...actKinds.map(kind => row(kind, acts => acts.byKind[kind]))];
   return { passed: rows.every(item => item.within), rows };
@@ -300,29 +300,29 @@ export async function readCells(directory: string, seeds: number[], scripts: rea
   return out;
 }
 
-type BusyRecord = { at: string; passed: boolean; /** This is the check after busy's one adjustment and replay. */ replayed: boolean; rows: ReturnType<typeof busyCheck>['rows']; runs: Record<string, string> };
+type BusyRecord = { at: string; passed: boolean; rows: ReturnType<typeof busyCheck>['rows']; runs: Record<string, string> };
 const runNames = (runs: (World4 & Read)[]) => Object.fromEntries(runs.map(run => [run.script + '-' + run.scenario + '-' + run.seed, run.run]));
 const table = (rows: (string | number | null)[][]) => rows.map(row => row.map((value, index) => index ? String(value ?? '-').padStart(13) : String(value).padEnd(20)).join('')).join('\n');
 const shown = (choice: Choice, key: 'choose' | 'test') => table([['candidate', ...baselineNames, key === 'choose' ? 'eligible' : 'passed'], ...choice.candidates.map(row => [row.id + (row.chosen ? ' *' : ''), ...baselineNames.map(script => row[key]?.[script] ?? null), String((key === 'choose' ? row.eligible : row.passed) ?? '-')])]);
 
 async function main() {
-  const { values, positionals: [command, ...rest] } = parseArgs({ allowPositionals: true, options: { dir: { type: 'string' }, replayed: { type: 'boolean', default: false } } });
+  const { values, positionals: [command, ...rest] } = parseArgs({ allowPositionals: true, options: { dir: { type: 'string' } } });
   if (command === 'read' && (rest[0] === 'acts' || rest[0] === 'candidates') && rest[1]) { process.stdout.write(JSON.stringify(readRecording(rest[1], rest[0]))); return; }
   if (!values.dir || !['busy', 'choose', 'test'].includes(command)) throw new Error('Use: node packages/bench/measures-v2.ts busy|choose|test --dir <bench dir>');
   const directory = resolve(values.dir), before = readChoice(directory);
   if (command === 'busy') {
-    const runs = await readCells(directory, chooseSeeds, ['cooperator', 'busy'], 'acts'), check = busyCheck(runs as ActsRun[]);
-    writeJson(busyFile(directory), { at: new Date().toISOString(), ...check, replayed: values.replayed!, runs: runNames(runs) } satisfies BusyRecord);
-    console.log(table([['acts a year', 'cooperator', 'busy', 'ratio', 'within 20%'], ...check.rows.map(row => [row.kind, row.cooperator, row.busy, row.ratio, row.within ? 'yes' : 'NO'])]) + '\n' + (check.passed ? 'Busy is as busy as the cooperator.' : 'Busy is not as busy as the cooperator: adjust it and replay it before any candidate is computed.'));
+    const runs = await readCells(directory, chooseSeeds, ['cooperator', 'busy', 'busy-quiet'], 'acts'), check = busyCheck(runs as ActsRun[]);
+    writeJson(busyFile(directory), { at: new Date().toISOString(), ...check, runs: runNames(runs) } satisfies BusyRecord);
+    console.log(table([['acts a year', 'busy-quiet', 'cooperator', 'busy', 'bracketed'], ...check.rows.map(row => [row.kind, row.quiet, row.cooperator, row.busy, row.within ? 'yes' : 'NO'])]) + '\n' + (check.passed ? 'The two busy scripts bracket the cooperator.' : 'Not bracketed everywhere: the candidates that count those acts are ruled out.'));
     if (!check.passed) process.exitCode = 1;
   } else if (command === 'choose') {
     if (before?.tested) throw new Error('The choice has been tested already. There is no second round.');
     // Read first, as the rules have it: a candidate computed before the check would freeze a busy that is not busy.
     const busy = readJson<BusyRecord>(busyFile(directory));
     const unlike = (busy?.rows ?? []).filter(row => !row.within).map(row => row.kind as string);
-    if (!busy || !busy.passed && !busy.replayed) throw new Error('The busy check has not passed: run `busy` first.');
-    if (unlike.includes('total')) throw new Error('Busy is not as busy as the cooperator even after its replay: no candidate can be chosen.');
-    const names = runNames(await readCells(directory, chooseSeeds, ['cooperator', 'busy'], 'acts'));
+    if (!busy) throw new Error('The busy check has not been made: run `busy` first.');
+    if (unlike.includes('total')) throw new Error('The busy scripts do not bracket the cooperator: no candidate can be chosen.');
+    const names = runNames(await readCells(directory, chooseSeeds, ['cooperator', 'busy', 'busy-quiet'], 'acts'));
     if (JSON.stringify(names) !== JSON.stringify(busy.runs)) throw new Error('The runs changed since the busy check: run `busy` again.');
     const choice = choose(await readCells(directory, chooseSeeds, baselineNames, 'candidates') as SharesRun[], unlike);
     writeJson(choiceFile(directory), choice);

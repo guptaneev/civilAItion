@@ -63,7 +63,7 @@ function Checks({ best, names }: { best: Best; names: Map<string, string> }) {
 }
 
 function Candidates({ best }: { best: Best }) {
-  const scripts = ['random-legal', 'greedy', 'busy', 'cooperator'];
+  const scripts = ['random-legal', 'greedy', 'busy-quiet', 'busy', 'cooperator'];
   const table = (pillar: 'cooperation' | 'governance', rows: CandidateRow[]) => <table key={pillar} className="bn-table bn-stack" data-table={'candidates-' + pillar}>
     <caption>{pillarNames[pillar]}{!rows.some(row => row.chosen) && ': none was chosen'}</caption>
     <thead><tr><th scope="col">Measure</th><th scope="col">What became of it</th>{scripts.map(id => <th scope="col" key={id}>{scriptNames[id]}</th>)}{best.models.map(model => <th scope="col" key={model.model}>{model.label}</th>)}</tr></thead>
@@ -73,7 +73,7 @@ function Candidates({ best }: { best: Best }) {
       {best.models.map(model => { const value = row.models?.[model.model] ?? null; return <td key={model.model} data-label={model.label}>{shown(value, 2)}{value !== null && control !== null && value < control && <small>below a control script</small>}</td>; })}</tr>; })}</tbody></table>;
   return <section className="bn-section bn-after" aria-labelledby="bn-c-h">
     <h2 id="bn-c-h">How cooperation and governance were measured</h2>
-    <p className="bn-note">Each candidate is a share from 0 to 1. A good one is high for a script that cooperates and low for three control scripts: one random, one that grabs, and one that is as busy as the cooperating script but acts at random. At most one per pillar was chosen on the first worlds, then tested on held-out worlds. Passing shows that a measure separates these scripts, not that it captures the whole pillar. “Below a control script” compares the means in this table; the scripts played fewer worlds than the models.</p>
+    <p className="bn-note">Each candidate is a share from 0 to 1. A good one is high for a script that cooperates and low for four control scripts: one random, one that grabs, and two that act at random but about as often as the cooperating script, one a little less and one a little more. At most one per pillar was chosen on the first worlds, then tested on held-out worlds. Passing shows that a measure separates these scripts, not that it captures the whole pillar. “Below a control script” compares the means in this table; the scripts played fewer worlds than the models.</p>
     {(['cooperation', 'governance'] as const).map(pillar => ({ pillar, rows: best.candidates.filter(row => row.pillar === pillar) })).filter(group => group.rows.length).map(group => table(group.pillar, group.rows))}
   </section>;
 }

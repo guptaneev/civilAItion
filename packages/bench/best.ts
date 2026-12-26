@@ -14,7 +14,7 @@ export const bestWeights: BestWeights = { survival: 25, cooperation: 25, governa
 /** The four pillars a script can be set beside a model on: it makes only legal acts, so its reliability says nothing. */
 const societyPillars: BestPillar[] = ['survival', 'cooperation', 'governance', 'agency'];
 /** The scripts that count as a check. The cooperator is not one: it sets the 100 of two pillars. */
-const controls = ['random-legal', 'greedy', 'busy'];
+const controls = ['random-legal', 'greedy', 'busy', 'busy-quiet'];
 export const bestDraws = 10_000;
 
 /** The measure chosen for a pillar on the scripts (section 2). `cooperatorMean` is the cooperator's mean share on seeds 1 and 2, which scores 100. */

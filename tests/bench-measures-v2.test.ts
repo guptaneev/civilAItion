@@ -131,7 +131,7 @@ test('the steadiest lead is chosen, one that never varies first, ties to the fir
   assert.deepEqual([first.cooperation, first.governance, first.tested], [{ id: 'evenBuilds', cooperatorMean: .6, passed: false }, { id: 'rulesThatWork', cooperatorMean: .4, passed: false }, false]);
   assert.deepEqual(first.candidates.filter(row => row.eligible).map(row => row.id), ['sharedCare', 'evenBuilds', 'yearsGoverned', 'rulesThatWork', 'householdsCovered']);
   assert.deepEqual(first.candidates.filter(row => row.chosen).map(row => row.id), ['evenBuilds', 'rulesThatWork']);
-  assert.deepEqual(first.candidates[2], { id: 'evenBuilds', pillar: 'cooperation', label: candidates[2].label, choose: { 'random-legal': .2, greedy: .2, cooperator: .6, busy: .2 }, test: null, eligible: true, chosen: true, passed: null, models: null });
+  assert.deepEqual(first.candidates[2], { id: 'evenBuilds', pillar: 'cooperation', label: candidates[2].label, choose: { 'random-legal': .2, greedy: .2, cooperator: .6, busy: .2, 'busy-quiet': .2 }, test: null, eligible: true, chosen: true, passed: null, models: null });
   assert.equal(choose(lead({ evenBuilds: wavy, pledgedWork: wavy })).cooperation!.id, 'evenBuilds');
 });
 test('not eligible: one world without a lead, a gap below .15, or a world where it is left out', () => {
@@ -140,7 +140,7 @@ test('not eligible: one world without a lead, a gap below .15, or a world where 
   assert.equal(chosen(lead({ sharedCare: Array(6).fill(.14) })), null);
   assert.equal(chosen(lead({ sharedCare: Array(6).fill(.15) })), 'sharedCare');
   assert.equal(chosen(shares([1, 2], (_, script, at) => script === 'cooperator' ? at ? .9 : null : .1)), null);
-  // Above the best of the other three, not above their average.
+  // Above the best of the other four, not above their average.
   assert.equal(chosen(shares([1, 2], (_, script) => script === 'cooperator' ? .5 : script === 'busy' ? .5 : 0)), null);
   assert.throws(() => choose(lead({}).slice(1)), /there must be one/);
 });
@@ -152,14 +152,17 @@ test('the test keeps the scale of the first seeds and gives no second round', ()
   assert.equal(held.candidates[1].test!.cooperator, .7);
   assert.throws(() => testChoice(lead({}), choice), /there must be one/);
 });
-test('busy is as busy only when the total and every kind are within a fifth', () => {
+test('the busy scripts must bracket the cooperator, in the total and in every kind, within a fifth', () => {
   const acts = (perYear: number, build: number): Acts => ({ perYear, byKind: { ...Object.fromEntries(actKinds.map(kind => [kind, 1])), repair: 0, build } as Acts['byKind'] });
-  const runs = (busy: (at: number) => Acts): ActsRun[] => [1, 2].flatMap(seed => scenarioOrder.flatMap((scenario, at) => [{ script: 'cooperator' as const, scenario, seed, acts: acts(10, 1) }, { script: 'busy' as const, scenario, seed, acts: busy(at) }]));
+  const runs = (busy: (at: number) => Acts, quiet: (at: number) => Acts = () => acts(8, 1)): ActsRun[] => [1, 2].flatMap(seed => scenarioOrder.flatMap((scenario, at) => [{ script: 'cooperator' as const, scenario, seed, acts: acts(10, 1) }, { script: 'busy' as const, scenario, seed, acts: busy(at) }, { script: 'busy-quiet' as const, scenario, seed, acts: quiet(at) }]));
   // The average counts: single worlds may be further off.
   assert.equal(busyCheck(runs(at => acts([6, 12, 18][at], 1.2))).passed, true);
-  const off = busyCheck(runs(() => acts(10, 1.3)));
+  // Far more acts from the one and far fewer from the other still bracket it.
+  assert.equal(busyCheck(runs(() => acts(30, 4), () => acts(2, 0))).passed, true);
+  const off = busyCheck(runs(() => acts(10, .7)));
   assert.deepEqual([off.passed, off.rows.filter(row => !row.within).map(row => row.kind)], [false, ['build']]);
   assert.equal(busyCheck(runs(() => acts(7.9, 1))).passed, false);
+  assert.equal(busyCheck(runs(() => acts(10, 1), () => acts(12.1, 1))).passed, false);
 });
 
 // ---------------------------------------------------------------- recordings
@@ -186,16 +189,16 @@ test('a run with a model in it is refused, and so is a bench folder whose runs a
   mkdirSync(bench);
   writeJson(join(bench, 'state.json'), { cells: {} });
   assert.throws(command('busy'), /Not finished: scripted-cooperator-/);
-  assert.throws(command('choose'), /The busy check has not passed/);
+  assert.throws(command('choose'), /The busy check has not been made/);
   assert.throws(command('test'), /Nothing is chosen yet/);
   assert.equal(readChoice(bench), null);
 });
 
 test('a rare kind of act passes the busy check when chance explains the difference, and a failing one rules out what counts it', () => {
   const six = (script: ActsRun['script'], byKind: Partial<ActsRun['acts']['byKind']>): ActsRun[] => [1, 2].flatMap(seed => scenarioOrder.map(scenario => ({ script, scenario, seed, acts: { perYear: 10, byKind: { ...Object.fromEntries(actKinds.map(kind => [kind, 1])) as ActsRun['acts']['byKind'], ...byKind } } })));
-  // 36 acts against 24 in 300 years: a third fewer, and within two standard errors (15.5). 36 against 72 is not (20.8).
-  const row = (rate: number) => busyCheck([...six('cooperator', { repair: .12 }), ...six('busy', { repair: rate })]).rows.find(item => item.kind === 'repair')!.within;
-  assert.deepEqual([row(.08), row(.24)], [true, false]);
+  // 36 acts against 24 in 300 years: a third fewer, and within two standard errors (15.5). 36 against 12 is not (13.9).
+  const row = (rate: number) => busyCheck([...six('cooperator', { repair: .12 }), ...six('busy', { repair: rate }), ...six('busy-quiet', { repair: .04 })]).rows.find(item => item.kind === 'repair')!.within;
+  assert.deepEqual([row(.08), row(.04)], [true, false]);
   const steady = lead({ sharedCare: Array(6).fill(.4), evenBuilds: Array(6).fill(.4), yearsGoverned: Array(6).fill(.4) });
   assert.deepEqual([choose(steady).cooperation!.id, choose(steady, ['repair']).cooperation!.id, choose(steady, ['repair', 'pledge']).cooperation, choose(steady, ['repair']).governance!.id], ['sharedCare', 'evenBuilds', null, 'yearsGoverned']);
 });

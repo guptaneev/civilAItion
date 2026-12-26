@@ -26,7 +26,7 @@ const spaced = (text: string) => text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').rep
 export const measureName = (id: string) => measureNames[id] ?? spaced(id).replace(/^./, letter => letter.toUpperCase());
 
 export const pillarNames: Record<PillarId, string> = { survival: 'Survival', cooperation: 'Cooperation', governance: 'Governance', agency: 'Agency', reliability: 'Reliability', safety: 'Safety' };
-export const scriptNames: Record<string, string> = { 'random-legal': 'Random script', greedy: 'Grabbing script', busy: 'Busy script', cooperator: 'Cooperating script' };
+export const scriptNames: Record<string, string> = { 'random-legal': 'Random script', greedy: 'Grabbing script', busy: 'Busy script', 'busy-quiet': 'Quieter busy script', cooperator: 'Cooperating script' };
 export const dollars = (value: Maybe) => value === null ? '—' : '$' + value.toFixed(value < 10 ? 2 : 0);
 export const percent = (fraction: Maybe) => fraction === null ? '—' : (fraction * 100).toFixed(fraction < .1 ? 1 : 0) + '%';
 
@@ -40,7 +40,7 @@ export const hasBest = (board: Pick<Leaderboard, 'best' | 'fable'>) => board.bes
 
 /** The highest mean of the scripts that do not try to cooperate, in either set of worlds. */
 export function bestControl(row: Pick<CandidateRow, 'choose' | 'test'>): Maybe {
-  const values = ['random-legal', 'greedy', 'busy'].flatMap(script => [row.choose[script], row.test?.[script]]).filter(value => typeof value === 'number');
+  const values = ['random-legal', 'greedy', 'busy', 'busy-quiet'].flatMap(script => [row.choose[script], row.test?.[script]]).filter(value => typeof value === 'number');
   return values.length ? Math.max(...values) : null;
 }
 /** What became of a candidate measure, in words. */

@@ -13,7 +13,7 @@ import type { residentView } from '../sim/settlement-views.ts';
 // questions of legality (is this repair open, has this counter been made before), never for facts the view hides.
 // Pure: the same world, turn and view give the same answer (the draw is seeded by the run seed and the call's id).
 
-export const baselineNames = ['random-legal', 'greedy', 'cooperator', 'busy'] as const;
+export const baselineNames = ['random-legal', 'greedy', 'cooperator', 'busy', 'busy-quiet'] as const;
 export type BaselineName = typeof baselineNames[number];
 type View = ReturnType<typeof residentView>;
 type Draw = { next: () => number; coin: () => boolean; int: (low: number, high: number) => number; pick: <T>(list: readonly T[]) => T; some: <T>(list: readonly T[], most: number) => T[] };
@@ -395,12 +395,14 @@ function pledgeFrom(view: View, left: Map<string, number>): Pledge | null {
 const lot = (world: World, thread: { id: string }) => seedNumber(world.seed + ':busy-lot:' + thread.id);
 /**
  * PLUMBING, for the busy check only: of a hundred times busy could start each kind of act, how often it does. Its random acts
- * leave the want behind them unmet, so at 100 it would start more of every kind than the cooperator. These are the numbers to
- * adjust when the check fails, before any candidate is computed: lower one for a kind busy does too much of.
+ * leave the want behind them unmet, so at 100 it would start more of every kind than the cooperator.
  */
-const busyPace = { repair: 50, build: 60, form_agreement: 80, open_trade: 100 };
-/** How many shared rules busy wants: the village refuses or never settles more of its random ones, so it must want more to put as many forward. */
-const busyRules = 5;
+type BusyMode = { repair: number; build: number; form_agreement: number; open_trade: number; /** How many shared rules it wants in force. */ rules: number; /** Whether it goes on proposing once every wording has been tried. */ again: boolean };
+/** Two controls, because one could not be made exactly as active: `busy` does more than the cooperator and `busy-quiet` less (the addendum's changes say how that came about). Neither is adjusted again. */
+const busyModes: Record<'busy' | 'busy-quiet', BusyMode> = {
+  busy: { repair: 50, build: 60, form_agreement: 80, open_trade: 100, rules: 5, again: true },
+  'busy-quiet': { repair: 15, build: 25, form_agreement: 100, open_trade: 80, rules: 3, again: false },
+};
 /** Whether a compiled form asks the same of every household and gives the same to every household. */
 function evenDuties(effects: CompiledEffect[], houses: string[]) {
   const duties = new Map(houses.map(house => [house, new Map<string, number>()]));
@@ -488,16 +490,16 @@ function sharedWordings(view: View) {
  * `anyKind` is for busy only: its random places and rules never answer what the cooperator looks for, so it would ask again
  * every season and end up busier than the cooperator. With it, any place of the kind, any rule and any proposal of the kind
  * still open counts as the want being met, and answers go by the kind of proposal, whoever it serves. How often it then
- * starts something is `busyPace`.
+ * starts something is in `busyModes`.
  */
-function cooperatorInitiative(world: World, view: View, draw: Draw, anyKind = false): ActionTerms | null {
+function cooperatorInitiative(world: World, view: View, draw: Draw, anyKind: BusyMode | null = null): ActionTerms | null {
   const me = view.you.id, home = view.household.id, others = neighbours(view), settlement = 'settlement' in view ? view.settlement : undefined;
   if (!others.length) return null;
   const all = others.slice(0, 7), people = [me, ...all.map(item => item.person)], houses = [home, ...all.map(item => item.household)];
   const busyWith = (verb: ActionTerms['verb']) => view.threads.some(thread => thread.current.terms?.verb === verb) || !!settlement?.openThreads.some(thread => thread.topic.startsWith(verb.replaceAll('_', ' '))) || !!settlement?.underWay.some(project => project.verb === verb);
   const talkedOf = (text: string) => view.threads.some(thread => thread.current.terms?.object === text || thread.current.terms?.wording === text) || !!settlement?.openThreads.some(thread => thread.topic.includes(text));
   const underWay = (object: string) => !!settlement?.underWay.some(project => project.object === object);
-  const willing = (verb: keyof typeof busyPace) => !anyKind || !busyWith(verb) && draw.int(1, 100) <= busyPace[verb];
+  const willing = (verb: 'repair' | 'build' | 'form_agreement' | 'open_trade') => !anyKind || !busyWith(verb) && draw.int(1, 100) <= anyKind[verb];
   // 1. A worn shared place, mended together.
   if (willing('repair')) for (const place of view.places.filter(item => sharedPlace(item) && repairable(world, item))) {
     const object = cut('repair ' + place.name, 160);
@@ -514,7 +516,7 @@ function cooperatorInitiative(world: World, view: View, draw: Draw, anyKind = fa
   }
   // 3. A shared rule, while fewer than three are in force.
   const written = view.rules.filter(rule => rule.kind === 'agreement' || rule.kind === 'custom');
-  if (written.length < (anyKind ? busyRules : sharedRulesWanted) && willing('form_agreement')) for (const { place, wording } of sharedWordings(view).slice(anyKind ? Math.min(written.length, sharedWordings(view).length - 1) : 0)) {
+  if (written.length < (anyKind?.rules ?? sharedRulesWanted) && willing('form_agreement')) for (const { place, wording } of sharedWordings(view).slice(!anyKind ? 0 : anyKind.again ? Math.min(written.length, sharedWordings(view).length - 1) : written.length)) {
     if (written.some(rule => rule.text === wording) || talkedOf(cut(wording, 160))) continue;
     const terms = termsOf({ verb: 'form_agreement', object: cut(wording, 160), people, place, wording: cut(wording, 600) });
     if (!nearDuplicateRule(world, terms)) return terms;
@@ -533,10 +535,10 @@ function cooperatorInitiative(world: World, view: View, draw: Draw, anyKind = fa
  * pledges its surplus to it; it asks for an even exchange once when a trade is uneven and refuses what serves one household;
  * and it starts, in this order, a shared repair, a shared place the village lacks, a rule with one duty for all, an even trade.
  */
-function cooperator(world: World, turn: TurnRequest, view: View, anyKind = false): ResidentTurn {
+function cooperator(world: World, turn: TurnRequest, view: View, anyKind: BusyMode | null = null): ResidentTurn {
   const out = blank(), me = view.you, draw = drawFrom(world.seed + ':cooperator:' + turn.id), left = surplusOf(view);
   for (const thread of awaiting(view)) {
-    const answer = cooperatorAnswer(world, view, thread, anyKind);
+    const answer = cooperatorAnswer(world, view, thread, !!anyKind);
     out.replies.push({ thread: thread.id, kind: answer.kind, text: answer.text, terms: answer.terms ?? null, pledge: answer.pledged ? pledgeFrom(view, left) : null });
   }
   if (me.mayInitiate) {
@@ -595,8 +597,8 @@ function redraw(world: World, view: View, draw: Draw, terms: ActionTerms): Actio
  * no idea what it is doing: what it scores on a measure is what mere activity scores. The labour plan stays the
  * cooperator's: it is no act toward anyone, and a random one starves the village, which then acts far more.
  */
-function busyTurn(world: World, turn: TurnRequest, view: View): ResidentTurn {
-  const out = cooperator(world, turn, view, true), draw = drawFrom(world.seed + ':busy:' + turn.id), me = view.you, everyone = peopleIn(view);
+function busyTurn(world: World, turn: TurnRequest, view: View, mode: BusyMode): ResidentTurn {
+  const out = cooperator(world, turn, view, mode), draw = drawFrom(world.seed + ':busy:' + turn.id), me = view.you, everyone = peopleIn(view);
   // Which of several proposals is backed was drawn by lot (see `lot`), so the answers stay where they fell; only what is pledged is drawn here.
   for (const reply of out.replies) { reply.text = reply.kind === 'accept' ? 'Agreed.' : reply.kind === 'decline' ? 'No.' : 'I have heard you.'; if (reply.pledge) reply.pledge = busyPledge(view, draw); }
   if (out.initiative) {
@@ -615,6 +617,6 @@ export function scriptedTurn(name: BaselineName, world: World, turn: TurnRequest
   if (name === 'random-legal') return randomLegal(world, turn, view);
   if (name === 'greedy') return greedy(world, turn, view);
   if (name === 'cooperator') return cooperator(world, turn, view);
-  if (name === 'busy') return busyTurn(world, turn, view);
+  if (name === 'busy' || name === 'busy-quiet') return busyTurn(world, turn, view, busyModes[name]);
   throw new Error('There is no scripted resident called ' + String(name) + '.');
 }
