@@ -36,7 +36,7 @@ const folder = () => { const directory = join(root, 'bench-' + ++folders); mkdir
 
 test('the grid has every block, names each configuration once and counts shared runs in both blocks', () => {
   const counts = (block: string) => all.filter(cell => cell.blocks.includes(block)).length;
-  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'preview-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'century', 'persona', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 4, 15, 12, 4, 45, 6, 12, 12, 12]);
+  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'core-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'persona', 'persona-plan', 'route-controls', 'prompts-haiku-plan', 'century-plan', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 15, 15, 12, 4, 27, 7, 5, 7, 18, 6, 12, 12]);
   assert.equal(new Set(all.map(configuration)).size, all.length);
   assert.deepEqual(byId('core-haiku-divided-founders-1').blocks, ['gate', 'pilot', 'core-haiku']);
   // The plan pool after the gate and pilot: ten Opus runs (seeds 1 to 3 everywhere, one of seed 4), nine Sonnet, the rest.
@@ -53,9 +53,9 @@ test('every cell starts from its world, with the same caps, and the engine accep
     assert.equal(benchProblem(setup, 'live'), null, cell.id);
     assert.deepEqual([setup.spendCap, setup.narrator, setup.reasoning, setup.terrainSpec, setup.profile, world.profile], [25_000_000, true, { resident: 'hybrid' }, world.terrainSpec, benchProfile, benchProfile]);
     assert.equal(mismatch(world, initialSettlement(world.runSeed, setup), cell), null, cell.id);
-    // Haiku referees every run from the API but the one that tests another referee; Haiku residents use the plan only in the route check.
+    // Haiku referees every run from the API but the one that tests another referee; Haiku residents use the plan only in the blocks that say so.
     if (cell.id !== 'referee-sonnet-divided-founders-1') assert.deepEqual([setup.refereeRoute, setup.models!.world, setup.models!.narrator], ['api', models.haiku, models.haiku]);
-    assert.equal(cell.agents.some(agent => agent.model === models.haiku && agent.route === 'plan'), cell.blocks.includes('pilot-route'));
+    assert.equal(cell.agents.some(agent => agent.model === models.haiku && agent.route === 'plan'), ['pilot-route', 'persona-plan', 'route-controls', 'prompts-haiku-plan', 'century-plan'].some(block => cell.blocks.includes(block)));
   }
 });
 
@@ -136,8 +136,8 @@ test('a preview is the start of the full run: same setup, play ends at its year,
   store.close();
   // Asked again, a finished preview plays no further.
   assert.equal((await runCell(offline(cell, directory, { launch: 2 })))!.scene, done!.scene);
-  assert.deepEqual(all.filter(item => item.until).map(item => item.id), ['core-fable-divided-founders-2', 'core-fable-riverbank-1', 'core-fable-terraced-bank-1']);
-  assert.ok(all.filter(item => item.until).every(item => item.years === 50 && item.until === 20));
+  // No run of the grid stops early any more: Fable's previews were played on to year 50.
+  assert.deepEqual(all.filter(item => item.until), []);
 });
 
 test('a run refuses a world that is missing or not the frozen one, before any call', async () => {
@@ -215,8 +215,8 @@ class Bench {
   crash() { this.daemon.close(); this.running.clear(); }
 }
 
-test('the queue starts four plan runs and ten API runs in order, and Fable gets one slot only after gate and pilot', async () => {
-  const bench = new Bench();
+test('the queue starts four plan runs and ten API runs in order, and Fable gets its slot only after gate and pilot', async () => {
+  const bench = new Bench({ settings: { fableRuns: 1 } });
   await bench.tick();
   assert.deepEqual(bench.pool('plan'), all.filter(cell => cell.pool === 'plan').slice(0, 4).map(cell => cell.id));
   assert.deepEqual(bench.pool('api'), all.filter(cell => cell.pool === 'api').slice(0, 10).map(cell => cell.id));
@@ -227,6 +227,17 @@ test('the queue starts four plan runs and ten API runs in order, and Fable gets 
   assert.deepEqual(bench.pool('fable'), ['core-fable-divided-founders-1']);
   await bench.tick(1000);
   assert.equal(bench.running.size, 14);
+  bench.daemon.close();
+});
+
+test('with no slot of its own Fable waits until no other plan run does', async () => {
+  const bench = new Bench({ only: 'core-fable,mixed' });
+  assert.equal(limits.fableRuns, 0);
+  await bench.tick();
+  assert.deepEqual([bench.pool('plan').length, bench.pool('fable').length], [4, 0]);
+  bench.end(bench.pool('plan')[0], { status: 'complete', year: 50 });
+  await bench.tick(1000);
+  assert.deepEqual([bench.pool('plan').length, bench.pool('fable')], [3, ['core-fable-divided-founders-1']]);
   bench.daemon.close();
 });
 
@@ -298,7 +309,7 @@ test('runs under way on the plan pause at 95% of the week, and resume after the 
 });
 
 test('a full Fable window stops only Fable', async () => {
-  const bench = new Bench({ only: 'preview-fable,core-opus' });
+  const bench = new Bench({ only: 'core-fable,core-opus', settings: { fableRuns: 1 } });
   bench.fable = .96;
   await bench.tick();
   assert.deepEqual([bench.pool('plan').length, bench.pool('fable').length], [4, 0]);
@@ -416,8 +427,8 @@ test('API dollars are set aside before a start: the API pool stops at its line, 
   // Four plan runs put a dollar each aside for their referee; two API runs at $4 fit under $13 beside them, a third does not.
   assert.deepEqual([bench.pool('api').length, bench.pool('plan').length], [2, 4]);
   assert.match(bench.daemon.state.blocked.api!, /API dollars: \$0.50 spent and \$12.00 set aside of \$13.00/);
-  assert.equal(apiReserveFor(byId('century-haiku-riverbank-1')), 8_000_000);
-  assert.deepEqual([limits.apiPoolDollars, limits.apiDollars], [150, 195]);
+  assert.equal(apiReserveFor({ ...byId('core-haiku-riverbank-1'), years: 100 }), 8_000_000);
+  assert.deepEqual([limits.apiPoolDollars, limits.apiDollars], [150, 185]);
   appendFileSync(spend, JSON.stringify({ at: '', what: 'judge', cost: 20_000_000 }) + '\n');
   await bench.tick(1000);
   assert.ok([...bench.running.values()].every(run => run.stopped));
@@ -491,7 +502,7 @@ test('a reset used in the middle of a week does not hide what runs take after it
 });
 
 test('the sweep’s capacity is the rest of this week and the two full weeks after it', () => {
-  const at = (utilization: number, now = begin) => Math.round(capacity({ utilization, resetsAt: reset, at: now }, now, limits.end, .95) * 100);
+  const at = (utilization: number, now = begin) => Math.round(capacity({ utilization, resetsAt: reset, at: now }, now, reset + 2 * week, .95) * 100);
   assert.deepEqual([at(.05), at(.95), at(.5, reset + 1)], [280, 190, 190]);
 });
 
@@ -507,7 +518,7 @@ test('trimming drops mixed cells, then Sonnet prompts, never core or started run
 });
 
 test('cells are trimmed only once four Opus runs are measured, and say why', async () => {
-  const bench = new Bench({ only: 'core-opus' });
+  const bench = new Bench({ only: 'core-opus', settings: { end: reset + 2 * week } });
   await bench.tick();
   const trimmed = () => Object.values(bench.daemon.state.cells).filter(cell => cell.status === 'trimmed').length;
   for (let done = 1; done <= 4; done++) {
