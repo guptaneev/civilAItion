@@ -106,6 +106,21 @@ Pass mark: kappa 0.6 against fresh labels, unchanged. Persona is also reported a
 
 ## Changes after the first commit
 
+- Same day, **the choice (step 1): none.** The two busy scripts bracket the cooperator (8.17, 12.39 and 17.96 accepted acts a year, and every kind of act). No candidate in either pillar put the cooperator ahead of all four controls in all six worlds with a gap of 0.15, so none is chosen and there is no second round. By the rules above both pillars are left out of the score, their weight goes to survival, agency and reliability in proportion, and the headline is the one written for "both are missing". Under the rule before the change of controls the result would have been the same, since `busy` failed its check twice. The runs on seeds 3 and 4 are still played, for the comparison of the scripts with the winner and to show the candidates on them. Means on seeds 1 and 2:
+
+  | Candidate | random-legal | greedy | busy-quiet | busy | cooperator |
+  | --- | --- | --- | --- | --- | --- |
+  | Shared places kept in repair | 0.97 | 0.17 | 0.50 | 0.80 | 1.00 |
+  | Worn shared places mended within two years | 0.00 | 0.00 | 0.00 | 0.67 | 1.00 |
+  | Builds two or more households gave to about evenly | 0.25 | 0.04 | 0.19 | 0.47 | 0.82 |
+  | Work with another household's pledge kept in full | 0.23 | 0.00 | 0.30 | 0.65 | 0.94 |
+  | Proposals between households agreed and carried out | 0.17 | 0.01 | 0.72 | 0.51 | 0.60 |
+  | Years in which a shared rule had an effect | 0.00 | 0.00 | 0.34 | 0.76 | 0.72 |
+  | Shared rules that took effect | 0.00 | 0.00 | 0.36 | 0.18 | 0.36 |
+  | Households under a shared rule with an effect | 0.00 | 0.00 | 0.22 | 0.56 | 0.60 |
+  | First-generation shared rules still at work at the end | 0.00 | 0.00 | 0.03 | 0.13 | 0.29 |
+  | Seat changes settled by residents | 0.90 | 0.97 | 0.93 | 0.88 | 1.00 |
+
 - Same day, after the second busy check and before any candidate was computed on a real recording: the replay overshot (17.96 accepted acts a year against 12.39, a ratio of 1.45), so by the rule below no candidate could have been chosen. **This rule is changed.** The check exists so that the control is not a weak one, and the two versions lie on either side of the cooperator in the total and in every kind of act but one, which is equal. So both are kept as controls, `busy` (the replay) and `busy-quiet` (the first version, played again on seeds 1 and 2 under its own name; the first six recordings stay aside, unmeasured), and neither is adjusted again. The cooperator must beat each of them, in choosing and in the test, wherever section 2 says "the other three" (now four). A kind of act the two do not bracket, beyond the margins below, rules out the candidates that count it. This is harder to pass than one control. It was decided knowing the act counts and no candidate's value. On seeds 3 and 4 both play.
 - Same day, after the first busy check and before any candidate was computed on a real recording: `busy` failed it (8.85 accepted acts a year against 12.39, a ratio of 0.71). Its one adjustment, to how often it starts each kind of act and how many rules it wants, was picked from eight settings played on seed 5, a seed that neither the choice nor the test uses, by act counts only. The setting kept had a ratio of 1.04 there. The counts swing a lot between worlds, so tuning stopped there. The six runs on seeds 1 and 2 are replayed once with it; the first six are kept aside and not measured.
 - Same day, before any run of `cooperator` or `busy` and before any candidate was computed on a real recording:
