@@ -99,7 +99,8 @@ export function BenchBest({ best }: { best: Best }) {
     <section className="bn-best" aria-labelledby="bn-b-h" data-best={best.winner}>
       <h2 id="bn-b-h">The best model <span className="bn-tag">exploratory</span></h2>
       <p className="bn-headline">{best.headline}</p>
-      <p className="bn-note">Exploratory: the weights and two of the measures were set after the first results had been seen. The registered ranking, with its bands, is further down.</p>
+      {best.caution && <p>{best.caution}</p>}
+      <p className="bn-note">Exploratory: the weights and the rules for new measures were set after the first results had been seen. The registered ranking, with its bands, is further down.</p>
       <Scores rows={best.models} best={best} caption="The ranked models" table="best-models"/>
       <p className="bn-note">Weights: {bestPillars.map(id => pillarNames[id].toLowerCase() + ' ' + best.weights[id] + (best.dropped.includes(id) ? ' (not counted)' : '')).join(', ')}. Pillars run from 0 to 100 and are cut off at both ends; the unclipped score is not.</p>
       {best.pairs.length > 0 && <table className="bn-table bn-stack" data-table="best-pairs">

@@ -141,6 +141,8 @@ export type Best = {
   /** Pillars without a valid measure, not counted. */
   dropped: BestPillar[];
   headline: string; winner: string; clear: boolean;
+  /** What the agency measure does and does not count, printed under the headline. Written after the scores were seen; it changes none of them. */
+  caution: string | null;
   /** Ranked models by score, then the same score for Haiku on its registered API route and for scripts, which cannot win. */
   models: BestRow[]; beside: BestRow[];
   pairs: BestPair[]; checks: BestCheck[]; candidates: CandidateRow[];

@@ -22,7 +22,7 @@ const held = (a: number, b: number, c: number, d: number) => ({ 'random-legal': 
 
 export const sampleBest: Best = {
   status: 'exploratory', designedAt: '2000-01-01', weights: five(25, 25, 25, 15, 10), dropped: [],
-  headline: 'Gamma comes first by these weights, but by a margin we cannot tell from zero: 4.4 (-1.0 to 9.8).', winner: 'gamma', clear: false,
+  caution: null, headline: 'Gamma comes first by these weights, but by a margin we cannot tell from zero: 4.4 (-1.0 to 9.8).', winner: 'gamma', clear: false,
   models: [
     { model: 'gamma', label: 'Gamma', route: 'plan', worlds: 15, score: 54.6, unclipped: 55.5, pillars: base.gamma, winShare: .9, weightShare: .7, missing: { sharedCare: 0, yearsGoverned: 0 } },
     { model: 'beta', label: 'Beta', route: 'plan', worlds: 15, score: 50.2222, unclipped: 51.5, pillars: base.beta, winShare: .1, weightShare: .25, missing: { sharedCare: 1 } },

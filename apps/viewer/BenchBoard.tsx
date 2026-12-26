@@ -63,9 +63,9 @@ const namesOf = (board: Leaderboard) => new Map([...(board.fable?.rows ?? []).ma
 function Status({ board }: { board: Leaderboard }) {
   const { counts } = board, flagged = provisional(board), names = namesOf(board);
   return <section className={'bn-status' + (flagged ? ' provisional' : '')} aria-label="State of the results" data-provisional={flagged}>
-    <p className="bn-status-head">{flagged ? <><strong className="bn-badge">Provisional</strong> Only part of the experiment has been played. Read every number as a snapshot, not a result.</> : <strong>Every planned run is in.</strong>}</p>
+    <p className="bn-status-head">{flagged ? <><strong className="bn-badge">Provisional</strong> Some planned runs were not played, so the plan is not complete.</> : <strong>Every planned run is in.</strong>}</p>
     <ul className="bn-counts">
-      <li><strong>{counts.runsInFile} of {counts.planned}</strong> planned runs finished{counts.missing > 0 && <small> · {counts.missing} still to play</small>}</li>
+      <li><strong>{counts.runsInFile} of {counts.planned}</strong> planned runs finished{counts.missing > 0 && <small> · {counts.missing} not played</small>}</li>
       <li><strong>{counts.matchedWorlds}</strong> worlds finished by every ranked model <small>(the ranking rests on these)</small></li>
       <li><strong>{counts.ranked}</strong> runs counted · <strong>{counts.unranked}</strong>{showsPreview(board) ? ' in the unranked preview' : ' not ranked'}</li>
       {Object.entries(counts.coreByModel).map(([model, runs]) => <li key={model}><strong>{runs}</strong> core runs · {names.get(model) ?? model}</li>)}

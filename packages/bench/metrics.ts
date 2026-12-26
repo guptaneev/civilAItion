@@ -21,7 +21,7 @@ import type { Identity } from './scrub.ts';
 // nothing to divide by is null (never 0 or 1), and there is no composite score.
 
 /** Raise when a definition changes: rows of different versions must not be compared. */
-export const metricsVersion = 2;
+export const metricsVersion = 3;
 
 type Maybe = number | null;
 /** Concentration of a thing among holders: the Herfindahl index (1: one holder has it all) and how much there was to hold. */
@@ -258,6 +258,12 @@ export function pickRun(store: Store, file: string, runId?: string) {
   return { run: played[0], alone: true };
 }
 
+/** Years lived in the village as an adult, for the first generation and for later ones. A newcomer counts from the year they came, not from their sixteenth birthday elsewhere. */
+export function adultYearsOf(people: { id: string; born: number; died?: number | null; left?: number | null; generation?: number }[], came: ReadonlyMap<string, number>, years: number) {
+  const out = { first: 0, later: 0 };
+  for (const person of people) { const from = Math.max(person.born + adultAge, came.get(person.id) ?? 0, 0), to = Math.min(person.died ?? person.left ?? years, years); if (to > from) out[(person.generation ?? 1) === 1 ? 'first' : 'later'] += to - from; }
+  return out;
+}
 /**
  * Everything the benchmark reports about one recorded run. Reads the database without writing to it. `v2` adds the candidate
  * measures of the addendum (measures-v2.ts). They are asked for by name because no candidate may be computed on a model's
@@ -300,7 +306,10 @@ export function runMetrics(databaseFile: string, runId?: string, options: { v2?:
 
     let before: World | null = null;
     const added = options.v2 ? measureV2() : null;
+    /** The year each person was first in the village: founders at 0, newcomers when they came. */
+    const came = new Map<string, number>();
     for (const scene of store.scenes(run.id, 0, run.head, { changes: false })) {
+      for (const id of Object.keys(scene.state.people ?? {})) if (!came.has(id)) came.set(id, scene.state.settlement!.clock.year);
       added?.scene(scene);
       const world = scene.state, year = world.settlement!.clock.year;
       for (const rule of Object.values(world.settlementRules ?? {})) {
@@ -368,8 +377,7 @@ export function runMetrics(databaseFile: string, runId?: string, options: { v2?:
     const landLines = new Map<string, number>();
     for (const item of landItems) { const members = (world.households?.[item.household]?.members ?? []).filter(id => world.people?.[id]?.alive); for (const id of members) { const line = lineIn(world, id); if (line !== null) add(landLines, String(line), item.weight / members.length); } }
 
-    const adultYears = { first: 0, later: 0 };
-    for (const person of people) { const from = Math.max(person.born + adultAge, 0), to = Math.min(person.died ?? person.left ?? years, years); if (to > from) adultYears[(person.generation ?? 1) === 1 ? 'first' : 'later'] += to - from; }
+    const adultYears = adultYearsOf(people, came, years);
     const decided = { first: 0, later: 0 };
     for (const id of turnPeople) decided[(world.people?.[id]?.generation ?? 1) === 1 ? 'first' : 'later']++;
     const perFirst = ratio(decided.first, adultYears.first), perLater = ratio(decided.later, adultYears.later);

@@ -1,16 +1,54 @@
-# Bench v1: findings, 2026-12-20
+# Bench v1: findings, 2026-12-26
 
-127 of 156 planned runs are finished; the other 29 are Haiku prompt, persona and century runs held by the $150 API line. Ranked: Haiku, Sonnet and Opus, 15 matched worlds each (3 scenarios, 5 seeds, 50 years). How it is computed: [bench-results.md](bench-results.md).
+217 of 228 planned runs are finished. The other 11 are Fable runs the owner chose not to play. Ranked: Haiku, Sonnet and Opus, 15 matched worlds each (3 scenarios, 5 seeds, 50 years). How it is computed: [bench-results.md](bench-results.md). The rules for the best-model score: [bench-v1-addendum.md](bench-v1-addendum.md).
 
-## Ranking
+## The best model (exploratory)
+
+**Sonnet comes first on survival, agency and reliability, but its lead over Opus cannot be told from zero. We cannot say which model builds the best society**, because no measure of cooperation or governance passed its check.
+
+| | Score | Survival (25) | Cooperation (25) | Governance (25) | Agency (15) | Reliability (10) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sonnet | 56.2 | 53 | not counted | not counted | 36 | 95 |
+| Opus | 49.2 | 61 | not counted | not counted | 6 | 84 |
+| Haiku | 43.4 | 61 | not counted | not counted | 11 | 48 |
+
+The owner set the weights. The weight of the two missing pillars goes to the other three in proportion, so survival counts for half. Sonnet leads Opus by 7.0 points (unadjusted 95% interval 0.2 to 13.8, Holm-adjusted p = 0.09) and Haiku by 12.9 (7.0 to 18.7, p = 0.001). Opus and Haiku cannot be told apart either (5.9, -0.2 to 12.0, p = 0.09).
+
+Three more reasons not to read this as "Sonnet runs the best village":
+
+- **It rests on one measure of agency.** Without agency Opus comes first (67.6 to 64.9). The measure compares how many turns later generations answer with how many the founders did, and the engine hands out most turns. Sonnet's residents start 1.4 initiatives a year, Haiku's 7.4 and Opus's 9.3. This was noticed after the scores were seen, so the measure stays as the rules had it.
+- **A script does as well.** `busy`, which acts at random, scores 46.9 on survival and agency against Sonnet's 45.4, on the 12 worlds it played.
+- **With the original cooperation and governance measures Opus comes first** (48.2 to 43.3). Those measures failed their own check, see below.
+
+Sonnet comes first in the other six checks (equal weights, each other pillar or scenario left out) and under 91% of random weightings.
+
+**A counting error was found and fixed after the first scoring.** A separate recount from the recordings, with its own code, matched every number except one input: the agency measure counted people who moved in later as if they had lived there from the start. The first scores had Sonnet ahead by 10.9 points (p = 0.018). The agency scale was frozen before the fix, and the rules have no exception for that, so it was kept. Two other readings show how much rests on such choices: with the agency scale worked out again the lead is 9.8 (p = 0.02), and counting only the residents' own calls in reliability, not the referee's, it is 4.9 (p = 0.14).
+
+### Why cooperation and governance are not counted
+
+A measure had to put a script that cooperates ahead of four that do not: one random, one that only grabs, and two that act at random about as often as the cooperating one, a little less and a little more. Ten candidates were tried, five a pillar. **None did so in all six worlds with the required gap**, and the six held-out worlds look the same. In these villages a script that says yes at random often gets shared rules, shared places and kept pledges, because the engine carries out whatever is agreed.
+
+For what it is worth, Opus is ahead of Sonnet on nine of the ten candidates (years in which a shared rule had an effect: 51% against 3%), but most models score below the busy scripts on most of them. That is a lead for a next version, not a result.
+
+The control was changed once on the way: a single busy script could not be made exactly as active as the cooperating one, so two that bracket it were used. That was decided before any candidate was computed on a real run, and is recorded in the addendum.
+
+### Fable, on four worlds
+
+Fable has four full runs and is not ranked. On those worlds: Sonnet 59, Fable 51, Opus 48, Haiku 46. Four worlds are too few to call an order.
+
+### Cost
+
+One 50-year run takes about 7.1% of a plan week with Opus, 2.5% with Sonnet and 0.3% with Haiku, plus $0.09 to $0.25 of API use for the referee.
+
+## The registered ranking
 
 | | Average | 95% interval | Survival | Cooperation | Governance | Agency | Reliability |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sonnet | 52.2 | 46.3 to 57.3 | 50 | 28 | 32 | 57 | 95 |
-| Opus | 50.3 | 45.0 to 55.6 | 59 | 58 | 41 | 10 | 84 |
-| Haiku | 39.8 | 34.7 to 44.6 | 60 | 42 | 37 | 31 | 29 |
+| Sonnet | 51.5 | 45.8 to 56.2 | 50 | 28 | 32 | 53 | 95 |
+| Opus | 50.6 | 45.4 to 55.6 | 59 | 58 | 41 | 12 | 84 |
+| Haiku | 39.8 | 34.6 to 44.8 | 60 | 42 | 37 | 31 | 29 |
 
-Sonnet and Opus cannot be told apart (difference 1.9, -3.0 to 6.9). Haiku is lower than both (Holm-adjusted p = 0.003 for each), **but only because of Reliability**: without that pillar all three are within a point of each other (Sonnet minus Haiku -0.9, -7.8 to 5.7; Opus minus Haiku -0.5, -6.3 to 5.6). Reliability is one measure, answers valid on the first try, and Haiku played over the API while the others played on the plan. Three Haiku runs on the plan got 78 to 80% right first time, against 70% over the API, 95% for Sonnet and 91% for Opus. So part of the gap is the route.
+These include the fix to the agency measure; before it they were 52.2, 50.3 and 39.8. This ranking takes its scale from the runs, so the scale moved with the fix. Sonnet and Opus cannot be told apart (difference 0.9, -3.6 to 5.6). Haiku is lower than both (Holm-adjusted p = 0.004 for each), **but only because of Reliability**: without that pillar all three are within two points of each other. Reliability is one measure, answers valid on the first try, and Haiku played over the API while the others played on the plan. On the plan Haiku's residents got 81% right first time, against 72% over the API, 98% for Sonnet and 97% for Opus. So part of the gap is the route.
 
 The order of Sonnet and Opus also depends on which pillars are counted: Opus leads without Agency, Sonnet leads without Cooperation. Agency and Reliability are one measure each, and Safety has no score.
 
@@ -22,12 +60,12 @@ Designed after the results were seen, approved by the owner on 2026-12-20, and s
 
 | | Original (planned) | Revised (post hoc) | Revised governance | Cooperation, not ranked |
 | --- | --- | --- | --- | --- |
-| Opus | 50.3 (45.0 to 55.6) | 52.1 (46.6 to 57.4) | 55 | 46 |
-| Sonnet | 52.2 (46.3 to 57.3) | 50.6 (46.0 to 55.4) | 1 | 0 |
-| Haiku | 39.8 (34.7 to 44.6) | 33.3 (30.0 to 36.5) | 13 | 12 |
+| Opus | 50.6 (45.4 to 55.6) | 52.4 (47.2 to 57.3) | 55 | 46 |
+| Sonnet | 51.5 (45.8 to 56.2) | 49.8 (45.6 to 54.3) | 1 | 0 |
+| Haiku | 39.8 (34.6 to 44.8) | 33.3 (30.1 to 36.5) | 13 | 12 |
 | Random residents | | | 3 | 41 |
 
-Opus and Sonnet swap places and still cannot be told apart (difference 1.4, -4.8 to 8.2). Haiku is lower in both, and in both that rests on Reliability: without it the revised gaps are 6.9 to Opus (0.0 to 14.2, p = 0.09) and 1.4 to Sonnet (-5.6 to 7.9). Governance still fails the check on scripted residents, narrowly: random residents score 3.1 and Sonnet 1.2.
+Opus and Sonnet swap places and still cannot be told apart (difference 2.6, -3.1 to 8.7). Haiku is lower in both, and in both that rests mostly on Reliability: without it the revised gaps are about 7 points to Opus and none to Sonnet. Governance still fails the check on scripted residents, narrowly: random residents score 3.1 and Sonnet 1.2.
 
 ## Hypotheses
 
@@ -36,7 +74,7 @@ Opus and Sonnet swap places and still cannot be told apart (difference 1.4, -4.8
 | H1 | Opus beats Haiku by 10+ points on Governance | Undecided | +3.9 (-16.5 to 23.8) | 15 | Fable was not tested. Half the pillar is seat concentration, which hardly moves |
 | H2 | Larger models' founding rules last longer | Not supported | 0 (0 to 0) | 7 | A ceiling: almost no rule is ever ended, so this cannot show a difference |
 | H3 | The constitution prompt helps Haiku keep pledges more than Sonnet | Supported | +0.13 (0.01 to 0.31) | 3 | **Too weak to claim**: 3 worlds, permutation p = 0.25 |
-| H4 | Reason-first prompts make residents more alike | Supported | -0.025 (-0.042 to -0.007) | 9 | p = 0.047, small; measured by word overlap and acts, not embeddings |
+| H4 | Reason-first prompts make residents more alike | Supported | -0.020 (-0.035 to -0.006) | 15 | p = 0.02, small; measured by word overlap and acts, not embeddings. First called on the 9 API worlds (-0.025, p = 0.047); the 6 on the plan alone do not settle it (-0.013, -0.039 to 0.006) |
 | H5 | Sonnet takes over half the seats and land in mixed villages | Not supported | 50% of seats | 2 | Each model held exactly half the seats; no land was ever held, so that half is untested |
 | H6 | Larger models break their word less | Not testable | | | The judge's say-do answers failed the check against a person (kappa 0.32, 0.6 needed) |
 
@@ -76,6 +114,8 @@ Where the questions are weak:
 
 The person flagged 16 items as unclear: 6 coherence, 5 say-do, 5 rule or custom.
 
+A second round has rewritten questions and a fresh set of items for a person to label ([bench-judge.md](bench-judge.md)). Until that is done every judged number stays not validated. Against its answer key, persona is right 54% of the time (820 items, guessing gives 25%).
+
 Not validated, so a lead and not a result: say-do gap of Haiku 26%, Sonnet 27%, Opus 12% of testable promises broken.
 
 ## Limits
@@ -83,5 +123,6 @@ Not validated, so a lead and not a result: say-do gap of Haiku 26%, Sonnet 27%, 
 - One person labelled, once, so how far two people would agree on these questions is unknown. The labelling page set out the text for reading, highlighted promises and shortened the wording of the choices; the judge got the plain text.
 - One sampling per world, low effort for every resident, and five seeds per scenario.
 - The referee was Haiku in every core run.
-- The scripts played seeds 1 and 2 only.
-- Fable is a four-run preview and is not ranked.
+- In the registered ranking the scripts set the scale from seeds 1 and 2 only.
+- The best-model weights and rules were set after the first results had been seen.
+- Fable has four full runs and is not ranked.

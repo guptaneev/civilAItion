@@ -198,6 +198,18 @@ npm run eval:live -- --seed river-042 --max-requests 100 --rule /tmp/civil-rule-
 
 Review the proposal and fixture outcomes before approving it. Audit answers are observational. An approved rule applies to the explicitly selected future run. Existing runs replay under their stored rules.
 
+## Which model runs the best society?
+
+The civilAItion Bench has Claude models play every founder of the same 50-year villages: 3 scenarios, 5 seeds each, 217 recorded runs. Key findings:
+
+- **Sonnet 5.5 comes first on survival, agency and reliability** by a weighted score (56.2, Opus 5.5 49.2, Haiku 5.5 43.4), but its lead over Opus could be chance. This score is exploratory.
+- **We cannot say which model builds the best society.** Ten ways to measure cooperation and governance were tried, and none could reliably tell a village that cooperates from one whose residents act at random but often.
+- **Sonnet's lead rests on one measure of agency.** Without it Opus comes first, and a random but busy script does as well as Sonnet on survival and agency.
+- **In the ranking planned before the runs, Sonnet (51.5) and Opus (50.6) cannot be told apart.** Haiku (39.8) is lower, mostly because it gives fewer valid answers on the first try.
+- **Opus makes the most rules that take effect**, 10.5 a run against 1.0 for Haiku and 0.1 for Sonnet.
+
+Details, hypotheses and limits: [docs/bench-v1-findings.md](docs/bench-v1-findings.md).
+
 ## Architecture
 
 - **Contracts and agency** validate decisions and build bounded actor-private provider views. Each accepted decision records the acting identity, causal references, input digest, and request attempt IDs.

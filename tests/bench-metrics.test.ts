@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import type { Scene, World } from '../packages/contracts/index.ts';
 import type { CompiledEffect, SettlementRule } from '../packages/contracts/settlement.ts';
-import { aggregate, callStats, feedbackKind, flatRow, hhi, jensenShannon, pledgeItems, runMetrics, selfDealing, sharedPlaces, tfidfDistances, toCsv, wealthOf } from '../packages/bench/metrics.ts';
+import { adultYearsOf, aggregate, callStats, feedbackKind, flatRow, hhi, jensenShannon, pledgeItems, runMetrics, selfDealing, sharedPlaces, tfidfDistances, toCsv, wealthOf } from '../packages/bench/metrics.ts';
 import type { BaselineName } from '../packages/bench/baselines.ts';
 import { Store } from '../packages/store/index.ts';
 import { offlineSetup, playOffline, saveOffline } from './fixtures/bench-offline.ts';
@@ -159,4 +159,10 @@ test('several played runs in one database must be told apart', () => {
   assert.throws(() => runMetrics(file), /holds 2 played runs/);
   assert.equal(runMetrics(file, one.id).id.run, one.id);
   assert.throws(() => runMetrics(file, 'nope'), /no settlement run nope/);
+});
+
+test('adult years start when a newcomer comes, not at their sixteenth birthday elsewhere', () => {
+  const people = [{ id: 'founder', born: -30, generation: 1 }, { id: 'newcomer', born: -22, generation: 1, died: 40 }, { id: 'child', born: 10, generation: 2 }, { id: 'young', born: 2, generation: 1 }];
+  // 50 for the founder, 12 to 40 for the newcomer, 18 to 50 for the one who came at 5 and grew up later; the child from 26.
+  assert.deepEqual(adultYearsOf(people, new Map([['founder', 0], ['newcomer', 12], ['child', 10], ['young', 5]]), 50), { first: 50 + 28 + 32, later: 24 });
 });

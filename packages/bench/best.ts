@@ -209,18 +209,31 @@ export function buildBest({ runs, measures: chosen }: BestInput): Best | null {
   const name = labelOf(winner), interval = lead.low === null ? 'no interval, too few worlds' : 'unadjusted 95% interval ' + fixed(lead.low) + ' to ' + fixed(lead.high!), gap = points(lead.estimate!) + ' (' + interval + ')';
   const adjustedText = 'Holm-adjusted p ' + (leadP === null ? 'not available' : leadP < .001 ? 'below 0.001' : leadP.toFixed(3)) + '.', unmeasured = (['cooperation', 'governance'] as const).filter(pillar => dropped.includes(pillar));
   const sentences = unmeasured.length === 2
-    ? [name + ' is best on survival, agency and reliability. We cannot say which builds the best society.', 'Its lead over ' + labelOf(second) + ' is ' + gap + (clear ? '.' : ', which we cannot tell from zero.'), adjustedText]
+    ? [name + (clear ? ' is best' : ' comes first') + ' on survival, agency and reliability. We cannot say which builds the best society.', 'Its lead over ' + labelOf(second) + ' is ' + gap + (clear ? '.' : ', which we cannot tell from zero.'), adjustedText]
     : [clear ? name + ' is the best overall by these weights, ahead of ' + labelOf(second) + ' by ' + gap + '.' : name + ' comes first by these weights, but by a margin we cannot tell from zero: ' + gap + '.', adjustedText, ...unmeasured.map(pillar => capital(pillar) + ' could not be measured and is not counted.')];
   for (const model of order.slice(1)) { const changes = checks.filter(item => item.changes && item.winner === model); if (changes.length) sentences.push(labelOf(model) + ' comes first instead ' + list(changes.map(item => item.label)) + '.'); }
   const societyCounted = societyPillars.filter(pillar => counted.includes(pillar)), societyText = societyCounted.length === 4 ? 'the four society pillars' : list(societyCounted);
   for (const item of scripts.filter(script => script.matches)) sentences.push('The script ' + item.script + ' matches it on ' + societyText + ' in the ' + item.worlds.length + ' worlds it played: ' + item.score!.toFixed(1) + ' against ' + item.against!.toFixed(1) + '.');
 
+  const started = order.map(model => ({ label: labelOf(model), rate: mean(worlds.map(world => numberAt(sides[ranking.indexOf(model)].runs.get(world.key)!.metrics, 'agency.initiativesPerYear'))) }));
+  const caution = started.some(item => item.rate === null) ? null : 'Agency compares how many turns later generations answer with how many the founders did. The engine hands out most turns, so it does not count what residents start by themselves. Initiatives a year: ' + started.map(item => item.label + ' ' + item.rate!.toFixed(1)).join(', ') + '. (Added after the scores were seen; it changes none of them.)';
+  // Two other readings of the inputs, found by the recheck after the scores were seen: printed with the result, never used for it.
+  const reread = (id: string, change: Partial<Measure>) => {
+    const there = scoreWorlds(measures.map(measure => measure.id === id ? { ...measure, ...change } : measure), worlds, sides).rows, gap = (a: string, b: string) => groupedT(worlds.map((_, index) => weigh(there.get(a)![index].clipped, weights)! - weigh(there.get(b)![index].clipped, weights)!), worlds.map(world => world.scenario));
+    const tests = ranking.flatMap((a, index) => ranking.slice(index + 1).map(b => ({ ours: [a, b].includes(winner) && [a, b].includes(second), test: gap(a, b) }))), ps = holm(tests.map(item => item.test.p ?? 1)), at = tests.findIndex(item => item.ours), own = gap(winner, second);
+    return name + ' minus ' + labelOf(second) + ' ' + own.estimate!.toFixed(1) + ' (' + own.low?.toFixed(1) + ' to ' + own.high?.toFixed(1) + '), Holm-adjusted p ' + ps[at].toFixed(3);
+  };
+  const residentsOnly: Measure['read'] = run => numberAt(run.metrics, 'reliability.by.resident/plan.firstTryValid') ?? numberAt(run.metrics, 'reliability.by.resident/api.firstTryValid');
   const notes = [
     'Exploratory: the weights and the new measures were set after the first results had been seen. The registered ranking is the original one.',
     'Safety is left out, and agency and reliability rest on one measure each: the other registered ones have no usable scale.',
     'The interval is the unadjusted 95% one: ' + lead.n + ' paired world differences, variance within scenarios, t with ' + lead.df + ' degrees of freedom. The wording follows the p value adjusted by Holm over the three pairs.',
     'Haiku is ranked with its plan-route runs. Its registered API runs and the scripts stand beside the ranking and cannot win.',
   ];
+  if (perWorld.length === worlds.length) {
+    notes.push('The agency scale is frozen from before a counting error in the measure was fixed. With the scale worked out again: ' + reread('laterToFirst', { score: value => (value - .4402) / (1.1102 - .4402) * 100 }) + '.');
+    if (worlds.every(world => sides.slice(0, ranking.length).every(own => residentsOnly(own.runs.get(world.key)!) !== null))) notes.push('Valid on the first try counts the referee\'s calls too. With the residents\' own calls only: ' + reread('firstTryValid', { read: residentsOnly }) + '.');
+  }
   if (worlds.length < 15) notes.push('Only ' + worlds.length + ' of the 15 worlds are finished by all three models.');
   for (const pillar of dropped) notes.push(capital(pillar) + ' is not counted: ' + (measures.some(measure => measure.pillar === pillar) ? 'its measure had no value in any world' : 'no measure passed the check on the scripts') + '. Its weight goes to the other pillars in proportion.');
   const sideName = (id: string) => ranking.includes(id) ? labelOf(id) : id;
@@ -239,7 +252,7 @@ export function buildBest({ runs, measures: chosen }: BestInput): Best | null {
 
   const cost = (model: string, label: string, score: Maybe, own: Side, on: World[]) => { const played = on.map(world => own.runs.get(world.key)!); return { model, label, score, planWeekPerRun: round(mean(played.map(run => run.share?.shared || null)), 5), apiDollarsPerRun: round(mean(played.map(run => run.cost / 1_000_000))) }; };
   return {
-    status: 'exploratory', designedAt: '2026-12-26', weights: bestWeights, dropped, headline: sentences.join(' '), winner, clear, models: rowsOut, beside, pairs, checks,
+    status: 'exploratory', designedAt: '2026-12-26', weights: bestWeights, dropped, headline: sentences.join(' '), winner, clear, caution, models: rowsOut, beside, pairs, checks,
     candidates: chosen.candidates.map(row => ({ ...row, models: row.models ?? candidateMeans(row, sides, worlds) })),
     worlds: order.flatMap(model => rows.get(model)!.map(row => ({ model, scenario: row.world.scenario, seed: row.world.seed, pillars: perPillar(pillar => round(row.clipped[pillar])) }))),
     costs: [...rowsOut.map(row => cost(row.model, row.label, row.score, sides[ranking.indexOf(row.model)], worlds)), ...(apiRows.length ? [cost(models.haiku, apiLabel, beside[0].score, api, apiWorlds)] : [])],
