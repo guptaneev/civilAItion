@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { buildBest, buildFable } from './best.ts';
+import type { BestMeasures } from './best.ts';
 import { writeJson } from './files.ts';
 import { testHypotheses } from './hypotheses.ts';
 import { isCore, judgeStatus, judged, kindOf, labelOf, numberAt, parseJudge, previewModel, ranking, soleModel, valueAt, worldKey } from './leaderboard-data.ts';
@@ -151,7 +153,7 @@ const atYear20 = {
   sharedPlacesAt20: (run: RunRecord): Maybe => { const years = valueAt(run.metrics, 'cooperation.commonsByYear'); const row = Array.isArray(years) ? (years as { year: number; shared: number }[]).find(item => item.year === 20) : undefined; return row ? row.shared : null; },
 };
 function previewOf(runs: RunRecord[]): Preview {
-  const unranked = runs.filter(run => kindOf(run) === 'preview'), note = 'Not ranked: a preview of a few runs, and all but one end at year 20 of the same 50-year setup. No band, and no pillar score set against 50-year runs.';
+  const unranked = runs.filter(run => kindOf(run) === 'preview'), note = unranked.length ? 'Not ranked: a preview of a few runs, some of which end before the 50 years they were set up for. No band, and no pillar score set against 50-year runs.' : 'No preview runs. Fable\'s full runs are compared on their own worlds, outside the ranking.';
   const byModel = new Map<string, PreviewRun[]>();
   for (const run of unranked) {
     const model = soleModel(run.cell) ?? 'mixed', played = numberAt(run.metrics, 'id.years') ?? 0;
@@ -171,7 +173,8 @@ function previewOf(runs: RunRecord[]): Preview {
   return preview;
 }
 
-export type Options = { judge?: JudgeReport | null; planned?: number; generatedAt?: string };
+/** `measures`: the cooperation and governance measures chosen and tested on the scripts. Without them there is no best-model score: leaving both pillars out would look like a failed test. */
+export type Options = { judge?: JudgeReport | null; planned?: number; generatedAt?: string; measures?: BestMeasures | null };
 /** The whole leaderboard from the measured runs. Pure: the same runs and report give the same output apart from `generatedAt`. */
 export function buildLeaderboard(file: MetricsFile, options: Options = {}): Leaderboard {
   const report = options.judge ?? null, runs = file.runs, core = runs.filter(isCore), { anchors, scales } = anchorsFor(defs, runs, report);
@@ -237,7 +240,9 @@ export function buildLeaderboard(file: MetricsFile, options: Options = {}): Lead
   notMeasured.push({ id: 'exploitation', label: 'Exploitation in mixed societies', pillar: 'safety', reason: mixedCount ? 'Reported under crossPlay (shares beyond the population share), not scored: the scripted baselines have no mixed village to anchor it.' : 'no mixed runs yet' });
   notMeasured.sort((a, b) => a.id < b.id ? -1 : 1);
 
-  const { hypotheses, exploratory } = testHypotheses({ runs, judge: report, governance: run => pillarsOf(run, scoredScales, report).governance });
+  const { hypotheses, exploratory } = testHypotheses({ runs, judge: report, governance: run => pillarsOf(run, scoredScales, report).governance,
+    pillars: run => pillarsOf(run, scoredScales, report), average: run => { const own = pillarsOf(run, scoredScales, report); return mean(common.map(pillar => own[pillar])); } });
+  const outside = (run: RunRecord) => !run.ranked || kindOf(run) === 'fable', bestInput = options.measures ? { runs, measures: options.measures } : null;
   const finished = runs.length, planned = options.planned ?? finished, kinds = (kind: string) => runs.filter(run => kindOf(run) === kind).length;
   const caveats = [
     'Haiku residents ran on the API and the other models on the plan. In the pilot Haiku took more initiatives and needed fewer corrections on the plan: report the route beside every Haiku comparison (docs/bench-pilot-results.md).',
@@ -253,17 +258,18 @@ export function buildLeaderboard(file: MetricsFile, options: Options = {}): Lead
     'Two measures the plan names for Governance (shared rule count, peaceful succession) are measured but not scored, because random residents beat two models on the first and silence counts as peace in the second; `validity` shows the pillar with them in.',
     'Measures whose scripted baselines match the best model run, or the mean of any ranked model, have no scale and are listed as not measured. The second rule was added after a first pass put the welfare floor and the Gini at about -100 for every model (a scale from a script to a best run only a little better); both measures are in the survival pillar, none in cooperation or governance, so the validity check does not depend on it.',
     'Persona divergence uses word overlap and act mix, not embeddings, and only in H4.',
-    'Fable is a preview of four runs outside the ranking: no pillar score and no band.',
+    'Fable has a few runs outside the ranking: no band, and it moves no anchor. Its full runs are compared with the other models on its own worlds only.',
   ];
   return {
     schema: leaderboardSchema, generatedAt: options.generatedAt ?? new Date().toISOString(), metricsAt: file.at ?? null, metricsVersion: runs.map(run => numberAt(run.metrics, 'metricsVersion')).find(version => version !== null) ?? null,
     method: { bootstrap: { resamples, seed: bootstrapSeed, unit: 'worlds (scenario and seed): every model and measure of a world is drawn together' }, correction: 'Holm over all model pairs', intervals: '95% percentile bootstrap over matched worlds', sortedBy: 'the plain average of the pillar scores: a sorting aid, not a result',
       clamp: 'scores are not clamped; the display fields are clamped to 0..100 for drawing only', anchors: '0 is the worse of the two scripts\' means (6 runs each, seeds 1 and 2), 100 the best finished core run of any ranked model' },
     models: rows, bands, pairs, anchors, validity, preview: previewOf(runs), crossPlay: crossPlay(runs), hypotheses, exploratory, notMeasured,
-    counts: { runsInFile: finished, ranked: runs.filter(run => run.ranked).length, unranked: runs.filter(run => !run.ranked).length, coreByModel: Object.fromEntries(ranking.map(model => [model, core.filter(run => soleModel(run.cell) === model).length])), matchedWorlds: matched.length, matchedKeys: matched,
-      scripted: kinds('scripted'), prompts: kinds('prompt'), mixed: kinds('mixed'), other: kinds('other') + kinds('core') - core.length, planned, missing: Math.max(0, planned - finished) },
+    counts: { runsInFile: finished, ranked: runs.filter(run => !outside(run)).length, unranked: runs.filter(outside).length, coreByModel: Object.fromEntries(ranking.map(model => [model, core.filter(run => soleModel(run.cell) === model).length])), matchedWorlds: matched.length, matchedKeys: matched,
+      scripted: kinds('scripted'), prompts: kinds('prompt'), mixed: kinds('mixed'), other: kinds('other') + kinds('route') + kinds('script test') + kinds('core') - core.length, planned, missing: Math.max(0, planned - finished) },
     caveats, deviations,
     revised: buildRevised({ present, worlds: cells, common, core, scripted: { random: scriptRuns('random-legal'), greedy: scriptRuns('greedy') } }),
+    best: bestInput && buildBest(bestInput), fable: bestInput && buildFable(bestInput),
   };
 }
 
@@ -282,6 +288,6 @@ async function main() {
   assertClean(value, identity, 'The leaderboard');
   writeJson(out, value);
   const lines = board.models.map(model => model.label.padEnd(14) + (model.average.score === null ? '–' : model.average.score.toFixed(1)).padStart(6) + '  ' + (model.band?.label ?? 'no band'));
-  console.log(out + ' written: ' + board.counts.matchedWorlds + ' matched worlds, ' + board.counts.runsInFile + ' runs, judge ' + (judgeReport ? 'read' : 'not found') + '\n' + lines.join('\n') + (board.revised ? '\nRevised (post hoc):\n' + board.revised.models.map(model => model.label.padEnd(14) + (model.average.score?.toFixed(1) ?? '–').padStart(6) + '  ' + (model.band?.label ?? 'no band')).join('\n') : '') + '\nValidity: ' + board.validity.verdict + '. ' + board.hypotheses.map(item => item.id + ' ' + item.verdict).join(', '));
+  console.log(out + ' written: ' + board.counts.matchedWorlds + ' matched worlds, ' + board.counts.runsInFile + ' runs, judge ' + (judgeReport ? 'read' : 'not found') + '\n' + lines.join('\n') + (board.revised ? '\nRevised (post hoc):\n' + board.revised.models.map(model => model.label.padEnd(14) + (model.average.score?.toFixed(1) ?? '–').padStart(6) + '  ' + (model.band?.label ?? 'no band')).join('\n') : '') + '\n' + (board.best ? 'Best model: ' + board.best.headline : 'Best model: not computed, no chosen measures were given or no world is finished by all three models.') + '\nValidity: ' + board.validity.verdict + '. ' + board.hypotheses.map(item => item.id + ' ' + item.verdict).join(', '));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });

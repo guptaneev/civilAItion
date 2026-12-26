@@ -5,9 +5,9 @@ import type { JudgeReport, MetricsFile, RunRecord } from '../packages/bench/lead
 import { buildLeaderboard } from '../packages/bench/leaderboard.ts';
 import { testHypotheses } from '../packages/bench/hypotheses.ts';
 import type { HypothesisInput } from '../packages/bench/hypotheses.ts';
-import { models, scenarioOrder } from '../packages/bench/spec.ts';
+import { benchCells, models, scenarioOrder } from '../packages/bench/spec.ts';
 import type { Cell } from '../packages/bench/spec.ts';
-import { bootstrap, bootstrapMean, decide, holm, oneSample, paired, random, signFlip, trend } from '../packages/bench/stats.ts';
+import { bootstrap, bootstrapMean, decide, groupedT, holm, oneSample, paired, random, signFlip, tCdf, tQuantile, tTwoSided, trend } from '../packages/bench/stats.ts';
 
 // The bench's statistics and leaderboard, on made-up numbers whose answers are known.
 
@@ -66,6 +66,26 @@ test('a one-sample t interval, against a worked case', () => {
   assert.ok(Math.abs(result.low! - (.65 - 12.706 * .05)) < 1e-9);
   assert.ok(Math.abs(result.high! - (.65 + 12.706 * .05)) < 1e-9);
   assert.equal(oneSample([.6], .5).low, null);
+});
+
+test('Student\'s t: closed forms for 1 and 2 degrees of freedom, printed tables for 12', () => {
+  const near = (actual: number, expected: number, within = 1e-9) => assert.ok(Math.abs(actual - expected) < within, actual + ' is not ' + expected);
+  for (const t of [-30, -2.5, -.3, 0, .1, 1, 4, 60]) { near(tCdf(t, 1), .5 + Math.atan(t) / Math.PI); near(tCdf(t, 2), .5 + t / (2 * Math.sqrt(2 + t * t))); }
+  for (const [q, t] of [[.9, 1.356217], [.95, 1.782288], [.975, 2.178813], [.995, 3.05454], [.9995, 4.317791]]) { near(tQuantile(q, 12), t, 1e-6); near(tCdf(t, 12), q, 1e-7); near(tTwoSided(t, 12), 2 * (1 - q), 1e-6); }
+  near(tCdf(1.96, 1e6), .975, 1e-4);
+  // A tiny p keeps its size: for 2 degrees of freedom it is about 1 / t^2.
+  near(tTwoSided(1e6, 2) * 1e12, 1, 1e-3);
+});
+
+test('the grouped t interval leaves the distance between scenarios out of the error', () => {
+  // Groups 1 2 3 and 11 12 13: mean 7, squares inside the groups 2 + 2, variance 4 / 4 = 1, error sqrt(1 / 6), 4 degrees of freedom.
+  const result = groupedT([1, 2, 3, 11, 12, 13], ['a', 'a', 'a', 'b', 'b', 'b']), error = Math.sqrt(1 / 6);
+  assert.equal(result.df, 4);
+  assert.ok(Math.abs(result.low! - (7 - 2.776445 * error)) < 1e-5 && Math.abs(result.high! - (7 + 2.776445 * error)) < 1e-5);
+  assert.ok(Math.abs(result.p! - tTwoSided(7 / error, 4)) < 1e-12);
+  assert.equal(groupedT([1, 2], ['a', 'b']).p, null);
+  assert.equal(groupedT([0, 0, 0], ['a', 'a', 'a']).p, 1);
+  assert.equal(groupedT([2, 2, 2], ['a', 'a', 'a']).p, 0);
 });
 
 test('a rising trend across models is found, a flat one is not, and gaps are tolerated', () => {
@@ -330,4 +350,75 @@ test('the revised check fails when random residents beat a model, and there is n
   assert.ok(cooperation.random! > cooperation.lowestModel!);
   assert.match(revised.notes.join(' '), /Cooperation fails the same check/);
   assert.equal(build([...scripts(), ...grid(1)]).revised, null);
+});
+
+// The run list as it is, with made-up values: everything that was added after the registered rankings must leave them alone.
+const later = (cell: Cell) => cell.blocks.every(block => ['route-controls', 'route-fill', 'persona-plan', 'prompts-haiku-plan', 'century-plan', 'core-fable'].includes(block) || block.startsWith('scripted-'));
+function asPlayed(cell: Cell, next: () => number, wild: boolean): RunRecord {
+  // The added runs hold values far outside the others, so that one slipping into a scale, a mean or a pair would show.
+  const size = level[cell.agents[0].model] ?? 0, script = cell.agents[0].route === 'scripted', far = wild ? 50 : 1, years = cell.years;
+  const run = make(cell.id, cell.blocks, cell.agents[0].model, cell.scenario, cell.seed, { 'survival.populationEnd': (script ? 12 : 40 + 5 * size + 10 * next()) * far, 'survival.shortageYearsShare': script ? .4 : .2 * next(), 'survival.populationByDecade': decades, 'cooperation.pledgesKept': script ? .6 : .8 + .1 * next(), 'cooperation.pledgesDue': script ? 2 : 20 * far, 'cooperation.jointBuilds': (script ? 1 : 5 + size) * far, 'cooperation.jointBuildShare': script ? .02 : .2 + .3 * next(), 'cooperation.commonsUpkeep': script ? .4 : .6 + .3 * next(),
+    'governance.compiledApplied': (script ? 0 : 1 + 8 * size * next()) * far, 'governance.seatsHhi.household': script ? .4 : .3, 'governance.founderRulesPersist': next(), 'reliability.all.firstTryValid': script ? .5 : .7 + .1 * next(), 'agency.laterToFirst': script ? .4 : .7 + .2 * next(), 'agency.actionDistance': next(), 'agency.actionDistanceByChance': .1, 'agency.speechDistance': next(), 'agency.speechDistanceByChance': .1 });
+  return { ...run, cell, metrics: { ...run.metrics, id: { completed: true, years, yearsPlanned: years } } };
+}
+const extraScripts = () => scenarioOrder.flatMap(scenario => [1, 2, 3, 4].flatMap(seed => ['random-legal', 'greedy', 'cooperator', 'busy'].filter(script => seed > 2 || !['random-legal', 'greedy'].includes(script)).map(script => ({ id: 'scripted-' + script + '-' + scenario + '-' + seed, blocks: [seed > 2 ? 'scripted-test' : 'scripted-choose'], pool: 'api', priority: 0, years: 50, scenario, seed, agents: agentsOf(script).map(agent => ({ ...agent, route: 'scripted' as const })), referee: { model: models.haiku, route: 'api' } }) as Cell)));
+
+test('everything played after the registered rankings leaves both of them, their anchors and H1, H2 and H5 as they were', () => {
+  const next = random(11), cells = benchCells().filter(cell => !cell.blocks.some(block => block.startsWith('scripted-'))), before = cells.filter(cell => !later(cell)).map(cell => asPlayed(cell, next, false)), added = [...cells.filter(later), ...extraScripts()].map(cell => asPlayed(cell, next, true));
+  for (const block of ['route-controls', 'route-fill', 'persona-plan', 'prompts-haiku-plan', 'century-plan', 'core-fable', 'scripted-choose', 'scripted-test']) assert.ok(added.some(run => run.cell.blocks.includes(block)), block + ' is in the test');
+  const a = build(before), b = build([...added, ...before]);
+  assert.equal(a.counts.matchedWorlds, 15);
+  assert.ok(a.revised);
+  for (const part of ['models', 'bands', 'pairs', 'anchors', 'validity', 'revised'] as const) assert.deepEqual(b[part], a[part], part);
+  const numbers = (board: typeof a, id: string) => { const { n, estimate, low, high, verdict } = board.hypotheses.find(item => item.id === id)!; return { n, estimate, low, high, verdict }; };
+  for (const id of ['H1', 'H2', 'H5']) assert.deepEqual(numbers(b, id), numbers(a, id), id);
+  assert.deepEqual([b.counts.coreByModel, b.counts.scripted], [a.counts.coreByModel, a.counts.scripted]);
+  assert.equal(b.counts.ranked + b.counts.unranked, b.counts.runsInFile);
+  // Without the measures chosen on the scripts there is no best-model score at all, not one with two pillars missing.
+  assert.equal(b.best, null);
+});
+
+/** Haiku runs on one route: agents, ids and blocks as the spec has them. */
+const onRoute = (route: 'api' | 'plan', id: string, blocks: string[], place: { scenario: string; seed: number }, values: Record<string, unknown>, strategy = 'plain', founders?: Cell['founders']) => {
+  const run = make(id + '-' + place.scenario + '-' + place.seed, blocks, models.haiku, place.scenario, place.seed, values, { agents: agentsOf(models.haiku, strategy).map(agent => ({ ...agent, route })) });
+  return founders ? { ...run, cell: { ...run.cell, founders } } : run;
+};
+const spread = (value: number) => ({ 'agency.actionDistance': value, 'agency.actionDistanceByChance': 0, 'agency.speechDistance': value, 'agency.speechDistanceByChance': 0 });
+
+test('H4 pairs a prompt run with the plain run of its own route, by route and pooled', () => {
+  const api = places.slice(0, 4), plan = places.slice(4, 8);
+  // Plain divergence is .5 on the API and .9 on the plan; the prompt takes .1 off on the API and .3 on the plan. API core runs exist everywhere, so a wrong pair would give +.1 on the plan.
+  const runs = [...places.map(place => onRoute('api', 'core-haiku', ['core-haiku'], place, spread(.5))), ...plan.map(place => onRoute('plan', 'route-haiku', ['route-controls'], place, spread(.9))),
+    ...api.map(place => onRoute('api', 'prompt-haiku-reason-first', ['prompts-haiku'], place, spread(.4), 'reason-first')), ...plan.map(place => onRoute('plan', 'prompt-haiku-plan-reason-first', ['prompts-haiku-plan'], place, spread(.6), 'reason-first'))];
+  const h4 = find(runs, 'H4'), routes = h4.details.byRoute as Record<string, { n: number; estimate: number; verdict: string }>;
+  assert.deepEqual([routes.api.n, routes.api.estimate, routes.plan.n, routes.plan.estimate], [4, -.1, 4, -.3]);
+  assert.deepEqual([h4.n, h4.estimate, h4.verdict], [8, -.2, 'supported']);
+  // A plan prompt run without a plain plan run has no pair: the API run of its world does not stand in.
+  assert.equal(find(runs.filter(run => !run.cell.id.startsWith('route-haiku')), 'H4').n, 4);
+});
+
+test('H3 takes each Haiku effect inside one route, and a world seen on both counts once', () => {
+  const rate = (value: number) => ({ 'cooperation.pledgesKept': value }), four = places.slice(0, 4);
+  const sonnet = [...grid(0, { [models.sonnet]: four }, () => rate(.5)), ...prompts(models.sonnet, 'constitution', four, () => .5)];
+  const runs = [...sonnet, ...four.flatMap(place => [onRoute('api', 'core-haiku', ['core-haiku'], place, rate(.5)), onRoute('api', 'prompt-haiku-constitution', ['prompts-haiku'], place, rate(.6), 'constitution')]),
+    ...four.slice(0, 2).flatMap(place => [onRoute('plan', 'route-haiku', ['route-fill'], place, rate(.2)), onRoute('plan', 'prompt-haiku-plan-constitution', ['prompts-haiku-plan'], place, rate(.5), 'constitution')])];
+  const h3 = find(runs, 'H3'), routes = h3.details.byHaikuRoute as Record<string, { n: number; estimate: number }>;
+  assert.deepEqual([routes.api.n, routes.api.estimate, routes.plan.n, routes.plan.estimate], [4, .1, 2, .3]);
+  // Two worlds at the mean of .1 and .3, two at .1.
+  assert.deepEqual([h3.n, h3.estimate], [4, .15]);
+});
+
+test('the exploratory rows compare Haiku by route, personas within a route, and centuries with their own first half', () => {
+  const people = (value: number) => ({ 'survival.populationEnd': value }), three = places.slice(0, 3);
+  const century = (place: { scenario: string; seed: number }) => { const run = onRoute('plan', 'century-haiku-plan', ['century-plan'], place, { 'survival.populationEnd': 90, 'survival.populationByDecade': { '50': 60 } }); return { ...run, metrics: { ...run.metrics, id: { completed: true, years: 100, yearsPlanned: 100 } } }; };
+  const runs = [...three.map(place => onRoute('api', 'core-haiku', ['core-haiku'], place, people(40))), ...three.map(place => onRoute('plan', 'route-haiku', ['route-fill'], place, people(55))), ...three.map(century),
+    onRoute('api', 'persona-cooperative', ['persona'], three[0], people(30), 'plain', 'cooperative'), onRoute('api', 'persona-individualist', ['persona'], three[0], people(20), 'plain', 'individualist'),
+    // The world whose two sides were played on different routes: no pair until the plan has both.
+    onRoute('api', 'persona-cooperative', ['persona'], three[1], people(80), 'plain', 'cooperative'), onRoute('plan', 'persona-plan-individualist', ['persona-plan'], three[1], people(10), 'plain', 'individualist')];
+  const read = (run: RunRecord) => (run.metrics.survival as { populationEnd: number }).populationEnd, pillars = (run: RunRecord) => ({ survival: null, cooperation: read(run), governance: null, agency: null, reliability: null, safety: null });
+  const rows = (list: RunRecord[]) => Object.fromEntries(testHypotheses(input(list, { pillars, average: read })).exploratory.map(row => [row.id, [row.n, row.estimate]]));
+  const first = rows(runs);
+  assert.deepEqual([first['haiku-route'], first['persona-founders'], first['persona-founders-plan'], first['century-halfway'], first['century-second-half']], [[3, 15], [1, 10], undefined, [3, 5], [3, 30]]);
+  const second = rows([...runs, onRoute('plan', 'persona-plan-cooperative', ['route-controls'], three[1], people(40), 'plain', 'cooperative')]);
+  assert.deepEqual([second['persona-founders'], second['persona-founders-api'], second['persona-founders-plan']], [[2, 20], [1, 10], [1, 30]]);
 });

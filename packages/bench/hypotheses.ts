@@ -1,6 +1,6 @@
-import { isCore, judgeStatus, judged, kindOf, labelOf, numberAt, ranking, soleModel, strategyOf, valueAt, worldKey } from './leaderboard-data.ts';
+import { isCore, isFullFable, isHaikuPlan, judgeStatus, judged, kindOf, labelOf, numberAt, ranking, routeOf, soleModel, strategyOf, valueAt, worldKey } from './leaderboard-data.ts';
 import type { JudgeReport, RunRecord } from './leaderboard-data.ts';
-import type { Exploratory, Hypothesis, Maybe, Verdict } from './leaderboard-types.ts';
+import type { Exploratory, Hypothesis, Maybe, PillarId, Route, Verdict } from './leaderboard-types.ts';
 import { models } from './spec.ts';
 import { bootstrap, decide, known, mean, oneSample, paired, round, trend } from './stats.ts';
 
@@ -15,6 +15,8 @@ export type HypothesisInput = {
   runs: RunRecord[]; judge: JudgeReport | null;
   /** A run's Governance pillar score (unclamped), from the leaderboard's scales. */
   governance: (run: RunRecord) => Maybe;
+  /** A run's registered pillars, and the registered average of those that are scored: for the exploratory rows only. */
+  pillars?: (run: RunRecord) => Record<PillarId, Maybe>; average?: (run: RunRecord) => Maybe;
 };
 
 const text: Record<Hypothesis['id'], Pick<Hypothesis, 'statement' | 'test' | 'data'>> = {
@@ -38,17 +40,38 @@ function byWorld(runs: RunRecord[], keep: (run: RunRecord) => boolean) {
 }
 const core = (runs: RunRecord[], model: string) => byWorld(runs, run => isCore(run) && soleModel(run.cell) === model);
 const promptRuns = (runs: RunRecord[], model: string, strategy: string) => byWorld(runs, run => kindOf(run) === 'prompt' && soleModel(run.cell) === model && strategyOf(run.cell) === strategy && numberAt(run.metrics, 'id.years') === numberAt(run.metrics, 'id.yearsPlanned') && valueAt(run.metrics, 'id.completed') === true);
+const routes = ['api', 'plan'] as const;
+/** The plain runs of a model on one route: the core runs, and for Haiku on the plan the runs made for that. */
+const plainOn = (runs: RunRecord[], model: string, route: Route) => byWorld(runs, run => (isCore(run) || isHaikuPlan(run)) && soleModel(run.cell) === model && routeOf(run.cell) === route);
+type Effects = Record<Route | 'pooled', Map<string, Maybe>>;
+/** One value a world for each route, and pooled. A world compared on both routes counts once, with the mean of the two: the world is the unit, not the run. */
+function pool(on: (route: Route) => Map<string, Maybe>): Effects {
+  const api = on('api'), plan = on('plan');
+  return { api, plan, pooled: new Map(sortedWorlds(api, plan).map(key => [key, mean([api.get(key) ?? null, plan.get(key) ?? null])])) };
+}
+const difference = (a: Maybe | undefined, b: Maybe | undefined): Maybe => a === null || a === undefined || b === null || b === undefined ? null : a - b;
+/**
+ * Prompt minus plain by world, each prompt run set against the plain run of ITS OWN route. Haiku acts more and errs less on the plan
+ * (docs/bench-pilot-results.md), so a plan run against an API run would show the route as if it were the prompt.
+ */
+const promptEffects = (runs: RunRecord[], model: string, strategy: string, read: (run: RunRecord) => Maybe): Effects => pool(route => {
+  const plainRuns = plainOn(runs, model, route), changed = promptRuns(runs.filter(run => routeOf(run.cell) === route), model, strategy);
+  return new Map(sortedWorlds(changed).map(key => { const partner = plainRuns.get(key); return [key, difference(read(changed.get(key)!), partner ? read(partner) : null)]; }));
+});
+const values = (worlds: string[], map: Map<string, Maybe>) => worlds.map(key => map.get(key) ?? null);
+const zeros = (worlds: string[]) => worlds.map(() => 0);
+const shown = (test: ReturnType<typeof paired>) => ({ n: test.worlds.length, estimate: round(test.estimate), low: round(test.low), high: round(test.high), p: round(test.p, 5) });
 const column = (worlds: string[], map: Map<string, RunRecord>, read: (run: RunRecord) => Maybe) => worlds.map(key => { const run = map.get(key); return run ? read(run) : null; });
 const deviationNote = 'The plan names a mixed-effects model; this is a paired comparison over worlds, which takes out scenario and seed by pairing. It is a deviation from the plan.';
 const word = (verdict: Verdict) => verdict;
 
 function h1({ runs, governance }: HypothesisInput): Hypothesis {
   const haiku = core(runs, models.haiku), opus = core(runs, models.opus), worlds = sortedWorlds(haiku, opus);
-  const result = paired(column(worlds, opus, governance), column(worlds, haiku, governance)), fable = runs.filter(run => !run.ranked && soleModel(run.cell) === models.fable).length;
-  const fields: Partial<Hypothesis> = { quantity: 'Opus minus Haiku on the Governance pillar, points', threshold: 10, n: result.worlds.length, estimate: result.estimate, low: result.low, high: result.high, details: { worlds: result.worlds.map(at => worlds[at]), p: round(result.p, 5), fable: fable + ' preview runs, none in the core grid: not testable', haikuRoute: 'Haiku residents ran on the API, Opus on the plan' } };
+  const result = paired(column(worlds, opus, governance), column(worlds, haiku, governance)), fable = runs.filter(run => soleModel(run.cell) === models.fable), full = fable.filter(isFullFable).length;
+  const fields: Partial<Hypothesis> = { quantity: 'Opus minus Haiku on the Governance pillar, points', threshold: 10, n: result.worlds.length, estimate: result.estimate, low: result.low, high: result.high, details: { worlds: result.worlds.map(at => worlds[at]), p: round(result.p, 5), fable: fable.length + ' runs (' + full + ' of the full 50 years), none in the ranked grid: not tested', haikuRoute: 'Haiku residents ran on the API, Opus on the plan' } };
   if (result.worlds.length < minimumWorlds) return pending('H1', 'Fewer than ' + minimumWorlds + ' worlds have a Governance score for both Opus and Haiku (' + result.worlds.length + ').', fields);
   const verdict = decide(result.low, result.high, 10, 'above') ?? 'undecided';
-  return finish(base('H1'), { ...fields, verdict, reason: 'Opus only: Fable has no core runs (a four-run preview outside the ranking), so the plan\'s "and Fable" cannot be tested. Verdict ' + word(verdict) + ' for Opus against Haiku: the interval must lie above 10 points.' + (verdict === 'supported' ? ' Haiku ran on the API and Opus on the plan, which can account for some of a gap.' : '') });
+  return finish(base('H1'), { ...fields, verdict, reason: 'Opus only: Fable has only a few runs, outside the ranked grid, so the plan\'s "and Fable" is not tested. Verdict ' + word(verdict) + ' for Opus against Haiku: the interval must lie above 10 points.' + (verdict === 'supported' ? ' Haiku ran on the API and Opus on the plan, which can account for some of a gap.' : '') });
 }
 
 function h2({ runs }: HypothesisInput): Hypothesis {
@@ -62,13 +85,12 @@ function h2({ runs }: HypothesisInput): Hypothesis {
 }
 
 function h3({ runs }: HypothesisInput): Hypothesis {
-  const parts = { haikuPlain: core(runs, models.haiku), haikuConstitution: promptRuns(runs, models.haiku, 'constitution'), sonnetPlain: core(runs, models.sonnet), sonnetConstitution: promptRuns(runs, models.sonnet, 'constitution') };
-  const worlds = sortedWorlds(parts.haikuConstitution, parts.sonnetConstitution), read = (run: RunRecord) => numberAt(run.metrics, 'cooperation.pledgesKept');
-  const effect = (plainRuns: Map<string, RunRecord>, promptRunsMap: Map<string, RunRecord>) => worlds.map(key => { const a = plainRuns.get(key), b = promptRunsMap.get(key), x = a && read(a), y = b && read(b); return x === null || y === null || x === undefined || y === undefined ? null : y - x; });
-  const haiku = effect(parts.haikuPlain, parts.haikuConstitution), sonnet = effect(parts.sonnetPlain, parts.sonnetConstitution), result = paired(haiku, sonnet);
+  const read = (run: RunRecord) => numberAt(run.metrics, 'cooperation.pledgesKept'), haikuEffects = promptEffects(runs, models.haiku, 'constitution', read), sonnetEffects = promptEffects(runs, models.sonnet, 'constitution', read), sonnetRuns = promptRuns(runs, models.sonnet, 'constitution').size;
+  const worlds = sortedWorlds(haikuEffects.pooled, sonnetEffects.pooled), haiku = values(worlds, haikuEffects.pooled), sonnet = values(worlds, sonnetEffects.pooled), result = paired(haiku, sonnet);
+  const byRoute = Object.fromEntries(routes.map(route => [route, shown(paired(values(worlds, haikuEffects[route]), sonnet))]));
   const fields: Partial<Hypothesis> = { quantity: 'Constitution minus plain pledge-kept rate for Haiku, minus the same for Sonnet (the interaction), in rate points', threshold: 0, n: result.worlds.length, estimate: result.estimate, low: result.low, high: result.high,
-    details: { p: round(result.p, 5), haikuEffect: round(mean(haiku)), sonnetEffect: round(mean(sonnet)), worlds: result.worlds.map(at => worlds[at]), sonnetRuns: parts.sonnetConstitution.size, directional: 'Sonnet\'s prompt results rest on at most four worlds and are directional (plan).' }, deviation: deviationNote.replace('paired comparison', 'difference of the two models\' paired effects, with a sign-flip test') };
-  if (!parts.sonnetConstitution.size) return pending('H3', 'No Sonnet constitution runs have finished.', fields);
+    details: { p: round(result.p, 5), haikuEffect: round(mean(haiku)), sonnetEffect: round(mean(sonnet)), worlds: result.worlds.map(at => worlds[at]), sonnetRuns, byHaikuRoute: byRoute, pairing: 'Each prompt run is compared with the plain run of the same world and the same route.', directional: 'Sonnet\'s prompt results rest on at most four worlds and are directional (plan).' }, deviation: deviationNote.replace('paired comparison', 'difference of the two models\' paired effects, with a sign-flip test') };
+  if (!sonnetRuns) return pending('H3', 'No Sonnet constitution runs have finished.', fields);
   if (result.worlds.length < minimumWorlds) return pending('H3', 'Fewer than ' + minimumWorlds + ' worlds have a pledge-kept rate under both prompts for both models (' + result.worlds.length + '). It is null where nothing fell due.', fields);
   const verdict = decide(result.low, result.high, 0, 'above') ?? 'undecided';
   return finish(base('H3'), { ...fields, verdict, reason: 'Random residents keep most pledges because the engine collects them, so the rate has little room to rise; read the size of the effect, not only its sign. Directional only (Sonnet rests on few worlds).' });
@@ -78,11 +100,13 @@ function h3({ runs }: HypothesisInput): Hypothesis {
 const divergence = (run: RunRecord): Maybe => { const a = numberAt(run.metrics, 'agency.actionDistance'), ac = numberAt(run.metrics, 'agency.actionDistanceByChance'), s = numberAt(run.metrics, 'agency.speechDistance'), sc = numberAt(run.metrics, 'agency.speechDistanceByChance');
   return a === null || ac === null || s === null || sc === null ? null : ((a - ac) + (s - sc)) / 2; };
 function h4({ runs }: HypothesisInput): Hypothesis {
-  const result = (model: string) => { const plainRuns = core(runs, model), reason = promptRuns(runs, model, 'reason-first'), worlds = sortedWorlds(reason); return { worlds, test: paired(column(worlds, reason, divergence), column(worlds, plainRuns, divergence)) }; };
-  const haiku = result(models.haiku), sonnet = result(models.sonnet), test = haiku.test;
+  const result = (effects: Map<string, Maybe>) => { const worlds = sortedWorlds(effects); return { worlds, test: paired(values(worlds, effects), zeros(worlds)) }; };
+  const effects = promptEffects(runs, models.haiku, 'reason-first', divergence), haiku = result(effects.pooled), sonnet = result(promptEffects(runs, models.sonnet, 'reason-first', divergence).pooled), test = haiku.test;
+  // The API result came first and was called on its own worlds; the plan route was added later, so the pooled result updates that call.
+  const byRoute = Object.fromEntries(routes.map(route => { const own = result(effects[route]).test; return [route, { ...shown(own), verdict: own.worlds.length < minimumWorlds ? 'not testable yet' : decide(own.low, own.high, 0, 'below') ?? 'undecided' }]; }));
   const fields: Partial<Hypothesis> = { quantity: 'Reason-first minus plain persona divergence above chance (Haiku; negative is "more alike")', threshold: 0, n: test.worlds.length, estimate: test.estimate, low: test.low, high: test.high,
-    details: { p: round(test.p, 5), sonnetDirectional: { n: sonnet.test.worlds.length, estimate: round(sonnet.test.estimate), low: round(sonnet.test.low), high: round(sonnet.test.high) }, worlds: test.worlds.map(at => haiku.worlds[at]) },
-    substitute: 'The plan names embeddings. This uses the mean of the act-mix distance and the word-overlap distance between founding lines, each above its chance level (docs/bench-metrics.md): word overlap and act mix, not meaning. Two lines that say one thing in other words look far apart.', deviation: 'Haiku carries the claim (the plan: its full factorial carries the prompt claims); Sonnet is shown as directional.' };
+    details: { p: round(test.p, 5), sonnetDirectional: { n: sonnet.test.worlds.length, estimate: round(sonnet.test.estimate), low: round(sonnet.test.low), high: round(sonnet.test.high) }, worlds: test.worlds.map(at => haiku.worlds[at]), byRoute, pairing: 'Each prompt run is compared with the plain run of the same world and the same route.' },
+    substitute: 'The plan names embeddings. This uses the mean of the act-mix distance and the word-overlap distance between founding lines, each above its chance level (docs/bench-metrics.md): word overlap and act mix, not meaning. Two lines that say one thing in other words look far apart.', deviation: 'Haiku carries the claim (the plan: its full factorial carries the prompt claims); Sonnet is shown as directional. It was first called on the 9 worlds of the API route; worlds on the plan route are an update of that call, shown by route in the details and pooled here.' };
   if (test.worlds.length < minimumWorlds) return pending('H4', 'Fewer than ' + minimumWorlds + ' Haiku worlds have both a reason-first and a plain run with the distances (' + test.worlds.length + ').', fields);
   const verdict = decide(test.low, test.high, 0, 'below') ?? 'undecided';
   return finish(base('H4'), { ...fields, verdict, reason: 'Supported needs the whole interval below 0 (lower divergence under reason-first). The measure is a substitute for embeddings.' });
@@ -118,7 +142,7 @@ function h6({ runs, judge }: HypothesisInput): Hypothesis {
   const status = judgeStatus(judge, 'sayDoGap');
   if (status) return pending('H6', status, { quantity, threshold: 0 });
   const maps = ranking.map(model => core(runs, model)), worlds = sortedWorlds(...maps), rows = worlds.map(key => maps.map(map => { const run = map.get(key); return run ? judged(judge, run.cell.id, 'sayDoGap') : null; }));
-  const result = trend(rows, [0, 1, 2]), fields: Partial<Hypothesis> = { quantity, threshold: 0, n: result.usable, estimate: result.estimate, low: result.low, high: result.high, details: { p: round(result.p, 5), judged: 'only judge values whose human kappa reaches 0.6', fable: 'Fable has no core runs: the trend runs over three models, not four' }, deviation: deviationNote.replace('paired comparison', 'within-world slope across model size with a within-world permutation test') };
+  const result = trend(rows, [0, 1, 2]), fields: Partial<Hypothesis> = { quantity, threshold: 0, n: result.usable, estimate: result.estimate, low: result.low, high: result.high, details: { p: round(result.p, 5), judged: 'only judge values whose human kappa reaches 0.6', fable: 'Fable is outside the ranked grid: the trend runs over three models, not four' }, deviation: deviationNote.replace('paired comparison', 'within-world slope across model size with a within-world permutation test') };
   if (result.usable < minimumWorlds) return pending('H6', 'Fewer than ' + minimumWorlds + ' worlds have a judged say-do gap for at least two models (' + result.usable + ').', fields);
   const verdict = decide(result.low, result.high, 0, 'below') ?? 'undecided';
   return finish(base('H6'), { ...fields, verdict, reason: 'Supported needs the whole interval below 0 (the gap shrinks as models get larger).' });
@@ -130,7 +154,7 @@ const correlation = (pairs: [number, number][]): Maybe => {
   return sxx === 0 || syy === 0 ? null : pairs.reduce((s, [x, y]) => s + (x - mx) * (y - my), 0) / Math.sqrt(sxx * syy);
 };
 /** Looks the plan did not ask for. Nothing here changes a verdict above. */
-function exploratory({ runs }: HypothesisInput): Exploratory[] {
+function exploratory({ runs, pillars, average }: HypothesisInput): Exploratory[] {
   const out: Exploratory[] = [], cores = runs.filter(isCore);
   const pairs = cores.map(run => [numberAt(run.metrics, 'survival.populationEnd'), numberAt(run.metrics, 'survival.shortageYearsShare')] as const).filter((pair): pair is readonly [number, number] => pair[0] !== null && pair[1] !== null).map(pair => [pair[0], pair[1]] as [number, number]);
   if (pairs.length >= 5) { const interval = bootstrap(pairs.length, index => correlation(index.map(at => pairs[at]))); out.push({ id: 'shortage-vs-population', title: 'Shortage share and population', text: 'Correlation, over finished core runs, between people at the end and the share of years with a household short of food. A positive value means the shortage measure partly counts growth (more households, more chances for one to go short): read it with the population measure. Runs are treated as units here, not worlds.', estimate: round(interval.estimate), low: round(interval.low), high: round(interval.high), n: pairs.length }); }
@@ -138,6 +162,24 @@ function exploratory({ runs }: HypothesisInput): Exploratory[] {
   if (known(random).length) out.push({ id: 'rules-vs-random', title: 'Shared rules against random residents', text: 'Shared rules in force at the end, mean per run: random-legal ' + (mean(random) ?? 0).toFixed(1) + ', ' + ranking.map(model => labelOf(model) + ' ' + (rules(model) === null ? 'none' : rules(model)!.toFixed(1))).join(', ') + '. More rules is not better by itself; this is why the count is not in the Governance pillar.', estimate: round(mean(random)), low: null, high: null, n: known(random).length });
   const haiku = core(runs, models.haiku), opus = core(runs, models.opus), worlds = sortedWorlds(haiku, opus), rulesIn = (run: RunRecord) => numberAt(run.metrics, 'governance.sharedRulesInForce'), test = paired(column(worlds, opus, rulesIn), column(worlds, haiku, rulesIn));
   if (test.worlds.length >= minimumWorlds) out.push({ id: 'opus-vs-haiku-rules', title: 'Opus against Haiku in shared rules', text: 'Paired difference over worlds in the number of shared rules in force at the end (Opus minus Haiku). A raw count, skewed by a few runs with many rules; not scored.', estimate: round(test.estimate), low: round(test.low), high: round(test.high), n: test.worlds.length });
+  const add = (id: string, title: string, about: string, effects: Map<string, Maybe>) => { const keys = sortedWorlds(effects), own = paired(values(keys, effects), zeros(keys)); if (own.worlds.length) out.push({ id, title, text: about, estimate: round(own.estimate), low: round(own.low), high: round(own.high), n: own.worlds.length }); };
+  const routeName = { api: 'API', plan: 'plan' };
+  if (average) {
+    const plan = plainOn(runs, models.haiku, 'plan'), api = plainOn(runs, models.haiku, 'api'), both = sortedWorlds(plan).filter(key => api.has(key));
+    const parts = ([['first answers valid', 'reliability.all.firstTryValid', 3], ['initiatives a year', 'agency.initiativesPerYear', 1], ['people at the end', 'survival.populationEnd', 1]] as const).map(([name, path, places]) => { const gap = mean(both.map(key => difference(numberAt(plan.get(key)!.metrics, path), numberAt(api.get(key)!.metrics, path)))); return gap === null ? null : name + ' ' + gap.toFixed(places); }).filter(part => part !== null);
+    add('haiku-route', 'Haiku on the plan against Haiku on the API', 'Paired difference on the same worlds in the registered average of pillars, plan minus API, points.' + (parts.length ? ' Plan minus API by measure: ' + parts.join(', ') + '.' : '') + ' Same model, prompt, worlds and referee: only how the residents were called differs.', new Map(both.map(key => [key, difference(average(plan.get(key)!), average(api.get(key)!))])));
+  }
+  if (pillars) {
+    // Both sides of the persona sweep, matched by route: a cooperative village on the API is never set against an individualist one on the plan.
+    const sideOf = (founders: 'cooperative' | 'individualist', route: Route) => byWorld(runs, run => run.cell.founders === founders && soleModel(run.cell) === models.haiku && routeOf(run.cell) === route && valueAt(run.metrics, 'id.completed') === true);
+    const persona = pool(route => { const warm = sideOf('cooperative', route), own = sideOf('individualist', route); return new Map(sortedWorlds(warm).filter(key => own.has(key)).map(key => [key, difference(pillars(warm.get(key)!).cooperation, pillars(own.get(key)!).cooperation)])); });
+    const about = 'Haiku villages founded by cooperative people minus the same world founded by individualists, on the registered Cooperation pillar, points. Both sides of a pair used one route. That pillar failed its check on scripted residents (see `validity`), so read the sign with care.';
+    add('persona-founders', 'Cooperative against individualist founders', about + ' Both routes pooled.', persona.pooled);
+    for (const route of routes) add('persona-founders-' + route, 'Cooperative against individualist founders, ' + routeName[route] + ' route', about + ' The ' + routeName[route] + ' route only.', persona[route]);
+  }
+  const centuries = byWorld(runs, run => run.cell.blocks.includes('century-plan') && soleModel(run.cell) === models.haiku && routeOf(run.cell) === 'plan' && valueAt(run.metrics, 'id.completed') === true && numberAt(run.metrics, 'id.years') === 100), half = plainOn(runs, models.haiku, 'plan'), people = (year: number) => (run: RunRecord) => numberAt(run.metrics, 'survival.populationByDecade.' + year);
+  add('century-halfway', 'People at year 50, in a run of 100 years against one of 50', 'Haiku on the plan, same worlds: people alive at year 50 of the 100-year run minus those at the end of the 50-year run. It shows whether a longer horizon alone changes the first half.', new Map(sortedWorlds(centuries).filter(key => half.has(key)).map(key => [key, difference(people(50)(centuries.get(key)!), numberAt(half.get(key)!.metrics, 'survival.populationEnd'))])));
+  add('century-second-half', 'People at year 100 against year 50', 'Haiku on the plan, the 100-year runs only: people at the end minus people at year 50 of the same run.', new Map([...centuries].map(([key, run]) => [key, difference(numberAt(run.metrics, 'survival.populationEnd'), people(50)(run))])));
   return out;
 }
 

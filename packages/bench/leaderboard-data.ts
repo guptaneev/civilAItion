@@ -1,5 +1,5 @@
 import { coreYears, models, plain } from './spec.ts';
-import type { Cell } from './spec.ts';
+import type { Cell, Route } from './spec.ts';
 import type { Maybe } from './stats.ts';
 
 // What leaderboard.ts and hypotheses.ts share: the shape of metrics.json, which runs belong to which part of the grid, and
@@ -9,7 +9,7 @@ import type { Maybe } from './stats.ts';
 export type RunRecord = { cell: Cell; ranked: boolean; cost: number; share?: { shared: number; fable: number }; versions?: string[]; metrics: Record<string, unknown> };
 export type MetricsFile = { at?: string; runs: RunRecord[]; skipped?: string[] };
 
-/** The models in the ranking, smallest first. Fable is a preview outside it, so it is not here. */
+/** The models in the ranking, smallest first. Fable has four worlds and is shown beside it (best.ts), so it is not here. */
 export const ranking = [models.haiku, models.sonnet, models.opus];
 export const previewModel = models.fable;
 
@@ -21,24 +21,38 @@ export function numberAt(value: unknown, path: string): Maybe {
 }
 export const valueAt = (value: unknown, path: string): unknown => path.split('.').reduce<unknown>((here, key) => here !== null && typeof here === 'object' ? (here as Record<string, unknown>)[key] : undefined, value);
 
-export type Kind = 'scripted' | 'core' | 'preview' | 'prompt' | 'mixed' | 'other';
-/** Which part of the grid a run is. Unranked runs are previews whatever their model; the others go by the blocks the spec gave them. */
+export type Kind = 'scripted' | 'script test' | 'core' | 'fable' | 'route' | 'preview' | 'prompt' | 'mixed' | 'other';
+/**
+ * Which part of the grid a run is. Unranked runs are previews whatever their model; the others go by the blocks the spec gave them.
+ * Only `scripted` runs form the registered anchors and only `core` runs the registered rankings, so what was added later has kinds of its
+ * own: scripts on new seeds or with new behaviour, Haiku's plain runs on the plan, and Fable's full runs.
+ */
 export function kindOf(run: RunRecord): Kind {
   const blocks = run.cell.blocks;
   if (!run.ranked || blocks.some(block => block.startsWith('preview'))) return 'preview';
   if (blocks.includes('scripted')) return 'scripted';
+  if (blocks.some(block => block.startsWith('scripted-'))) return 'script test';
   if (blocks.includes('mixed')) return 'mixed';
   if (blocks.some(block => block.startsWith('prompts-'))) return 'prompt';
+  if (run.cell.agents.every(agent => agent.model === previewModel)) return 'fable';
   if (blocks.some(block => block.startsWith('core-'))) return 'core';
+  if (run.cell.id.startsWith('route-haiku-')) return 'route';
   return 'other';
 }
 /** The one model that played every seat, else null (a mixed village, a script). */
 export const soleModel = (cell: Cell): string | null => { const named = new Set(cell.agents.map(agent => agent.model)); return named.size === 1 ? cell.agents[0].model : null; };
 export const strategyOf = (cell: Cell) => { const named = new Set(cell.agents.map(agent => agent.strategy)); return named.size === 1 ? cell.agents[0].strategy : null; };
 export const worldKey = (cell: Cell) => cell.scenario + '/' + cell.seed;
-/** A finished 50-year core run with the plain prompt: the only kind that is ranked. */
-export const isCore = (run: RunRecord) => kindOf(run) === 'core' && run.metrics !== undefined && valueAt(run.metrics, 'id.completed') === true && numberAt(run.metrics, 'id.years') === coreYears && !run.cell.until
+/** How the residents were called, when all four were called one way. Only runs of one route are compared as a pair: Haiku behaves differently on each. */
+export const routeOf = (cell: Cell): Route | null => { const route = cell.agents[0].route; return (route === 'api' || route === 'plan') && cell.agents.every(agent => agent.route === route) ? route : null; };
+/** A finished 50-year run of one model with the plain prompt and nothing else changed. */
+export const isPlainFull = (run: RunRecord) => run.metrics !== undefined && valueAt(run.metrics, 'id.completed') === true && numberAt(run.metrics, 'id.years') === coreYears && !run.cell.until
   && !run.cell.hazard && run.cell.talk !== false && !run.cell.founders && strategyOf(run.cell) === plain && soleModel(run.cell) !== null;
+/** A plain full run of the core grid: the only kind that is ranked, and the only one the registered anchors take a best run from. */
+export const isCore = (run: RunRecord) => kindOf(run) === 'core' && isPlainFull(run) && ranking.includes(soleModel(run.cell)!);
+/** Haiku's plain runs on the plan, one a world: the same worlds as its core runs, on the route the other models used. */
+export const isHaikuPlan = (run: RunRecord) => kindOf(run) === 'route' && isPlainFull(run) && soleModel(run.cell) === models.haiku && routeOf(run.cell) === 'plan';
+export const isFullFable = (run: RunRecord) => kindOf(run) === 'fable' && isPlainFull(run);
 /** "Haiku 5.5" from a model id; anything else is shown as it is. */
 export function labelOf(model: string): string {
   const [vendor, name, ...version] = model.split('-');

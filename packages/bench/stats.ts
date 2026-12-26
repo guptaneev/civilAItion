@@ -97,6 +97,53 @@ export function holm(p: readonly number[]): number[] {
 /** The 97.5% point of Student's t by degrees of freedom (1 to 30); the normal's beyond. */
 const t975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042];
 export const tCritical = (df: number) => df < 1 ? null : df <= 30 ? t975[df - 1] : 1.96;
+/** The logarithm of the gamma function for x > 0 (Lanczos, g = 7, nine terms): about 15 digits. */
+function logGamma(x: number): number {
+  const terms = [.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (x < .5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - logGamma(1 - x);
+  const at = x - 1, base = at + 7.5;
+  return .5 * Math.log(2 * Math.PI) + (at + .5) * Math.log(base) - base + Math.log(terms.slice(1).reduce((sum, term, index) => sum + term / (at + index + 1), terms[0]));
+}
+/** The regularised incomplete beta function, by its continued fraction (Lentz), on the side of the peak where it converges fast. */
+function incompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  if (x > (a + 1) / (a + b + 2)) return 1 - incompleteBeta(1 - x, b, a);
+  const tiny = 1e-300, safe = (value: number) => Math.abs(value) < tiny ? tiny : value;
+  let c = 1, d = 1 / safe(1 - (a + b) * x / (a + 1)), fraction = d;
+  for (let m = 1; m <= 500; m++) {
+    const even = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m));
+    d = 1 / safe(1 + even * d); c = safe(1 + even / c); fraction *= d * c;
+    const odd = -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1));
+    d = 1 / safe(1 + odd * d); c = safe(1 + odd / c); fraction *= d * c;
+    if (Math.abs(d * c - 1) < 1e-15) break;
+  }
+  return fraction * Math.exp(a * Math.log(x) + b * Math.log(1 - x) + logGamma(a + b) - logGamma(a) - logGamma(b)) / a;
+}
+/** Two-sided p of a Student's t with `df` degrees of freedom. Read directly from the tail, so a very small p is not lost to rounding. */
+export const tTwoSided = (t: number, df: number) => Number.isFinite(t) ? incompleteBeta(df / (df + t * t), df / 2, .5) : 0;
+/** The share of Student's t distribution at or below `t`. */
+export const tCdf = (t: number, df: number) => t < 0 ? tTwoSided(t, df) / 2 : 1 - tTwoSided(t, df) / 2;
+/** The point with a share `q` (over one half) of Student's t below it, by halving: the table above has three decimals only. */
+export function tQuantile(q: number, df: number): number {
+  let low = 0, high = 1;
+  while (tCdf(high, df) < q) high *= 2;
+  for (let step = 0; step < 100; step++) { const middle = (low + high) / 2; if (tCdf(middle, df) < q) low = middle; else high = middle; }
+  return (low + high) / 2;
+}
+/**
+ * Mean of paired differences with a t interval whose variance is taken inside the groups (scenarios), on n minus the number of groups
+ * degrees of freedom: the scenarios were chosen, not drawn, so the distance between them is not noise. Two-sided p against 0.
+ */
+export function groupedT(differences: readonly number[], groups: readonly string[], level = .95): Interval & { p: Maybe; df: number } {
+  const n = differences.length, names = [...new Set(groups)], df = n - names.length, estimate = mean(differences);
+  if (estimate === null || df < 1) return { estimate, low: null, high: null, n, p: null, df };
+  const squares = names.reduce((sum, name) => { const own = differences.filter((_, at) => groups[at] === name), middle = mean(own)!; return sum + own.reduce((total, value) => total + (value - middle) ** 2, 0); }, 0);
+  const error = Math.sqrt(squares / df / n), reach = tQuantile(1 - (1 - level) / 2, df) * error;
+  // Equal differences leave only the dust of floating point, which must not be read as a certain result of size zero.
+  const p = error < 1e-9 ? (Math.abs(estimate) < 1e-9 ? 1 : 0) : tTwoSided(estimate / error, df);
+  return { estimate, low: estimate - reach, high: estimate + reach, n, p, df };
+}
 /** Mean with a t interval, for the few cases with too few units to bootstrap (two villages). Null from fewer than two values. */
 export function oneSample(values: readonly Maybe[], against: number): Interval & { p: Maybe; t: Maybe; against: number } {
   const kept = known(values), n = kept.length, m = mean(kept);
