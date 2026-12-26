@@ -46,8 +46,8 @@ export const limits = {
   planRuns: 4, apiRuns: 10,
   /** Of the plan slots, how many Fable may hold while other plan runs wait: none, the Haiku runs come first. */
   fableRuns: 0,
-  /** API-pool runs stop starting here, which keeps about $45 for the referee of plan runs and the later judge. */
-  apiPoolDollars: 150,
+  /** API-pool runs stop starting here: the same line as everything else, now that only scripted runs are left in that pool. */
+  apiPoolDollars: 185,
   /** Everything that calls the API stops here. The credit is $200 and cannot grow; the rest is a margin for calls already under way. */
   apiDollars: 185,
   /** Dollars set aside for a run before it starts: for 50 years of API residents, and for a referee alone. About half is expected to be used. */
@@ -171,6 +171,8 @@ export function benchCells(): Cell[] {
   add('route-controls', 'persona-plan-cooperative-' + pilotScenario + '-2', { scenario: pilotScenario, seed: 2, pool: 'plan', agents: haikuPlan(), founders: 'cooperative' });
   for (const place of places(scenarioOrder, [4, 5])) add('route-controls', 'route-haiku-' + at(place), { ...place, pool: 'plan', agents: haikuPlan() });
   for (const seed of seeds.slice(3)) for (const strategy of strategies) for (const scenario of scenarioOrder) add('prompts-haiku-plan', 'prompt-haiku-plan-' + strategy + '-' + scenario + '-' + seed, { scenario, seed, pool: 'plan', agents: haikuPlan(strategy) });
+  // Haiku on the plan in the six core worlds that lack it, so all three ranked models use one route (docs/bench-v1-addendum.md).
+  for (const place of places(scenarioOrder.filter(name => name !== pilotScenario), [1, 2, 3])) add('route-fill', 'route-haiku-' + at(place), { ...place, pool: 'plan', agents: haikuPlan() });
   for (const place of places(scenarioOrder, [1, 2])) add('century-plan', 'century-haiku-plan-' + at(place), { ...place, years: 100, pool: 'plan', agents: haikuPlan() });
   return cells;
 }

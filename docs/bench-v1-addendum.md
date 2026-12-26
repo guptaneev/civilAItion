@@ -88,7 +88,7 @@ All run from 0 to 1. "Shared" means more than one household owns the place or ma
 
 ### Choosing and testing
 
-1. **Choose** on seeds 1 and 2 (6 worlds, four scripts). d = the cooperator minus the best of the other three in that world. Eligible: d above 0 in all six worlds, and the cooperator's mean at least 0.15 above the highest mean of the other three. Chosen: the largest mean of d over its standard deviation; a tie goes to the first in the table. A world where a candidate is left out counts as not above 0. One per pillar, committed before step 2 starts.
+1. **Choose** on seeds 1 and 2 (6 worlds, four scripts). d = the cooperator minus the best of the other three in that world. Eligible: d above 0 in all six worlds, and the cooperator's mean at least 0.15 above the highest mean of the other three. Chosen: the largest mean of d over its standard deviation; a candidate whose d has no spread ranks first; ties go to the first in the table. A world where a candidate is left out counts as not above 0. One per pillar, committed before step 2 starts.
 2. **Test** on seeds 3 and 4 (6 new worlds, four scripts). Passed if the cooperator is above each of the other three in all six worlds and the 0.15 gap holds. Otherwise the pillar has no valid measure. No second round.
 3. **Scale:** score = 100 x the share / the cooperator's mean share on seeds 1 and 2, capped at 100. A share of zero scores 0. The three control scripts' scores are printed beside the models, and a model below the best control is marked as such.
 
@@ -106,4 +106,4 @@ Pass mark: kappa 0.6 against fresh labels, unchanged. Persona is also reported a
 
 ## Changes after the first commit
 
-None.
+- Same day, before any extra run or score: a candidate whose d has no spread ranks first (it would divide by zero).

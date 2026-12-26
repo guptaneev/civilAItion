@@ -36,7 +36,7 @@ const folder = () => { const directory = join(root, 'bench-' + ++folders); mkdir
 
 test('the grid has every block, names each configuration once and counts shared runs in both blocks', () => {
   const counts = (block: string) => all.filter(cell => cell.blocks.includes(block)).length;
-  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'core-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'persona', 'persona-plan', 'route-controls', 'prompts-haiku-plan', 'century-plan', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 15, 15, 12, 4, 27, 7, 5, 7, 18, 6, 12, 12]);
+  assert.deepEqual(['gate', 'pilot', 'pilot-route', 'core-opus', 'core-sonnet', 'core-fable', 'core-haiku', 'prompts-sonnet', 'mixed', 'prompts-haiku', 'persona', 'persona-plan', 'route-controls', 'route-fill', 'prompts-haiku-plan', 'century-plan', 'probes', 'scripted'].map(counts), [3, 4, 3, 15, 15, 15, 15, 12, 4, 27, 7, 5, 7, 6, 18, 6, 12, 12]);
   assert.equal(new Set(all.map(configuration)).size, all.length);
   assert.deepEqual(byId('core-haiku-divided-founders-1').blocks, ['gate', 'pilot', 'core-haiku']);
   // The plan pool after the gate and pilot: ten Opus runs (seeds 1 to 3 everywhere, one of seed 4), nine Sonnet, the rest.
@@ -55,7 +55,7 @@ test('every cell starts from its world, with the same caps, and the engine accep
     assert.equal(mismatch(world, initialSettlement(world.runSeed, setup), cell), null, cell.id);
     // Haiku referees every run from the API but the one that tests another referee; Haiku residents use the plan only in the blocks that say so.
     if (cell.id !== 'referee-sonnet-divided-founders-1') assert.deepEqual([setup.refereeRoute, setup.models!.world, setup.models!.narrator], ['api', models.haiku, models.haiku]);
-    assert.equal(cell.agents.some(agent => agent.model === models.haiku && agent.route === 'plan'), ['pilot-route', 'persona-plan', 'route-controls', 'prompts-haiku-plan', 'century-plan'].some(block => cell.blocks.includes(block)));
+    assert.equal(cell.agents.some(agent => agent.model === models.haiku && agent.route === 'plan'), ['pilot-route', 'persona-plan', 'route-controls', 'route-fill', 'prompts-haiku-plan', 'century-plan'].some(block => cell.blocks.includes(block)));
   }
 });
 
@@ -428,7 +428,7 @@ test('API dollars are set aside before a start: the API pool stops at its line, 
   assert.deepEqual([bench.pool('api').length, bench.pool('plan').length], [2, 4]);
   assert.match(bench.daemon.state.blocked.api!, /API dollars: \$0.50 spent and \$12.00 set aside of \$13.00/);
   assert.equal(apiReserveFor({ ...byId('core-haiku-riverbank-1'), years: 100 }), 8_000_000);
-  assert.deepEqual([limits.apiPoolDollars, limits.apiDollars], [150, 185]);
+  assert.deepEqual([limits.apiPoolDollars, limits.apiDollars], [185, 185]);
   appendFileSync(spend, JSON.stringify({ at: '', what: 'judge', cost: 20_000_000 }) + '\n');
   await bench.tick(1000);
   assert.ok([...bench.running.values()].every(run => run.stopped));
