@@ -135,7 +135,7 @@ Construction trials can measure rain protection or added storage. Storage gains 
 
 **Generational civilization** uses four decision-making seats for founders and their successor households. The observation window supports up to 10,000 years with a compatible review interval. A simulated year accounts for household labor and stocks, seeded access and weather, health pressures, population, decay, and work. Households benefit from facilities they own. A program can combine operations and include consented gifts or exchanges. Measured work can be recorded and reused after the original participants are gone.
 
-New offers and messages can create same-year replies. The world can sample a project's first outcome or a household shortage before the next regular review. Decision rounds stay bounded. Council turns use the configured model and the accepted response stays linked to its request. The review and physical rules are described in the [release plan](civilization-release-plan.md).
+New offers and messages can create same-year replies. The world can sample a project's first outcome or a household shortage before the next regular review. Decision rounds stay bounded. Council turns use the configured model and the accepted response stays linked to its request. The review and physical rules are described in the [release plan](docs/history/civilization-release-plan.md).
 
 To run a matched comparison with a single founder proficiency change, choose an explicit combined request allowance.
 
