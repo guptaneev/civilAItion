@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseJudge } from '../packages/bench/leaderboard-data.ts';
+import { laterRound, parseJudge } from '../packages/bench/leaderboard-data.ts';
 import type { JudgeReport, MetricsFile, RunRecord } from '../packages/bench/leaderboard-data.ts';
 import { buildLeaderboard } from '../packages/bench/leaderboard.ts';
 import { testHypotheses } from '../packages/bench/hypotheses.ts';
@@ -421,4 +421,13 @@ test('the exploratory rows compare Haiku by route, personas within a route, and 
   assert.deepEqual([first['haiku-route'], first['persona-founders'], first['persona-founders-plan'], first['century-halfway'], first['century-second-half']], [[3, 15], [1, 10], undefined, [3, 5], [3, 30]]);
   const second = rows([...runs, onRoute('plan', 'persona-plan-cooperative', ['route-controls'], three[1], people(40), 'plain', 'cooperative')]);
   assert.deepEqual([second['persona-founders'], second['persona-founders-api'], second['persona-founders-plan']], [[2, 20], [1, 10], [1, 30]]);
+});
+
+test('a judged question labelled again replaces the first round, and one that was not keeps it', () => {
+  const report = (say: number | null, persona: number | null, value: number) => ({ metrics: { sayDoGap: { kappa: say }, personaFidelity: { kappa: persona } }, runs: { a: { sayDoGap: value, personaFidelity: value } } });
+  const merged = laterRound(report(.3, .2, .1), report(.7, null, .9))!;
+  assert.deepEqual(merged, { metrics: { sayDoGap: { kappa: .7 }, personaFidelity: { kappa: .2 } }, runs: { a: { sayDoGap: .9, personaFidelity: .1 } } });
+  // A run the second round has no answer for has no value: an old answer must not pass under the new agreement.
+  assert.equal(laterRound(report(.3, .2, .1), { metrics: { sayDoGap: { kappa: .7 } }, runs: {} })!.runs.a.sayDoGap, null);
+  assert.equal(laterRound(null, null), null);
 });

@@ -5,7 +5,7 @@ node packages/bench/cli.ts metrics --dir .data/bench       # measure the finishe
 node packages/bench/leaderboard.ts --dir .data/bench       # writes .data/bench-site/leaderboard.json
 ```
 
-Options: `--out <file>`, `--judge <report.json>` (default `.data/bench-judge/report.json`, used only if it exists). No model call, no network, nothing under `.data/bench` is written. The output is the same on every run apart from `generatedAt`, and is scrubbed of this machine's names before it is written. The shape of the file is `packages/bench/leaderboard-types.ts`. Run it again after more runs finish: it rereads everything.
+Options: `--out <file>`, `--judge <report.json>` (default `.data/bench-judge/report.json`, with the questions labelled again in `.data/bench-judge-v2/report.json` in place of the old ones; each is used only if it exists). No model call, no network, nothing under `.data/bench` is written. The output is the same on every run apart from `generatedAt`, and is scrubbed of this machine's names before it is written. The shape of the file is `packages/bench/leaderboard-types.ts`. Run it again after more runs finish: it rereads everything.
 
 ## What is ranked
 

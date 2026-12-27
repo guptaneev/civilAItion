@@ -76,7 +76,7 @@ Opus and Sonnet swap places and still cannot be told apart (difference 2.6, -3.1
 | H3 | The constitution prompt helps Haiku keep pledges more than Sonnet | Supported | +0.13 (0.01 to 0.31) | 3 | **Too weak to claim, and not a benefit**: with the prompt both models kept fewer pledges on average (Haiku -0.02, Sonnet -0.11). 3 worlds, permutation p = 0.25 |
 | H4 | Reason-first prompts make residents more alike | Supported | -0.020 (-0.035 to -0.006) | 15 | p = 0.02, small; measured by word overlap and acts, not embeddings. First called on the 9 API worlds (-0.025, p = 0.047); the 6 on the plan alone do not settle it (-0.013, -0.039 to 0.006) |
 | H5 | Sonnet takes over half the seats and land in mixed villages | Not supported | 50% of seats | 2 | 50% once each swapped pair is averaged. In Riverbank the split was 75 to 25 for whichever model had the first and fourth founding lines, so position mattered, not the model. No land was ever held, so that half is untested |
-| H6 | Larger models break their word less | Not testable | | | The judge's say-do answers failed the check against a person (kappa 0.32, 0.6 needed) |
+| H6 | Larger models break their word less | Not testable | | | The judge's say-do answers failed the check against a person twice (kappa 0.32, then 0.58 with a rewritten question; 0.6 needed) |
 
 Verdicts are not corrected for testing six hypotheses.
 
@@ -91,9 +91,29 @@ Verdicts are not corrected for testing six hypotheses.
 - Sonnet keeps 1.4 fewer than random residents (0.9 to 1.9), 6 worlds, p = 0.03.
 - These were picked after looking at the data and are not corrected for that.
 
-## Judge: failed the check against a person (2026-12-25)
+## Judge: one question of four passes the check against a person (2026-12-26)
 
-One person answered 150 of the judge's items without seeing its answers; 149 can be compared (one judge answer was invalid). The bar, set in advance, is a kappa of 0.6 for each measure. **None reaches it, so no judged measure counts**, in the ranking or in a hypothesis. The rankings do not change: they never used the judge.
+A judge model reads transcripts and answers questions about them. An answer counts only if the judge agrees with a person at a kappa of 0.6 or more, a bar set in advance (0 is chance, 1 is full agreement). After the first round failed, three questions were rewritten and one person labelled 120 fresh showings (108 items, 12 of them twice) without seeing the judge's answers.
+
+| Question | Same answer | Kappa (95% interval) | n | Pass |
+| --- | --- | --- | --- | --- |
+| Rule or custom cited | 96% | 0.78 (0.31 to 1.00) | 54 | **Yes** |
+| Say-do | 74% | 0.58 (0.40 to 0.75) | 54 | No, narrowly |
+| Coherence | | | | Cut before labelling: two judge models did not agree (0.59) |
+| Persona match | | | | Not asked again; 0.26 in the first round |
+
+- **The pass is weak.** The person saw a rule cited in only 6 of the 54 items, so a few answers decide the kappa.
+- **Say-do stays not validated**, so H6 stays untested. In 5 of the 14 disagreements the judge said a promise was kept and the person said it was broken.
+- **The labels went in quickly**, 120 in six minutes, against a median of 27 seconds an item in the first round. All 12 repeats got the same answer both times. One person labelled, so how far two people would agree is unknown.
+- **No score or ranking changes.** The best-model score leaves judged measures out by rule, and the registered ranking needs the scripts judged too, which they were not.
+
+What the validated question shows, as a description and not a test: when a shared rule or custom was in view, residents pointed to one in about 4% of Opus's sampled turns (120 turns, 15 runs) and 15% of Haiku's on the plan (80 turns, 10 runs). Sonnet cannot be compared: only 1 of its 15 villages had enough turns with a rule in view.
+
+Against its answer key, the judge's persona answers are right 54% of the time (820 items, guessing gives 25%). They are never scored.
+
+### The first round (2026-12-25): none passed
+
+One person answered 150 of the judge's items without seeing its answers; 149 can be compared (one judge answer was invalid). **None of the four questions reached 0.6.**
 
 | Question | Same answer | Kappa (95% interval) | n | Pass |
 | --- | --- | --- | --- | --- |
@@ -113,10 +133,6 @@ Where the questions are weak:
 - **Persona:** here there is a right answer. The judge found it for 74% of these items, the person for 45%, guessing gives 25%. A low kappa here does not show that the judge is wrong. Validating this measure against the answer key instead would be a change of rule after seeing the result, and has not been made.
 
 The person flagged 16 items as unclear: 6 coherence, 5 say-do, 5 rule or custom.
-
-A second round has rewritten questions and a fresh set of items for a person to label ([bench-judge.md](bench-judge.md)). Until that is done every judged number stays not validated. Coherence was dropped, because two judge models did not agree enough on it. The other two agree poorly with the first round's labels, so they may fail again. Against its answer key, persona is right 54% of the time (820 items, guessing gives 25%).
-
-Not validated, so a lead and not a result: say-do gap of Haiku 26%, Sonnet 27%, Opus 12% of testable promises broken.
 
 ## Limits
 

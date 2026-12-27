@@ -207,6 +207,7 @@ The civilAItion Bench has one Claude model at a time play every resident of the 
 - **Sonnet's lead rests on one measure of agency.** Without it Opus comes first. A simple script that plans its food work sensibly but picks partners, places, terms and rules at random does as well as Sonnet on survival and agency.
 - **In the ranking planned before the runs, Sonnet (51.5) and Opus (50.6) cannot be told apart.** Haiku (39.8) is lower only because it gives fewer valid answers on the first try, and part of that is that it ran over the API while the others ran on the Claude plan.
 - **Opus's villages make the most rules that take effect**, 10.5 a run on average (median 7) against 1.0 for Haiku and 0.1 for Sonnet. This comparison was picked after seeing the data.
+- **An AI judge agreed with a person well enough on one question of four**, whether a resident points to a shared rule, though on few examples. It narrowly missed the bar on whether promises are kept. No score uses the judge.
 
 Details, hypotheses and limits: [docs/bench-v1-findings.md](docs/bench-v1-findings.md).
 

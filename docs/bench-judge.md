@@ -73,7 +73,7 @@ At most two wordings a question were tried, on the old labelled items only (9, 3
 | Coherence | 0.59 (0.22 to 0.86) | 90 | cut |
 | Rule or custom cited | 0.82 (0.47 to 1.00) | 60 | passed |
 
-This shows that a question is clear, not that the judge is right. On the old labels the new wordings still agree poorly with the person (say-do -0.06 on 9 items, citation 0.15 on 37), so the check may fail again. Citation rests on few positive answers. The judge has now answered every sampled item of the two questions that passed (1,732 more answers, all usable). Until a person has labelled the frozen set (108 items, 12 shown twice), every judged number is "not validated". Persona is reported against its answer key only: 54% right of 820, where guessing gives 25%.
+This shows that a question is clear, not that the judge is right. On the old labels the new wordings still agree poorly with the person (say-do -0.06 on 9 items, citation 0.15 on 37). Citation rests on few positive answers. The judge has now answered every sampled item of the two questions that passed (1,732 more answers, all usable). One person then labelled the frozen set (108 items, 12 shown twice; all 12 repeats got the same answer). **Rule or custom cited passes** (kappa 0.78, 0.31 to 1.00, n 54, but only 6 cited by the person's reading). **Say-do does not** (0.58, 0.40 to 0.75, n 54), so it stays "not validated". Persona is reported against its answer key only: 54% right of 820, where guessing gives 25%.
 
     node packages/bench/judge-v2.ts sample | test | tune --wording a|b | gate | freeze
     node packages/bench/label.ts --v2

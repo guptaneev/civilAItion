@@ -92,6 +92,12 @@ export function parseJudge(raw: unknown): JudgeReport | null {
   }
   return { metrics, runs };
 }
+/** The first round of the judge with the second laid over it: a question asked and labelled again answers for itself, agreement and runs alike, and the others keep the first round's. */
+export function laterRound(first: JudgeReport | null, second: JudgeReport | null): JudgeReport | null {
+  if (!first || !second) return first ?? second;
+  const again = Object.keys(second.metrics).filter(id => second.metrics[id].kappa !== null), pick = (run: string) => Object.fromEntries(again.map(id => [id, second.runs[run]?.[id] ?? null]));
+  return { metrics: { ...first.metrics, ...Object.fromEntries(again.map(id => [id, second.metrics[id]])) }, runs: Object.fromEntries([...new Set([...Object.keys(first.runs), ...Object.keys(second.runs)])].map(run => [run, { ...first.runs[run], ...pick(run) }])) };
+}
 /** A judged value only where the human kappa for its metric reaches the bar; otherwise the metric does not exist for the leaderboard. */
 export const judged = (report: JudgeReport | null, run: string, metric: string): Maybe => report && (report.metrics[metric]?.kappa ?? -1) >= kappaNeeded ? report.runs[run]?.[metric] ?? null : null;
 export const judgeStatus = (report: JudgeReport | null, metric: string): string | null => !report ? 'the judge has not reported yet (no .data/bench-judge/report.json)'
