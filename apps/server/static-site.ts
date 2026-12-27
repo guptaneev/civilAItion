@@ -2,6 +2,8 @@
 // recordings, precomputed as JSON files next to a viewer built with VITE_STATIC=1 (apps/viewer/static-data.ts reads them).
 //
 //   node apps/server/static-site.ts [outDir]     (default apps/viewer/dist; run after the Vite build, which empties it)
+//   node apps/server/static-site.ts [outDir] --pack     works the data out again and keeps it packed (static-pack.ts); a
+//                                       build unpacks that instead, as long as nothing it was made from has changed
 //
 // It starts the server in-process in public mode (no server key, no visitor key, no model call) on a throwaway
 // database, imports packages/scenarios/recordings/*.json.gz, and writes under <outDir>/data/:
@@ -21,7 +23,7 @@
 // Bulk reads (moments, place details, threads) use the same functions as the routes, in one pass over the scenes;
 // a sample of each is checked against the HTTP route so the files cannot drift from what the server would answer.
 import { deepStrictEqual } from 'node:assert';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +34,7 @@ import { buildMoment, momentEvents, momentTouches } from '../../packages/sim/set
 import type { MomentView } from '../../packages/sim/settlement-read.ts';
 import { beatsAt, syntheticMoment } from '../../packages/sim/settlement-beats-read.ts';
 import { describeMoment } from './settlement.ts';
+import { unpack, walk, writePack } from './static-pack.ts';
 
 /** A key-shaped string (an OpenAI secret key); the build fails if one is anywhere in the output. */
 export const keyShape = /sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/;
@@ -181,21 +184,19 @@ export async function buildStaticData(outDir: string, options: { recordings?: st
     await server.app.close();
     rmSync(scratch, { recursive: true, force: true });
   }
+  log('Static data written to ' + relative(process.cwd(), data) + ' in ' + Math.round((Date.now() - started) / 1000) + 's.');
+  return finish(outDir, log);
+}
+/** Every build ends here, unpacked or worked out: its size, and no key-shaped string anywhere in it. */
+function finish(outDir: string, log: (line: string) => void = line => console.log(line)) {
   const report = sizeReport(outDir);
   const leaked = findKeyShapes(outDir);
   if (leaked.length) throw new Error('Key-shaped strings in the static build: ' + leaked.join(', '));
-  log('Static data written to ' + relative(process.cwd(), data) + ' in ' + Math.round((Date.now() - started) / 1000) + 's.');
   log('Output: ' + report.files + ' files, ' + mb(report.bytes) + ' (' + mb(report.gzip) + ' gzipped); data ' + mb(report.dataBytes) + ' (' + mb(report.dataGzip) + ' gzipped). No key-shaped strings.');
   return report;
 }
 
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1) + ' MB';
-function walk(directory: string): string[] {
-  return readdirSync(directory).flatMap(name => {
-    const path = join(directory, name);
-    return statSync(path).isDirectory() ? walk(path) : [path];
-  });
-}
 /** Files, bytes and gzipped bytes of a build directory (and of its data/ folder). */
 export function sizeReport(outDir: string) {
   let bytes = 0, gzip = 0, dataBytes = 0, dataGzip = 0;
@@ -214,9 +215,17 @@ export function findKeyShapes(outDir: string) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const outDir = resolve(process.argv[2] ?? fileURLToPath(new URL('../viewer/dist/', import.meta.url)));
+  const outDir = resolve(process.argv.slice(2).find(value => !value.startsWith('--')) ?? fileURLToPath(new URL('../viewer/dist/', import.meta.url)));
   try { statSync(join(outDir, 'index.html')); }
   catch { console.error('No viewer build in ' + outDir + ': run VITE_STATIC=1 vite build --config apps/viewer/vite.config.ts first (npm run build:static does both).'); process.exit(1); }
-  try { await buildStaticData(outDir); }
+  const again = process.argv.includes('--pack');
+  try {
+    if (!again && unpack(join(outDir, 'data'))) { console.log('Static data unpacked: the recordings and the code that reads them are as they were when it was packed.'); finish(outDir); }
+    else {
+      if (!again) console.log('The packed data is missing or older than its inputs, so it is worked out again. `npm run pack:static` makes builds fast again.');
+      await buildStaticData(outDir);
+      if (again) { const pack = writePack(join(outDir, 'data')); console.log('Packed ' + pack.files + ' files, ' + mb(pack.bytes) + '.'); }
+    }
+  }
   catch (failure) { console.error(failure instanceof Error ? failure.message : String(failure)); process.exit(1); }
 }

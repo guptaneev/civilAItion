@@ -14,6 +14,7 @@
     "dev": "node --env-file-if-exists=.env apps/server/dev.ts",
     "build": "npm run typecheck && vite build --config apps/viewer/vite.config.ts",
     "build:static": "VITE_STATIC=1 vite build --config apps/viewer/vite.config.ts && node apps/server/static-site.ts apps/viewer/dist",
+    "pack:static": "VITE_STATIC=1 vite build --config apps/viewer/vite.config.ts && node apps/server/static-site.ts apps/viewer/dist --pack",
     "start": "node --env-file-if-exists=.env apps/server/index.ts",
     "start:public": "CIVIL_PUBLIC=1 node apps/server/index.ts",
     "typecheck": "tsc --noEmit",
@@ -39,7 +40,6 @@
     "bench": "node packages/bench/cli.ts"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.347",
     "fastify": "5.12.8",
     "lucide-react": "0.555.0",
     "react": "19.2.4",

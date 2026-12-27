@@ -6,6 +6,7 @@ import { developerFlag } from './router.ts';
 import { galleryOrder, galleryStats, listRuns, loadCuration, runSummary } from './gallery.ts';
 import type { RunSummary } from './gallery.ts';
 import { seasonNames } from './play.ts';
+import { Research } from './Research.tsx';
 
 export function Brand() {
   return <a href="#/" className="pv-brand" aria-label="civilAItion, all settlements"><span className="pv-brand-mark" aria-hidden="true"><Boxes size={16}/></span><span>civil<em>AI</em>tion</span></a>;
@@ -95,6 +96,7 @@ export function Gallery() {
       {!runs && !error && <p className="pv-muted pv-center"><LoaderCircle className="spin" size={16}/> Loading settlements…</p>}
       {runs && !runs.length && <div className="pv-empty"><h2>No settlements yet</h2><p>Start one of your own, and it appears here for you.</p><a className="pv-button" href="#/create">Start your own</a></div>}
       {runs && runs.length > 0 && <ul className="pv-run-grid">{runs.map((run, index) => <Card key={run.id} run={run} index={index}/>)}</ul>}
+      <Research/>
     </main>
     <footer className="pv-footer"><span>civilAItion · every scene is a recorded state; replays use no model calls.</span><span className="pv-footer-links"><a href="#/create">{staticSite ? 'Start your own (runs locally with your OpenAI key)' : 'Start your own with your OpenAI key'}</a><DeveloperLink/></span></footer>
   </div>;

@@ -82,10 +82,10 @@ env -u OPENAI_API_KEY CIVIL_PUBLIC_ORIGIN=https://civil.example.com CIVIL_TRUST_
 
 ### Deploy the gallery to Vercel
 
-The curated runs can be published as a static site with no server: `npm run build:static` builds the viewer with `VITE_STATIC=1`, then starts the server in-process (public mode, no key, a throwaway database), imports the three recordings and writes every read the gallery and run pages make as JSON under `apps/viewer/dist/data/`. The viewer reads those files instead of `/api`. The build takes about 4 minutes (most of it replays and checks every recorded scene) and writes about 60 MB of JSON (about 5 MB gzipped). It fails if any key-shaped string ends up in the output.
+The curated runs can be published as a static site with no server: `npm run build:static` builds the viewer with `VITE_STATIC=1`, then starts the server in-process (public mode, no key, a throwaway database), imports the three recordings and writes every read the gallery and run pages make as JSON under `apps/viewer/dist/data/`. The viewer reads those files instead of `/api`. Working that JSON out replays and checks every recorded scene, which takes minutes, so it is kept packed in the repository and a build only unpacks it. After a change to the recordings, or to code that reads them, run `npm run pack:static` and commit the pack; until then builds notice the change and do the slow work themselves. The output is about 60 MB of JSON (about 5 MB gzipped). It fails if any key-shaped string ends up in the output.
 
 1. In Vercel, choose **Add New → Project** and import the GitHub repository.
-2. **Framework Preset:** Other. The repository's `vercel.json` sets the rest: install `npm ci`, build command `npm run build:static`, output directory `apps/viewer/dist`, cache headers for `/data` and `/assets`, and a strict Content-Security-Policy. Routing uses the URL hash, so no rewrites are needed.
+2. **Framework Preset:** Other. The repository's `vercel.json` sets the rest: install `npm ci` for the viewer only, build command `npm run build:static`, output directory `apps/viewer/dist`, cache headers for `/data` and `/assets`, and a strict Content-Security-Policy. Routing uses the URL hash, so no rewrites are needed.
 3. **Node.js version:** 24.x (Settings → Build and Deployment). The build needs Node 24 for `node:sqlite` and TypeScript stripping; `engines` in `package.json` already resolves to 24.x.
 4. Add no environment variables. The static site never needs an OpenAI key, and the build removes any `OPENAI_*` variable before it starts.
 
