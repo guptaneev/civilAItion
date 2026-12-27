@@ -1,11 +1,21 @@
 import { useEffect, useState } from 'react';
 
 // Hash routes: `#/` the gallery, `#/run/<id>?year=&season=&moment=` a run page, `#/create[?fork=<id>]` "Start your own",
-// `#/studio[/<id>]` the developer studio.
-export type Route = { page: 'gallery' } | { page: 'run'; id: string } | { page: 'create' } | { page: 'studio'; id: string | null };
+// `#/studio[/<id>]` the developer studio, and the bench pages (local server with CIVIL_BENCH=1): `#/bench`, `#/bench/model/<name>`,
+// `#/bench/compare?a=<cell>&b=<cell>&year=`.
+export type Route = { page: 'gallery' } | { page: 'run'; id: string } | { page: 'create' } | { page: 'studio'; id: string | null }
+  | { page: 'bench' } | { page: 'bench-model'; name: string } | { page: 'bench-compare'; a: string; b: string; year: number | null };
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '').split('?')[0];
   const parts = path.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
+  if (parts[0] === 'bench') {
+    if (parts[1] === 'model' && parts[2]) return { page: 'bench-model', name: parts[2] };
+    if (parts[1] === 'compare') {
+      const query = new URLSearchParams(hash.split('?')[1] ?? ''), year = query.get('year');
+      return { page: 'bench-compare', a: query.get('a') ?? '', b: query.get('b') ?? '', year: year !== null && /^\d{1,3}$/.test(year) ? Number(year) : null };
+    }
+    return { page: 'bench' };
+  }
   if (parts[0] === 'run' && parts[1]) return { page: 'run', id: parts[1] };
   if (parts[0] === 'studio') return { page: 'studio', id: parts[1] ?? null };
   if (parts[0] === 'create') return { page: 'create' };

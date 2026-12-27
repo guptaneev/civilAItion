@@ -1,0 +1,280 @@
+{
+ "scenario": "terraced-bank",
+ "seed": 3,
+ "runSeed": "bench-3",
+ "terrain": "terraced-bank",
+ "terrainSpec": {
+  "name": "Terraced bank",
+  "description": "A steep bank cut into narrow terraces above a fast river; little flat land, good stone.",
+  "zones": [
+   {
+    "id": "upper-terrace",
+    "name": "Upper terrace",
+    "center": [
+     -4,
+     -14
+    ],
+    "exposure": 0,
+    "slots": 3,
+    "description": "A narrow dry shelf under the cliff, with loose stone."
+   },
+   {
+    "id": "middle-terrace",
+    "name": "Middle terrace",
+    "center": [
+     2,
+     -6
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "Two broad steps of thin soil with a spring at one end."
+   },
+   {
+    "id": "lower-terrace",
+    "name": "Lower terrace",
+    "center": [
+     6,
+     2
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "The widest terrace, deep soil, sheltered from wind."
+   },
+   {
+    "id": "quarry-face",
+    "name": "Quarry face",
+    "center": [
+     -14,
+     -8
+    ],
+    "exposure": 0,
+    "slots": 2,
+    "description": "Bare rock that splits into good building stone."
+   },
+   {
+    "id": "river-flat",
+    "name": "River flat",
+    "center": [
+     10,
+     11
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "A strip of silt the river covers in spring."
+   },
+   {
+    "id": "ford",
+    "name": "Ford",
+    "center": [
+     -6,
+     12
+    ],
+    "exposure": 2,
+    "slots": 2,
+    "description": "A shallow crossing where traders could pass."
+   }
+  ],
+  "homes": [
+   "lower-terrace",
+   "middle-terrace",
+   "middle-terrace",
+   "upper-terrace"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Edible greens, roots and shoots growing on the terraces and silt.",
+    "zones": [
+     "lower-terrace",
+     "middle-terrace",
+     "river-flat",
+     "upper-terrace"
+    ],
+    "regrowth": 40,
+    "pool": 300,
+    "wild": [
+     2.5,
+     3,
+     3,
+     1.5
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "stone",
+    "name": "Building stone",
+    "description": "Blocks and slabs split from the bare quarry rock.",
+    "zones": [
+     "quarry-face"
+    ],
+    "regrowth": 10,
+    "pool": 150,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall reed on the river silt, cut for roofing and weaving.",
+    "zones": [
+     "river-flat"
+    ],
+    "regrowth": 12,
+    "pool": 60,
+    "wild": [
+     1,
+     1.5,
+     1.5,
+     0.5
+    ],
+    "spoilage": 0.02
+   }
+  ],
+  "camp": {
+   "id": "terrace-camp",
+   "name": "Terrace shelter",
+   "renderFamily": "dwelling",
+   "description": "A stone-walled shelter with a reed roof, cut into the terrace back against the bank.",
+   "cost": [
+    {
+     "resource": "stone",
+     "amount": 12
+    },
+    {
+     "resource": "reed",
+     "amount": 8
+    }
+   ],
+   "labor": 6,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "stone",
+     "amount": 1
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 4,
+   "holds": [
+    "food"
+   ],
+   "preserves": 0.3,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    },
+    {
+     "hazard": "cold",
+     "factor": 1
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 20
+   },
+   {
+    "resource": "stone",
+    "amount": 12
+   },
+   {
+    "resource": "reed",
+    "amount": 10
+   }
+  ],
+  "techniques": [
+   {
+    "id": "reed-thatch",
+    "name": "Reed thatch",
+    "description": "Bundled reed pressed into roofing thatch.",
+    "product": {
+     "id": "thatch",
+     "name": "Reed thatch",
+     "description": "Bundles of roofing thatch that keep rain off the shelters.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 2,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "weaving"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "stone-tool",
+    "name": "Stone tool",
+    "description": "Chisels and hammers knapped from split stone.",
+    "product": {
+     "id": "stone-tool",
+     "name": "Stone tool",
+     "description": "Sharp stone tools that make gathering quicker.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "stone",
+      "amount": 1
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "stoneworking"
+    ],
+    "effects": [
+     {
+      "kind": "yield",
+      "resource": "food",
+      "zone": null,
+      "factor": 1.3,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:33:31.785Z",
+ "digest": "2dd3f47411a4002aafbab23fa800315adbbe3928c346ba319ab9a4e5e120c651",
+ "maskedDigest": "713505a4b19de9bd9ea9c05cef1ee7c237e3e89c670146d6ae180558a03889b8"
+}

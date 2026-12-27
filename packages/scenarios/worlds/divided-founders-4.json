@@ -1,0 +1,284 @@
+{
+ "scenario": "divided-founders",
+ "seed": 4,
+ "runSeed": "bench-4",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Edible plants, roots, fish and game gathered across the bend.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "grove-edge"
+    ],
+    "regrowth": 40,
+    "pool": 200,
+    "wild": [
+     2.6,
+     2.6,
+     2.6,
+     2.6
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "wood",
+    "name": "Timber",
+    "description": "Standing and fallen timber in the grove and on the high ground.",
+    "zones": [
+     "grove-edge",
+     "high-ground"
+    ],
+    "regrowth": 40,
+    "pool": 150,
+    "wild": [
+     0.5,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall reed beds along the water's edge.",
+    "zones": [
+     "riverbank",
+     "river-meadow"
+    ],
+    "regrowth": 30,
+    "pool": 80,
+    "wild": [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "lodge",
+   "name": "Reed lodge",
+   "renderFamily": "dwelling",
+   "description": "A pole frame thatched with reed, raised on the dry ground of a zone and shared by one household.",
+   "cost": [
+    {
+     "resource": "wood",
+     "amount": 10
+    },
+    {
+     "resource": "reed",
+     "amount": 6
+    }
+   ],
+   "labor": 12,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "wood",
+     "amount": 2
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 4,
+   "holds": [
+    "food"
+   ],
+   "preserves": 0.2,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.2
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 40
+   },
+   {
+    "resource": "wood",
+    "amount": 20
+   },
+   {
+    "resource": "reed",
+    "amount": 10
+   }
+  ],
+  "techniques": [
+   {
+    "id": "reed-thatch",
+    "name": "Reed thatch",
+    "description": "Bundled and woven reed, used to roof and weatherproof the lodges.",
+    "product": {
+     "id": "thatch",
+     "name": "Thatch",
+     "description": "Woven reed bundles for roofing.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "weaving"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "timber-plank",
+    "name": "Timber plank",
+    "description": "Sawn and split planks from grove timber.",
+    "product": {
+     "id": "plank",
+     "name": "Plank",
+     "description": "Squared timber for floors and frames.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "wood",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.85,
+      "use": 0.2
+     },
+     {
+      "kind": "yield",
+      "resource": "wood",
+      "zone": "grove-edge",
+      "factor": 1.2,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:34:43.153Z",
+ "digest": "b6ce22e7fefc52963816f07b301efce1731ccb6b4c6656462a556cc21f66962c",
+ "maskedDigest": "a51e65296568134cc84966ec78978b4890deba77206685b66a496160a4517a4b"
+}

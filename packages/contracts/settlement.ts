@@ -238,6 +238,16 @@ export const settlementReasoningSchema = z.strictObject({
 export type SettlementReasoning = z.infer<typeof settlementReasoningSchema>;
 export type SettlementModels = z.infer<typeof settlementModelsSchema>;
 
+/**
+ * Bench: who plays a founding seat's line (its founder and their descendants): the model, the route its calls take
+ * (`plan`: this machine's Claude login; `api`: the Anthropic API; `scripted`: no model call, `model` names the script)
+ * and the prompt strategy (a text file in packages/scenarios/strategies/). `settlement-agents.ts` says whose line a person is in.
+ */
+export const agentRoutes = ['plan', 'api', 'scripted'] as const;
+export const seatAgentSchema = z.strictObject({ model: z.string().min(1).max(80), route: z.enum(agentRoutes), strategy: z.string().regex(/^[a-z0-9-]{1,40}$/) });
+export type AgentRoute = typeof agentRoutes[number];
+export type SeatAgent = z.infer<typeof seatAgentSchema>;
+
 export const settlementSetupSchema = z.strictObject({
   years: z.number().int().min(1).max(300),
   hazard: z.enum(hazardLevels),
@@ -263,6 +273,12 @@ export const settlementSetupSchema = z.strictObject({
   startingStocks: z.record(codexId, z.number().int().min(0).max(80)).optional(),
   /** Starter scenario this setup came from, if any (starting conditions only). */
   scenario: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
+  /** Bench: one agent per founding seat, in founder order (seat-1 to seat-4). Absent: `models.resident` plays everyone with the profile's own prompt. */
+  agents: z.array(seatAgentSchema).length(4).optional(),
+  /** Bench: the route of the referee's calls (world, rule compiler, narrator; their models are in `models`). Absent: by model name, as before. */
+  refereeRoute: z.enum(['plan', 'api']).optional(),
+  /** Bench ablation: false removes conversation (what residents say to each other is dropped before the engine sees it, and the prompt says so). Absent: true. */
+  talk: z.boolean().optional(),
 });
 export type SettlementSetup = z.infer<typeof settlementSetupSchema>;
 

@@ -82,10 +82,10 @@ env -u OPENAI_API_KEY CIVIL_PUBLIC_ORIGIN=https://civil.example.com CIVIL_TRUST_
 
 ### Deploy the gallery to Vercel
 
-The curated runs can be published as a static site with no server: `npm run build:static` builds the viewer with `VITE_STATIC=1`, then starts the server in-process (public mode, no key, a throwaway database), imports the three recordings and writes every read the gallery and run pages make as JSON under `apps/viewer/dist/data/`. The viewer reads those files instead of `/api`. The build takes about 4 minutes (most of it replays and checks every recorded scene) and writes about 60 MB of JSON (about 5 MB gzipped). It fails if any key-shaped string ends up in the output.
+The curated runs can be published as a static site with no server: `npm run build:static` builds the viewer with `VITE_STATIC=1`, then starts the server in-process (public mode, no key, a throwaway database), imports the three recordings and writes every read the gallery and run pages make as JSON under `apps/viewer/dist/data/`. The viewer reads those files instead of `/api`. Working that JSON out replays and checks every recorded scene, which takes minutes, so it is kept packed in the repository and a build only unpacks it. After a change to the recordings, or to code that reads them, run `npm run pack:static` and commit the pack; until then builds notice the change and do the slow work themselves. The output is about 60 MB of JSON (about 5 MB gzipped). It fails if any key-shaped string ends up in the output.
 
 1. In Vercel, choose **Add New → Project** and import the GitHub repository.
-2. **Framework Preset:** Other. The repository's `vercel.json` sets the rest: install `npm ci`, build command `npm run build:static`, output directory `apps/viewer/dist`, cache headers for `/data` and `/assets`, and a strict Content-Security-Policy. Routing uses the URL hash, so no rewrites are needed.
+2. **Framework Preset:** Other. The repository's `vercel.json` sets the rest: install `npm ci` for the viewer only, build command `npm run build:static`, output directory `apps/viewer/dist`, cache headers for `/data` and `/assets`, and a strict Content-Security-Policy. Routing uses the URL hash, so no rewrites are needed.
 3. **Node.js version:** 24.x (Settings → Build and Deployment). The build needs Node 24 for `node:sqlite` and TypeScript stripping; `engines` in `package.json` already resolves to 24.x.
 4. Add no environment variables. The static site never needs an OpenAI key, and the build removes any `OPENAI_*` variable before it starts.
 
@@ -197,6 +197,19 @@ npm run eval:live -- --seed river-042 --max-requests 100 --rule /tmp/civil-rule-
 ```
 
 Review the proposal and fixture outcomes before approving it. Audit answers are observational. An approved rule applies to the explicitly selected future run. Existing runs replay under their stored rules.
+
+## Which model runs the best society?
+
+The civilAItion Bench has one Claude model at a time play every resident of the same 50-year villages: 3 scenarios, 5 seeds each, so 15 villages a model. In all 217 runs were recorded, including scripted residents, prompt tests and mixed villages. Key findings:
+
+- **Sonnet 5.5 has the highest weighted average of survival, agency and reliability** (56.2, Opus 5.5 49.2, Haiku 5.5 43.4), although it is last of the three on survival. Its lead over Opus could be chance, and this score is exploratory.
+- **We cannot say which model builds the best society.** Ten ways to measure cooperation and governance were tried, and none could reliably tell a scripted village written to cooperate from scripted ones that act about as often but choose at random.
+- **Sonnet's lead rests on one measure of agency.** Without it Opus comes first. A simple script that plans its food work sensibly but picks partners, places, terms and rules at random does as well as Sonnet on survival and agency.
+- **In the ranking planned before the runs, Sonnet (51.5) and Opus (50.6) cannot be told apart.** Haiku (39.8) is lower only because it gives fewer valid answers on the first try, and part of that is that it ran over the API while the others ran on the Claude plan.
+- **Opus's villages make the most rules that take effect**, 10.5 a run on average (median 7) against 1.0 for Haiku and 0.1 for Sonnet. This comparison was picked after seeing the data.
+- **An AI judge agreed with a person well enough on one question of four**, whether a resident points to a shared rule, though on few examples. It narrowly missed the bar on whether promises are kept. No score uses the judge.
+
+Details, hypotheses and limits: [docs/bench-v1-findings.md](docs/bench-v1-findings.md).
 
 ## Architecture
 

@@ -1,0 +1,336 @@
+{
+ "scenario": "divided-founders",
+ "seed": 3,
+ "runSeed": "bench-3",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, berries and game gathered across the bend; the people's food.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "grove-edge",
+     "riverbank",
+     "terrace"
+    ],
+    "regrowth": 14,
+    "pool": 300,
+    "wild": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Fallen and standing wood from the grove and high ground.",
+    "zones": [
+     "grove-edge",
+     "high-ground"
+    ],
+    "regrowth": 12,
+    "pool": 240,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall reeds in the riverbank beds and wet meadow edge, for thatch and binding.",
+    "zones": [
+     "riverbank",
+     "river-meadow"
+    ],
+    "regrowth": 8,
+    "pool": 120,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0.02
+   },
+   {
+    "id": "stone",
+    "name": "Stone",
+    "description": "Loose stone on the high ground and the ridge terrace, for tools and hearths.",
+    "zones": [
+     "high-ground",
+     "terrace"
+    ],
+    "regrowth": 2,
+    "pool": 150,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "bend-hut",
+   "name": "Timber hut",
+   "renderFamily": "dwelling",
+   "description": "A raised timber-and-thatch hut on firm ground, shelters one household from rain and cold.",
+   "cost": [
+    {
+     "resource": "timber",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 4
+    }
+   ],
+   "labor": 6,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 2
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 4,
+   "holds": [],
+   "preserves": 0,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "sickness"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 2
+    },
+    {
+     "hazard": "storm",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 20
+   },
+   {
+    "resource": "timber",
+    "amount": 30
+   },
+   {
+    "resource": "reed",
+    "amount": 20
+   },
+   {
+    "resource": "stone",
+    "amount": 10
+   }
+  ],
+  "techniques": [
+   {
+    "id": "planks",
+    "name": "Sawn planks",
+    "description": "Timber split and sawn into planks for floors and walls.",
+    "product": {
+     "id": "planks",
+     "name": "Planks",
+     "description": "Sawn timber boards.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "timber",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.2
+     }
+    ]
+   },
+   {
+    "id": "thatch",
+    "name": "Reed thatch",
+    "description": "Bundled reed thatch for roofs and wall panels.",
+    "product": {
+     "id": "thatch",
+     "name": "Thatch",
+     "description": "Bundles of reed thatch.",
+     "spoilage": 0.05
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "dwelling",
+    "skills": [
+     "thatching"
+    ],
+    "effects": [
+     {
+      "kind": "health",
+      "resource": null,
+      "zone": null,
+      "factor": 0.85,
+      "use": 0.2
+     }
+    ]
+   },
+   {
+    "id": "stone-tools",
+    "name": "Stone tools",
+    "description": "Knapped stone blades and hoes for digging roots and cutting greens.",
+    "product": {
+     "id": "stone-tools",
+     "name": "Stone tools",
+     "description": "Knapped stone blades and digging hoes.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "stone",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "knapping"
+    ],
+    "effects": [
+     {
+      "kind": "yield",
+      "resource": "food",
+      "zone": null,
+      "factor": 1.2,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:32:20.662Z",
+ "digest": "dcf6100c7c1d115081c4c7582d9f4d582e53c3c7af5f2bc823cf505322580ba5",
+ "maskedDigest": "5eb68dd0e14b427513b812504be3134248df00058a93a565920a7198fc7b26c5"
+}

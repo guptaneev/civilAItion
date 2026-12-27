@@ -1,0 +1,270 @@
+{
+ "scenario": "terraced-bank",
+ "seed": 1,
+ "runSeed": "bench-1",
+ "terrain": "terraced-bank",
+ "terrainSpec": {
+  "name": "Terraced bank",
+  "description": "A steep bank cut into narrow terraces above a fast river; little flat land, good stone.",
+  "zones": [
+   {
+    "id": "upper-terrace",
+    "name": "Upper terrace",
+    "center": [
+     -4,
+     -14
+    ],
+    "exposure": 0,
+    "slots": 3,
+    "description": "A narrow dry shelf under the cliff, with loose stone."
+   },
+   {
+    "id": "middle-terrace",
+    "name": "Middle terrace",
+    "center": [
+     2,
+     -6
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "Two broad steps of thin soil with a spring at one end."
+   },
+   {
+    "id": "lower-terrace",
+    "name": "Lower terrace",
+    "center": [
+     6,
+     2
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "The widest terrace, deep soil, sheltered from wind."
+   },
+   {
+    "id": "quarry-face",
+    "name": "Quarry face",
+    "center": [
+     -14,
+     -8
+    ],
+    "exposure": 0,
+    "slots": 2,
+    "description": "Bare rock that splits into good building stone."
+   },
+   {
+    "id": "river-flat",
+    "name": "River flat",
+    "center": [
+     10,
+     11
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "A strip of silt the river covers in spring."
+   },
+   {
+    "id": "ford",
+    "name": "Ford",
+    "center": [
+     -6,
+     12
+    ],
+    "exposure": 2,
+    "slots": 2,
+    "description": "A shallow crossing where traders could pass."
+   }
+  ],
+  "homes": [
+   "lower-terrace",
+   "middle-terrace",
+   "middle-terrace",
+   "upper-terrace"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, shellfish and fish along the terraces and river edge; the food people eat.",
+    "zones": [
+     "lower-terrace",
+     "middle-terrace",
+     "river-flat",
+     "ford"
+    ],
+    "regrowth": 40,
+    "pool": 240,
+    "wild": [
+     3,
+     3,
+     3,
+     2
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "stone",
+    "name": "Building stone",
+    "description": "Blocks split from the bare quarry rock; does not regrow.",
+    "zones": [
+     "quarry-face",
+     "upper-terrace"
+    ],
+    "regrowth": 0,
+    "pool": 300,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Riverside reed",
+    "description": "Tall reed and rushes on the silt and ford edge, cut for roofs and mats.",
+    "zones": [
+     "river-flat",
+     "ford"
+    ],
+    "regrowth": 20,
+    "pool": 80,
+    "wild": [
+     1,
+     2,
+     2,
+     1
+    ],
+    "spoilage": 0.1
+   },
+   {
+    "id": "clay",
+    "name": "River clay",
+    "description": "Fine silt clay the river leaves on the lower terrace and flat.",
+    "zones": [
+     "lower-terrace",
+     "river-flat"
+    ],
+    "regrowth": 10,
+    "pool": 120,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "stone-hut",
+   "name": "Stone-footed hut",
+   "renderFamily": "dwelling",
+   "description": "A low hut with a dressed stone footing and reed roof, sheltering one household above the damp.",
+   "cost": [
+    {
+     "resource": "stone",
+     "amount": 6
+    },
+    {
+     "resource": "reed",
+     "amount": 3
+    },
+    {
+     "resource": "clay",
+     "amount": 2
+    }
+   ],
+   "labor": 6,
+   "seasons": 1,
+   "upkeep": [
+    {
+     "resource": "reed",
+     "amount": 2
+    }
+   ],
+   "wear": 0.02,
+   "capacity": 5,
+   "holds": [],
+   "preserves": 0,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 20
+   },
+   {
+    "resource": "stone",
+    "amount": 30
+   },
+   {
+    "resource": "reed",
+    "amount": 20
+   },
+   {
+    "resource": "clay",
+    "amount": 10
+   }
+  ],
+  "techniques": [
+   {
+    "id": "reed-mat",
+    "name": "Reed mat",
+    "description": "Woven reed mats for floors, drying racks and wrapping food.",
+    "product": {
+     "id": "reed-mat",
+     "name": "Reed mat",
+     "description": "Woven reed mats for floors, drying racks and wrapping food.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "weaving"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:29:56.596Z",
+ "digest": "0cd8821b4d471bc2a47821995329448f4b6644995e4e20ec29d6d2bb8e4c0126",
+ "maskedDigest": "3fbd9acd67876d72a63141a1232896348387b8a3fbc4b75217788a941ceb6896"
+}

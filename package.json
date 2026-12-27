@@ -14,6 +14,7 @@
     "dev": "node --env-file-if-exists=.env apps/server/dev.ts",
     "build": "npm run typecheck && vite build --config apps/viewer/vite.config.ts",
     "build:static": "VITE_STATIC=1 vite build --config apps/viewer/vite.config.ts && node apps/server/static-site.ts apps/viewer/dist",
+    "pack:static": "VITE_STATIC=1 vite build --config apps/viewer/vite.config.ts && node apps/server/static-site.ts apps/viewer/dist --pack",
     "start": "node --env-file-if-exists=.env apps/server/index.ts",
     "start:public": "CIVIL_PUBLIC=1 node apps/server/index.ts",
     "typecheck": "tsc --noEmit",
@@ -35,7 +36,8 @@
     "scenario:grain-store": "node tests/evals/grain-store.ts",
     "eval:settlement": "node --env-file-if-exists=.env tests/evals/settlement-study.ts",
     "eval:tuning": "node tests/evals/settlement-tuning.ts",
-    "record:settlement": "node tests/evals/settlement-record.ts"
+    "record:settlement": "node tests/evals/settlement-record.ts",
+    "bench": "node packages/bench/cli.ts"
   },
   "dependencies": {
     "fastify": "5.12.8",

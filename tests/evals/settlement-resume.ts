@@ -1,12 +1,13 @@
 // Resume live study runs that stopped mid-way (machine slept or the process ended): steps each run to its horizon or
-// its own dollar cap. Usage: node --env-file-if-exists=.env tests/evals/settlement-resume.ts --database <file> [--run <id>]...
+// its own dollar cap. Usage: node --env-file-if-exists=.env tests/evals/settlement-resume.ts --database <file> [--run <id>]... [--plan] (--plan: the run uses Claude models on this machine's Claude plan)
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { buildServer } from '../../apps/server/index.ts';
+import { planFromEnvironment } from './plan-models.ts';
 
-const { values } = parseArgs({ options: { database: { type: 'string' }, run: { type: 'string', multiple: true } } });
+const { values } = parseArgs({ options: { database: { type: 'string' }, run: { type: 'string', multiple: true }, plan: { type: 'boolean', default: false } } });
 if (!values.database) throw new Error('--database is required');
-const built = buildServer({ database: values.database, envKey: process.env.OPENAI_API_KEY, port: 0 });
+const built = buildServer({ database: values.database, envKey: process.env.OPENAI_API_KEY, port: 0, ...(values.plan ? { plan: planFromEnvironment(values.database) } : {}) });
 const { simulation, store } = built as any;
 await built.provider.connect(null, false, randomUUID());
 if ((await built.provider.test(randomUUID())).state !== 'ready') throw new Error('The provider is not ready.');

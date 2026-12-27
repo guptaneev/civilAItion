@@ -1,0 +1,338 @@
+{
+ "scenario": "riverbank",
+ "seed": 5,
+ "runSeed": "bench-5",
+ "terrain": "river-bend",
+ "terrainSpec": {
+  "name": "River bend",
+  "description": "A bend in a river: dry high ground, open clearing, rich but flood-prone meadow, timber grove.",
+  "zones": [
+   {
+    "id": "high-ground",
+    "name": "High ground",
+    "center": [
+     7,
+     -12
+    ],
+    "exposure": 0,
+    "slots": 4,
+    "description": "Dry ground above the river bend."
+   },
+   {
+    "id": "clearing",
+    "name": "Clearing",
+    "center": [
+     0,
+     0
+    ],
+    "exposure": 1,
+    "slots": 6,
+    "description": "Level open ground at the centre of the bend."
+   },
+   {
+    "id": "terrace",
+    "name": "Terrace",
+    "center": [
+     -8,
+     -9
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "A low step of firm ground below the ridge."
+   },
+   {
+    "id": "grove-edge",
+    "name": "Grove edge",
+    "center": [
+     16,
+     -3
+    ],
+    "exposure": 1,
+    "slots": 3,
+    "description": "The edge of the timber grove."
+   },
+   {
+    "id": "river-meadow",
+    "name": "River meadow",
+    "center": [
+     -11,
+     7
+    ],
+    "exposure": 3,
+    "slots": 4,
+    "description": "Rich, flat soil that the river reaches in a flood."
+   },
+   {
+    "id": "riverbank",
+    "name": "Riverbank",
+    "center": [
+     12,
+     10
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "The landing and reed beds beside the water."
+   }
+  ],
+  "homes": [
+   "clearing",
+   "clearing",
+   "terrace",
+   "grove-edge"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, berries and fish-bait gathered from the bend's open and meadow ground.",
+    "zones": [
+     "clearing",
+     "river-meadow",
+     "grove-edge"
+    ],
+    "regrowth": 40,
+    "pool": 330,
+    "wild": [
+     3,
+     3,
+     3,
+     1.5
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "timber",
+    "name": "Timber",
+    "description": "Standing and fallen wood from the grove.",
+    "zones": [
+     "grove-edge"
+    ],
+    "regrowth": 30,
+    "pool": 200,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "Reed",
+    "description": "Tall reed beds along the riverbank.",
+    "zones": [
+     "riverbank"
+    ],
+    "regrowth": 20,
+    "pool": 80,
+    "wild": [
+     1,
+     2,
+     2,
+     1
+    ],
+    "spoilage": 0.02
+   },
+   {
+    "id": "stone",
+    "name": "Stone",
+    "description": "Loose stone on the high ground; it does not regrow.",
+    "zones": [
+     "high-ground"
+    ],
+    "regrowth": 0,
+    "pool": 100,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "hut",
+   "name": "Household hut",
+   "renderFamily": "dwelling",
+   "description": "A timber-framed hut with a reed roof, raised on posts above the usual water line.",
+   "cost": [
+    {
+     "resource": "timber",
+     "amount": 12
+    },
+    {
+     "resource": "reed",
+     "amount": 6
+    },
+    {
+     "resource": "stone",
+     "amount": 4
+    }
+   ],
+   "labor": 6,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "timber",
+     "amount": 2
+    },
+    {
+     "resource": "reed",
+     "amount": 1
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 5,
+   "holds": [],
+   "preserves": 0,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 30
+   },
+   {
+    "resource": "timber",
+    "amount": 60
+   },
+   {
+    "resource": "reed",
+    "amount": 30
+   },
+   {
+    "resource": "stone",
+    "amount": 20
+   }
+  ],
+  "techniques": [
+   {
+    "id": "planks",
+    "name": "Sawn planks",
+    "description": "Timber split and squared into planks for floors and frames.",
+    "product": {
+     "id": "planks",
+     "name": "Planks",
+     "description": "Squared timber planks.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "timber",
+      "amount": 2
+     }
+    ],
+    "yields": 1.5,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "carpentry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "thatch",
+    "name": "Reed thatch",
+    "description": "Bundled reed thatch that keeps stores dry.",
+    "product": {
+     "id": "thatch",
+     "name": "Thatch bundles",
+     "description": "Dry reed bundles for roofs and storage.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "store",
+    "skills": [
+     "thatching"
+    ],
+    "effects": [
+     {
+      "kind": "spoilage",
+      "resource": "food",
+      "zone": null,
+      "factor": 0.6,
+      "use": 0.5
+     }
+    ]
+   },
+   {
+    "id": "tools",
+    "name": "Field tools",
+    "description": "Stone-bladed digging sticks and hafted tools made from planks and stone.",
+    "product": {
+     "id": "tools",
+     "name": "Field tools",
+     "description": "Hafted stone and wood tools for gathering.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "stone",
+      "amount": 1
+     },
+     {
+      "resource": "planks",
+      "amount": 1
+     }
+    ],
+    "yields": 1,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "toolmaking"
+    ],
+    "effects": [
+     {
+      "kind": "yield",
+      "resource": "food",
+      "zone": null,
+      "factor": 1.2,
+      "use": 0.05
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:36:38.243Z",
+ "digest": "049c8891394cd68db02fa7ff5321c1f3d841b679f0e7b4034164a961ebdafabf",
+ "maskedDigest": "d26f074698b7a6befb72b80672ae8c70cb1d20c32a1877701d5d595cdce6c537"
+}

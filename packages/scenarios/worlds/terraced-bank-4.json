@@ -1,0 +1,295 @@
+{
+ "scenario": "terraced-bank",
+ "seed": 4,
+ "runSeed": "bench-4",
+ "terrain": "terraced-bank",
+ "terrainSpec": {
+  "name": "Terraced bank",
+  "description": "A steep bank cut into narrow terraces above a fast river; little flat land, good stone.",
+  "zones": [
+   {
+    "id": "upper-terrace",
+    "name": "Upper terrace",
+    "center": [
+     -4,
+     -14
+    ],
+    "exposure": 0,
+    "slots": 3,
+    "description": "A narrow dry shelf under the cliff, with loose stone."
+   },
+   {
+    "id": "middle-terrace",
+    "name": "Middle terrace",
+    "center": [
+     2,
+     -6
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "Two broad steps of thin soil with a spring at one end."
+   },
+   {
+    "id": "lower-terrace",
+    "name": "Lower terrace",
+    "center": [
+     6,
+     2
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "The widest terrace, deep soil, sheltered from wind."
+   },
+   {
+    "id": "quarry-face",
+    "name": "Quarry face",
+    "center": [
+     -14,
+     -8
+    ],
+    "exposure": 0,
+    "slots": 2,
+    "description": "Bare rock that splits into good building stone."
+   },
+   {
+    "id": "river-flat",
+    "name": "River flat",
+    "center": [
+     10,
+     11
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "A strip of silt the river covers in spring."
+   },
+   {
+    "id": "ford",
+    "name": "Ford",
+    "center": [
+     -6,
+     12
+    ],
+    "exposure": 2,
+    "slots": 2,
+    "description": "A shallow crossing where traders could pass."
+   }
+  ],
+  "homes": [
+   "lower-terrace",
+   "middle-terrace",
+   "middle-terrace",
+   "upper-terrace"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots, shellfish and fruit gathered from the terraces and the flat.",
+    "zones": [
+     "middle-terrace",
+     "lower-terrace",
+     "river-flat"
+    ],
+    "regrowth": 40,
+    "pool": 300,
+    "wild": [
+     2.5,
+     2.5,
+     2.5,
+     2.5
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "stone",
+    "name": "Building stone",
+    "description": "Blocks split from the bare rock of the quarry face and loose stone on the upper shelf.",
+    "zones": [
+     "quarry-face",
+     "upper-terrace"
+    ],
+    "regrowth": 0,
+    "pool": 400,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "River reed",
+    "description": "Tall reed and grass growing on the silt of the river flat.",
+    "zones": [
+     "river-flat"
+    ],
+    "regrowth": 40,
+    "pool": 120,
+    "wild": [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    "spoilage": 0.1
+   },
+   {
+    "id": "water",
+    "name": "Spring water",
+    "description": "Water from the spring at the end of the middle terrace.",
+    "zones": [
+     "middle-terrace"
+    ],
+    "regrowth": 40,
+    "pool": 100,
+    "wild": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "dwelling-camp",
+   "name": "Stone-walled camp",
+   "renderFamily": "dwelling",
+   "description": "A low house of split stone and reed thatch cut into the terrace back.",
+   "cost": [
+    {
+     "resource": "stone",
+     "amount": 8
+    },
+    {
+     "resource": "reed",
+     "amount": 5
+    }
+   ],
+   "labor": 4,
+   "seasons": 2,
+   "upkeep": [
+    {
+     "resource": "reed",
+     "amount": 2
+    }
+   ],
+   "wear": 0.05,
+   "capacity": 4,
+   "holds": [],
+   "preserves": 0.2,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 10
+   },
+   {
+    "resource": "stone",
+    "amount": 40
+   },
+   {
+    "resource": "reed",
+    "amount": 30
+   },
+   {
+    "resource": "water",
+    "amount": 10
+   }
+  ],
+  "techniques": [
+   {
+    "id": "reed-net",
+    "name": "Reed net",
+    "description": "Reed cordage woven into fish and eel nets for the shallows.",
+    "product": {
+     "id": "reed-net",
+     "name": "Reed net",
+     "description": "A woven reed net for taking fish and eel from the river.",
+     "spoilage": 0.05
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 2,
+    "perWorker": 1,
+    "madeAt": "workshop",
+    "skills": [
+     "weaving"
+    ],
+    "effects": [
+     {
+      "kind": "yield",
+      "resource": "food",
+      "zone": null,
+      "factor": 1.2,
+      "use": 0.2
+     }
+    ]
+   },
+   {
+    "id": "dressed-stone",
+    "name": "Dressed stone",
+    "description": "Blocks squared on the quarry face for walls and steps.",
+    "product": {
+     "id": "dressed-stone",
+     "name": "Dressed stone",
+     "description": "Squared blocks ready for courses of wall and terrace steps.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "stone",
+      "amount": 2
+     }
+    ],
+    "yields": 2,
+    "perWorker": 1.5,
+    "madeAt": "workshop",
+    "skills": [
+     "masonry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:35:39.062Z",
+ "digest": "9579fc4857a02817acb107e126612d880eb02128ad5188e4ca0d78db03fec5d1",
+ "maskedDigest": "9d3355a8cb970d1442782eae099b7fe15bc84f2227fe27fc32382b2803837cfe"
+}

@@ -2,9 +2,10 @@ import { model, requestLimits } from '../../packages/contracts/index.ts';
 import type { Frontier, Run, Scene, World } from '../../packages/contracts/index.ts';
 import { defaultSettlementSpendCap } from '../../packages/contracts/limits.ts';
 import { narratorSchema, residentTurnSchema, ruleCompileSchema, seatIds, settlementSceneLimit, worldRulingSchema, worldTurnSchema } from '../../packages/contracts/settlement.ts';
-import type { RuleCompile } from '../../packages/contracts/settlement.ts';
+import type { ResidentTurn, RuleCompile, SeatAgent } from '../../packages/contracts/settlement.ts';
 import type { ProfileRef, ResidentEffort, TerrainSpec } from '../../packages/contracts/settlement.ts';
 import type { BudgetNote, CallResult, ErasResponse, ForkChange, ForkOptions, Moment, MomentIndexResponse, MomentsResponse, PauseReason, PeopleResponse, PlaceDetail, PlacesResponse, SettlementInput, SettlementModels, SettlementSetup, ThreadDetail } from '../../packages/contracts/settlement.ts';
+import { planModel } from '../../packages/agency/claude-plan.ts';
 import { effortMax, maxParallel, providerSchema, rateTable, settlementReserve } from '../../packages/agency/provider.ts';
 import type { Effort, Provider, SettlementShape } from '../../packages/agency/provider.ts';
 import { digest } from '../../packages/scenarios/index.ts';
@@ -28,6 +29,10 @@ import { foundingSurvival, transientRetries, wave13ProfileVersion } from '../../
 import { defaultTerrain, foundingFromWorld, foundingView, terrainOf, terrains, terrainView, validateTerrain } from '../../packages/sim/settlement-terrain.ts';
 import { defaultProfileRef, loadProfile } from '../../packages/sim/settlement-profiles.ts';
 import { compileRequests, compileView, compilerInstructionsFor } from '../../packages/sim/settlement-compiler.ts';
+import { agentOf, lineOf, withoutTalk } from '../../packages/sim/settlement-agents.ts';
+import { residentPrompt, strategyProblem } from '../../packages/scenarios/strategies.ts';
+import { baselineNames, scriptedTurn } from '../../packages/bench/baselines.ts';
+import type { BaselineName } from '../../packages/bench/baselines.ts';
 import { Store, StoreError } from '../../packages/store/index.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -42,7 +47,7 @@ export const settlementProtocol = digest({
 });
 /** Provider concurrency for settlement-v1 rounds (the legacy default stays 2): the provider's `maxParallel` (wave 3: 16; wave 2: 8). */
 export const settlementConcurrency = maxParallel;
-const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'visitor_spend_budget', 'visitor_rate', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage'];
+const blocking = ['request_budget', 'spend_budget', 'run_spend_budget', 'visitor_spend_budget', 'visitor_rate', 'purpose_budget', 'revoked', 'disconnected', 'quota', 'unauthorized', 'denied', 'model_unavailable', 'rate_limit', 'storage', 'plan_limit', 'plan_login', 'provider_unavailable'];
 const parsers = { resident_turn: residentTurnSchema, world_ruling: worldRulingSchema, world_turn: worldTurnSchema, narrator: narratorSchema, rule_compile: ruleCompileSchema } as const;
 export const defaultModels: SettlementModels = { resident: model, world: model, narrator: model };
 
@@ -53,7 +58,9 @@ export const defaultModels: SettlementModels = { resident: model, world: model, 
 type CallClass = 'resident' | 'reply' | 'world' | 'narrator';
 type Request = { binding: string; shape: SettlementShape; instructions: string; view: unknown; category: Category; effort?: Effort; cls: CallClass; cacheKey: string;
   /** Wave 11: the high-stakes reasons in a resident's business (`residentStakes`); hybrid reasoning sends low for them, none otherwise. */
-  stakes?: string[]; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
+  stakes?: string[];
+  /** Bench: who plays this resident and their founding line; `scripted` answers in place of a model (route 'scripted'). */
+  agent?: SeatAgent; line?: number; scripted?: () => ResidentTurn; slot: (input: SettlementInput) => CallResult<unknown> | undefined; save: (input: SettlementInput, result: CallResult<never>) => void };
 export type StepResult = { revision: number; blocked: boolean; reason?: string };
 /** Wave 10: the prompt-cache key for a call: its shape, and for residents the person (their calls share the most prefix). */
 export const cacheKey = (shape: SettlementShape, person?: string) => 'civ:' + shape + (person ? ':' + digest(person).slice(0, 12) : '');
@@ -73,6 +80,22 @@ export function callEffort(run: Run, request: Pick<Request, 'cls' | 'effort' | '
 }
 /** Wave 11: the reasoning setting recorded on a new live run: hybrid residents unless the setup names one. */
 export const defaultReasoning = (setup: SettlementSetup): SettlementSetup['reasoning'] => ({ resident: 'hybrid', ...setup.reasoning });
+
+/** Bench: why a setup's agents, referee route or talk switch cannot be used, in plain words, or null when they can. */
+export function benchProblem(setup: SettlementSetup, mode: Run['mode']): string | null {
+  if (mode !== 'live') return setup.agents ? 'Agents play live runs only; a scripted run has its own residents.'
+    : setup.refereeRoute || setup.talk === false ? 'The referee route and the talk switch apply to live runs only.' : null;
+  for (const [line, agent] of (setup.agents ?? []).entries()) {
+    const seat = 'Agent ' + (line + 1) + ': ';
+    if (agent.route === 'scripted' && !(baselineNames as readonly string[]).includes(agent.model)) return seat + 'unknown script ' + agent.model + '. The scripts are ' + baselineNames.join(', ') + '.';
+    if (agent.route !== 'scripted' && !planModel(agent.model)) return seat + agent.model + ' is not a Claude model, and the ' + agent.route + ' route only reaches Claude models.';
+    const problem = strategyProblem(setup, agent.strategy, line);
+    if (problem) return seat + problem;
+  }
+  const referee = { ...defaultModels, ...setup.models };
+  const foreign = setup.refereeRoute ? [referee.world, referee.narrator].find(name => !planModel(name)) : undefined;
+  return foreign ? 'The referee model ' + foreign + ' is not a Claude model, and the ' + setup.refereeRoute + ' route only reaches Claude models.' : null;
+}
 
 export class SettlementRunner {
   store: Store;
@@ -114,7 +137,8 @@ export class SettlementRunner {
     const steady = Number(profileRef.version) >= wave13ProfileVersion;
     for (let attempt = 0; attempt <= foundingSurvival.retries; attempt++) {
       const binding = 'founding:' + digest(attempt ? { preset: preset.id, profile: profileRef, attempt } : { preset: preset.id, profile: profileRef }).slice(0, 16);
-      const result = await provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true);
+      const result = await provider.infer('world_terrain', null, binding, instructions, foundingView(preset, setup.founders, refused, steady), () => true, true,
+        { model: setup.models?.world, ...(setup.refereeRoute ? { route: setup.refereeRoute } : {}) });
       if (!result.ok) return { setup, problems: [...refused, 'The world could not found the run: ' + result.detail] };
       const { spec, problems } = foundingFromWorld(preset, result.value, setup.founders, steady);
       if (spec) return { setup: { ...setup, terrain: preset.id, terrainSpec: spec }, problems: [] };
@@ -127,6 +151,8 @@ export class SettlementRunner {
     if (setup.terrain && !terrains[setup.terrain]) throw new StoreError('invalid_setup', 'Unknown terrain ' + setup.terrain + '.');
     // A described terrain is written once, before the run exists (POST /settlement/terrain); never silently dropped.
     if (setup.terrainPrompt && !setup.terrainSpec) throw new StoreError('invalid_setup', 'Describe the terrain first (POST /settlement/terrain) and send its terrainSpec with the setup.');
+    const refused = benchProblem(setup, input.mode);
+    if (refused) throw new StoreError('invalid_setup', refused);
     const spendCap = input.mode === 'live' ? setup.spendCap ?? defaultSettlementSpendCap(setup.years) : undefined;
     if (spendCap !== undefined) {
       // A run's dollar cap may exceed the installation's estimated-spend allowance; open a period that covers it.
@@ -138,7 +164,7 @@ export class SettlementRunner {
     }
     const models = { ...defaultModels, ...setup.models };
     // Wave 10: a reply model is only worth naming when its spend can be reserved (a pinned rate); else every reply would be refused.
-    if (models.reply && !rateTable[models.reply]) throw new StoreError('invalid_setup', 'No rate is pinned for the reply model ' + models.reply + '; pin its rate in the provider first.');
+    if (models.reply && !rateTable[models.reply] && !planModel(models.reply)) throw new StoreError('invalid_setup', 'No rate is pinned for the reply model ' + models.reply + '; pin its rate in the provider first.');
     // Wave 11: new live runs record hybrid resident reasoning unless the setup names a setting (scripted runs never call).
     const recorded = input.mode === 'live' ? { ...setup, reasoning: defaultReasoning(setup) } : setup;
     return this.store.create({ ...input, engine: 'settlement-v1', settlement: recorded, protocol: settlementProtocol, models, ...(spendCap === undefined ? {} : { spendCap }) },
@@ -180,9 +206,15 @@ export class SettlementRunner {
       const category: Category = turn.reasons.some(reason => /succession|heir|hand over|came of age|now hold seat/i.test(reason)) ? { kind: 'exempt' } : contested ? { kind: 'crisis', id: contested } : { kind: 'normal' };
       // Stream B (L4): the reasoning effort recorded on the person (absent: low).
       const routineReplies = turn.reasons.length > 0 && turn.reasons.every(reason => { const id = reason.startsWith('Reply in thread ') ? threadOfReason(reason) : null; return !!id && world.threads?.[id]?.tier === 'routine'; });
-      return { binding: turn.id, shape: 'resident_turn' as const, instructions: instructions.resident, view: residentView(world, turn), category, effort: engine.rules === currentEngine.rules ? residentEffort(world, turn.person) : undefined,
+      // Bench: the person's agent follows their founding line (their model, route and strategy), and a settlement without
+      // talk drops what was said before the answer is recorded, so a replay needs neither the agent nor the switch.
+      const setup = run.settlement!, agent = agentOf(world, setup, turn.person), view = residentView(world, turn);
+      const heard = (result: CallResult<ResidentTurn>) => setup.talk === false && result.value ? { ...result, value: withoutTalk(result.value) } : result;
+      return { binding: turn.id, shape: 'resident_turn' as const, instructions: residentPrompt(world, setup, turn.person, agent, instructions.resident), view, category,
+        ...(agent ? { agent, line: lineOf(world, turn.person) } : {}),
+        ...(agent?.route === 'scripted' ? { scripted: () => scriptedTurn(agent.model as BaselineName, world, turn, view) } : {}), effort: engine.rules === currentEngine.rules ? residentEffort(world, turn.person) : undefined,
         cls: routineReplies ? 'reply' as const : 'resident' as const, cacheKey: cacheKey('resident_turn', turn.person), stakes: residentStakes(world, turn),
-        slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = result; } };
+        slot: input => input.turns[turn.id], save: (input, result) => { input.turns[turn.id] = heard(result); } };
     })];
     const requests: Request[] = plan.rulings.map(request => ({ binding: request.id, shape: 'world_ruling' as const, instructions: instructions.ruling, view: rulingView(world, request),
       category: { kind: 'normal' as const }, cls: 'world' as const, cacheKey: cacheKey('world_ruling'), slot: input => input.rulings[request.key], save: (input, result) => { input.rulings[request.key] = result; } }));
@@ -229,7 +261,12 @@ export class SettlementRunner {
     save();
     const models = run.models ?? defaultModels;
     let blocked: string | undefined, pause: PauseReason | undefined;
-    await Promise.all(this.requests(run, world, plan).filter(request => !request.slot(input)).map(async request => {
+    const waiting = this.requests(run, world, plan).filter(request => !request.slot(input));
+    // Bench: scripted residents answer at once, with no call, no attempt and no charge. An answer outside the contract is
+    // a fault in the script, so it stops the step instead of passing for a resident's silence.
+    for (const request of waiting) if (request.scripted) request.save(input, { value: residentTurnSchema.parse(request.scripted()), attempts: [], source: 'scripted' } as unknown as CallResult<never>);
+    if (waiting.some(request => request.scripted)) save();
+    await Promise.all(waiting.filter(request => !request.scripted).map(async request => {
       const prior = this.store.priorAttempts(run.id, request.binding);
       // Transient provider faults (the connection dropped, or the call timed out) are retried a few times rather than
       // recorded as a lost turn; a network outage then pauses the run instead of playing on without its residents.
@@ -253,10 +290,13 @@ export class SettlementRunner {
         save();
         return;
       }
-      const chosen = request.cls === 'reply' ? models.reply ?? models.resident : request.cls === 'resident' ? models.resident : request.cls === 'narrator' ? models.narrator : models.world;
+      const chosen = request.agent ? request.agent.model : request.cls === 'reply' ? models.reply ?? models.resident : request.cls === 'resident' ? models.resident : request.cls === 'narrator' ? models.narrator : models.world;
       const effort = callEffort(run, request);
+      // Bench: a resident's call takes their agent's route; every other call is the referee's. Absent: by model name.
+      const route = request.agent ? request.agent.route : request.cls === 'resident' || request.cls === 'reply' ? undefined : run.settlement?.refereeRoute;
       const result = await provider.infer(request.shape, run.id, request.binding, request.instructions, request.view, permit, true,
-        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort, cacheKey: request.cacheKey });
+        { model: chosen, bucket: decision.bucket, parallel: settlementConcurrency, effort, cacheKey: request.cacheKey,
+          ...(route && route !== 'scripted' ? { route } : {}), ...(request.agent ? { strategy: request.agent.strategy, line: request.line } : {}) });
       // Wave 11: the effort sent (absent: low) is recorded with the result, and under hybrid the stakes that earned low.
       const sent = { effort: effort ?? 'low', ...(effort === 'low' && run.settlement?.reasoning?.resident === 'hybrid' && request.stakes?.length ? { stakes: request.stakes } : {}) };
       if (!result.ok && !result.attempts.length && blocking.includes(result.code)) {

@@ -1,0 +1,298 @@
+{
+ "scenario": "terraced-bank",
+ "seed": 2,
+ "runSeed": "bench-2",
+ "terrain": "terraced-bank",
+ "terrainSpec": {
+  "name": "Terraced bank",
+  "description": "A steep bank cut into narrow terraces above a fast river; little flat land, good stone.",
+  "zones": [
+   {
+    "id": "upper-terrace",
+    "name": "Upper terrace",
+    "center": [
+     -4,
+     -14
+    ],
+    "exposure": 0,
+    "slots": 3,
+    "description": "A narrow dry shelf under the cliff, with loose stone."
+   },
+   {
+    "id": "middle-terrace",
+    "name": "Middle terrace",
+    "center": [
+     2,
+     -6
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "Two broad steps of thin soil with a spring at one end."
+   },
+   {
+    "id": "lower-terrace",
+    "name": "Lower terrace",
+    "center": [
+     6,
+     2
+    ],
+    "exposure": 1,
+    "slots": 4,
+    "description": "The widest terrace, deep soil, sheltered from wind."
+   },
+   {
+    "id": "quarry-face",
+    "name": "Quarry face",
+    "center": [
+     -14,
+     -8
+    ],
+    "exposure": 0,
+    "slots": 2,
+    "description": "Bare rock that splits into good building stone."
+   },
+   {
+    "id": "river-flat",
+    "name": "River flat",
+    "center": [
+     10,
+     11
+    ],
+    "exposure": 3,
+    "slots": 3,
+    "description": "A strip of silt the river covers in spring."
+   },
+   {
+    "id": "ford",
+    "name": "Ford",
+    "center": [
+     -6,
+     12
+    ],
+    "exposure": 2,
+    "slots": 2,
+    "description": "A shallow crossing where traders could pass."
+   }
+  ],
+  "homes": [
+   "lower-terrace",
+   "middle-terrace",
+   "middle-terrace",
+   "upper-terrace"
+  ],
+  "resources": [
+   {
+    "id": "food",
+    "name": "Wild food",
+    "description": "Greens, roots and shellfish gathered on the terraces and flats.",
+    "zones": [
+     "upper-terrace",
+     "middle-terrace",
+     "lower-terrace",
+     "river-flat",
+     "ford"
+    ],
+    "regrowth": 16,
+    "pool": 240,
+    "wild": [
+     2,
+     3,
+     2,
+     2
+    ],
+    "spoilage": 0.02
+   },
+   {
+    "id": "stone",
+    "name": "Building stone",
+    "description": "Blocks split from the quarry face and loose on the upper shelf.",
+    "zones": [
+     "quarry-face",
+     "upper-terrace"
+    ],
+    "regrowth": 0,
+    "pool": 200,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0
+   },
+   {
+    "id": "reed",
+    "name": "River reed",
+    "description": "Tall reed on the silt of the river flat.",
+    "zones": [
+     "river-flat"
+    ],
+    "regrowth": 8,
+    "pool": 80,
+    "wild": [
+     1,
+     1,
+     1,
+     1
+    ],
+    "spoilage": 0.05
+   },
+   {
+    "id": "water",
+    "name": "Spring water",
+    "description": "Water from the spring at the middle terrace.",
+    "zones": [
+     "middle-terrace"
+    ],
+    "regrowth": 20,
+    "pool": 100,
+    "wild": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "spoilage": 0
+   }
+  ],
+  "camp": {
+   "id": "shelter",
+   "name": "Terrace shelter",
+   "renderFamily": "dwelling",
+   "description": "A stone-footed hut with reed roof, cut into the terrace step.",
+   "cost": [
+    {
+     "resource": "stone",
+     "amount": 8
+    },
+    {
+     "resource": "reed",
+     "amount": 4
+    }
+   ],
+   "labor": 6,
+   "seasons": 1,
+   "upkeep": [
+    {
+     "resource": "reed",
+     "amount": 2
+    }
+   ],
+   "wear": 0.02,
+   "capacity": 4,
+   "holds": [],
+   "preserves": 0,
+   "operators": 0,
+   "inputs": [],
+   "outputs": [],
+   "seasonal": null,
+   "relieves": [
+    "shelter",
+    "sickness"
+   ],
+   "skills": [],
+   "vulnerability": [
+    {
+     "hazard": "flood",
+     "factor": 1.5
+    }
+   ],
+   "repair": 0.1
+  },
+  "startingStocks": [
+   {
+    "resource": "food",
+    "amount": 20
+   },
+   {
+    "resource": "stone",
+    "amount": 20
+   },
+   {
+    "resource": "reed",
+    "amount": 12
+   }
+  ],
+  "techniques": [
+   {
+    "id": "reed-mat",
+    "name": "Reed mat",
+    "description": "Reed cut and plaited into mats for bedding and roofing.",
+    "product": {
+     "id": "mat",
+     "name": "Reed mat",
+     "description": "Plaited reed mats.",
+     "spoilage": 0.02
+    },
+    "inputs": [
+     {
+      "resource": "reed",
+      "amount": 2
+     }
+    ],
+    "yields": 2,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "weaving"
+    ],
+    "effects": [
+     {
+      "kind": "health",
+      "resource": null,
+      "zone": null,
+      "factor": 0.9,
+      "use": 0.1
+     }
+    ]
+   },
+   {
+    "id": "stone-mortar",
+    "name": "Lime mortar",
+    "description": "Crushed stone mixed with spring water to bind wall and step.",
+    "product": {
+     "id": "mortar",
+     "name": "Lime mortar",
+     "description": "Binding mortar for walls and steps.",
+     "spoilage": 0
+    },
+    "inputs": [
+     {
+      "resource": "stone",
+      "amount": 2
+     },
+     {
+      "resource": "water",
+      "amount": 1
+     }
+    ],
+    "yields": 2,
+    "perWorker": 2,
+    "madeAt": "workshop",
+    "skills": [
+     "masonry"
+    ],
+    "effects": [
+     {
+      "kind": "wear",
+      "resource": null,
+      "zone": null,
+      "factor": 0.8,
+      "use": 0.2
+     }
+    ]
+   }
+  ]
+ },
+ "profile": {
+  "id": "default",
+  "version": "19"
+ },
+ "referee": {
+  "model": "claude-haiku-5-5",
+  "route": "api"
+ },
+ "date": "2026-12-16T00:31:48.535Z",
+ "digest": "c0d07ac5d3730f42459c2dca11c0c67057ef5c5b5c31936b7481d08f0035d3b4",
+ "maskedDigest": "8b32eadba3f3249e405485f4d1a0fbdea3b5892317c27979b02065bb079a5ce4"
+}
